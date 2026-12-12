@@ -1,0 +1,46 @@
+import type { Editor } from "@tiptap/core"
+import { findAlt } from "@pocketpress/editor"
+import { useState } from "react"
+
+/** Chip picker for an inline `alt` span. */
+export const AltSheet = ({ editor, altId, onDone }: { editor: Editor; altId: string; onDone: () => void }) => {
+  const [draft, setDraft] = useState("")
+  const info = findAlt(editor.state.doc, altId)
+  if (!info) return <p className="sheet-empty">This phrase no longer has alternatives.</p>
+
+  const choose = (i: number) => {
+    editor.chain().chooseAltOption(altId, i).focus(undefined, { scrollIntoView: false }).run()
+    navigator.vibrate?.(8)
+    onDone()
+  }
+  const add = () => {
+    if (editor.commands.addAltOption(altId, draft)) {
+      setDraft("")
+      navigator.vibrate?.(8)
+    }
+  }
+
+  return (
+    <div className="alt-sheet">
+      <div className="chips">
+        {info.options.map((o, i) => (
+          <span key={`${i}-${o}`} className={`chip${i === info.activeIndex ? " is-active" : ""}`}>
+            <button type="button" className="chip-main" onClick={() => choose(i)}>{o}</button>
+            {info.options.length > 1 && (
+              <button type="button" className="chip-x" aria-label={`Remove “${o}”`}
+                onClick={() => editor.commands.removeAltOption(altId, i)}>×</button>
+            )}
+          </span>
+        ))}
+      </div>
+      <form className="add-row" onSubmit={(e) => { e.preventDefault(); add() }}>
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Another way to say it…"
+          autoCapitalize="off" enterKeyHint="done" />
+        <button type="submit" disabled={!draft.trim()}>Add</button>
+      </form>
+      <button type="button" className="link-btn" onClick={() => { editor.commands.unsetAlt(altId); onDone() }}>
+        Keep “{info.options[info.activeIndex]}”, drop the rest
+      </button>
+    </div>
+  )
+}

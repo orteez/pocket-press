@@ -1,0 +1,38 @@
+import type { AnyExtension } from "@tiptap/core"
+import Bold from "@tiptap/extension-bold"
+import Code from "@tiptap/extension-code"
+import Document from "@tiptap/extension-document"
+import HorizontalRule from "@tiptap/extension-horizontal-rule"
+import Italic from "@tiptap/extension-italic"
+import Link from "@tiptap/extension-link"
+import Text from "@tiptap/extension-text"
+import { Placeholder, UndoRedo } from "@tiptap/extensions"
+import { AltMark, type AltMarkOptions } from "./alt-mark.ts"
+import { VariantBlock, type VariantBlockOptions } from "./variant-block.ts"
+
+export interface PocketPressExtensionOptions extends Partial<VariantBlockOptions>, Partial<AltMarkOptions> {
+  placeholder?: string
+}
+
+/** The full editor schema: a post is a list of variant blocks and dividers. */
+export const pocketPressExtensions = (o: PocketPressExtensionOptions = {}): Array<AnyExtension> => [
+  Document.extend({ content: "(variantBlock | horizontalRule)+" }),
+  Text,
+  VariantBlock.configure({
+    ...(o.onOpenVariants ? { onOpenVariants: o.onOpenVariants } : {}),
+    ...(o.onVariantLimit ? { onVariantLimit: o.onVariantLimit } : {}),
+    ...(o.onVariantChange ? { onVariantChange: o.onVariantChange } : {})
+  }),
+  HorizontalRule.extend({
+    addAttributes() {
+      return { blockId: { default: null, rendered: false } }
+    }
+  }),
+  Bold,
+  Italic,
+  Code,
+  Link.configure({ openOnClick: false, autolink: true }),
+  AltMark.configure(o.onOpen ? { onOpen: o.onOpen } : {}),
+  UndoRedo,
+  Placeholder.configure({ placeholder: o.placeholder ?? "Write something…" })
+]
