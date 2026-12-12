@@ -1,4 +1,4 @@
-import { block, blockText, expect, openList, openPost, swipe, test } from "./fixtures.ts"
+import { apiAs, block, blockText, expect, openList, openPost, swipe, test } from "./fixtures.ts"
 
 
 const openDemo = async (device: () => Promise<import("@playwright/test").Page>) => {
@@ -53,11 +53,12 @@ test("picking a version resolves a sync conflict", async ({ device }) => {
 
 test("choices survive a reload and reach the server", async ({ device, server }) => {
   const page = await openDemo(device)
+  const api = apiAs(server, page)
   await swipe(page, "b_intro", -200)
   await expect(block(page, "b_intro").locator(".pp-label-text")).toHaveText("Mine 2")
   const postId = new URL(page.url()).searchParams.get("post")!
   await expect.poll(async () => {
-    const { body } = await server.api<{ blocks: Array<{ id: string; activeId: string }> }>(`/posts/${postId}`)
+    const { body } = await api<{ blocks: Array<{ id: string; activeId: string }> }>(`/posts/${postId}`)
     return body.blocks.find((b) => b.id === "b_intro")?.activeId
   }).toBe("v_i2")
   await page.reload()

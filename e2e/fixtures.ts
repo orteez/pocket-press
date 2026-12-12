@@ -5,14 +5,24 @@ export { expect }
 
 export interface Device extends Page {}
 
-/** Errors the app may log on purpose: missing posts (404) and dropped connections in offline tests. */
-const expectedNoise = /status of 404|Failed to fetch|ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_CONNECTION_REFUSED|net::/
+/**
+ * Errors the browser logs for requests the app expects to fail: not signed in yet (401),
+ * missing posts (404) and dropped connections in offline tests.
+ */
+const expectedNoise = /status of 40[14]|Failed to fetch|ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_CONNECTION_REFUSED|net::/
+
+const allowed: Array<RegExp> = []
 
 export const test = base.extend<{
   server: TestServer
-  /** A fresh phone with its own storage, like a second device signed in to the same server. */
-  device: () => Promise<Page>
+  /**
+   * A fresh phone with its own storage, signed in as `email` (default writer@example.com) through
+   * the real magic-link flow. Pass `null` for a phone that isn't signed in.
+   */
+  device: (email?: string | null) => Promise<Page>
   errors: Array<string>
+  /** Let this test log console errors matching `pattern` (e.g. a 400 it provokes on purpose). */
+  allowErrors: (pattern: RegExp) => void
 }>({
   server: async ({}, use, info) => {
     const server = await TestServer.start()
@@ -23,11 +33,15 @@ export const test = base.extend<{
   errors: async ({}, use) => {
     const errors: Array<string> = []
     await use(errors)
-    expect(errors, "page errors").toEqual([])
+    expect(errors.filter((e) => !allowed.some((re) => re.test(e))), "page errors").toEqual([])
+    allowed.length = 0
+  },
+  allowErrors: async ({}, use) => {
+    await use((pattern) => void allowed.push(pattern))
   },
   device: async ({ browser, server, errors }, use) => {
     const contexts: Array<Awaited<ReturnType<typeof browser.newContext>>> = []
-    await use(async () => {
+    await use(async (email = DEFAULT_EMAIL) => {
       const { defaultBrowserType: _, ...phone } = devices["iPhone 14"]
       const context = await browser.newContext({ ...phone, baseURL: server.url })
       contexts.push(context)
@@ -36,11 +50,23 @@ export const test = base.extend<{
       page.on("console", (m) => {
         if (m.type() === "error" && !expectedNoise.test(m.text())) errors.push(m.text())
       })
+      if (email !== null) await signIn(page, email)
       return page
     })
     for (const c of contexts) await c.close()
   }
 })
+
+export const DEFAULT_EMAIL = "writer@example.com"
+
+/** Sign in through the UI, using the link the test-mode server shows instead of emailing. */
+export const signIn = async (page: Page, email: string) => {
+  await page.goto("/")
+  await page.getByLabel("Email").fill(email)
+  await page.getByRole("button", { name: "Send sign-in link" }).click()
+  await page.getByRole("link", { name: "Open sign-in link" }).click()
+  await expect(page.locator(".account-email")).toHaveText(`Signed in as ${email}`)
+}
 
 /** Open the posts list and wait until it has talked to the server. */
 export const openList = async (page: Page) => {
@@ -95,3 +121,15 @@ export const swipe = async (page: Page, id: string, dx: number, dy = 0) => {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
   await cdp.detach()
 }
+
+/** The phone's session cookie, for checking the server directly with `server.api`. */
+export const sessionCookie = async (page: Page) => {
+  const c = (await page.context().cookies()).find((x) => x.name === "pp_session")
+  if (!c) throw new Error("not signed in")
+  return `pp_session=${c.value}`
+}
+
+/** Call the server's API as the account signed in on this phone. */
+export const apiAs = (server: TestServer, page: Page) =>
+  async <T = unknown>(path: string, init: RequestInit = {}) =>
+    server.api<T>(path, { ...init, headers: { ...init.headers as Record<string, string>, cookie: await sessionCookie(page) } })

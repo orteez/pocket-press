@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
+import { AuthApi, Authentication } from "./auth.ts"
 import { Block } from "./content.ts"
 
 /**
@@ -87,15 +88,18 @@ export class PostsApi extends HttpApiGroup.make("posts")
     HttpApiEndpoint.post("sync", "/:postId/sync", {
       params: { postId: Schema.String },
       payload: SyncRequest,
-      success: SyncResponse
+      success: SyncResponse,
+      /** The id belongs to someone else's post. */
+      error: PostNotFound
     }),
     HttpApiEndpoint.delete("remove", "/:postId", {
       params: { postId: Schema.String },
       success: HttpApiSchema.NoContent
     })
   )
+  .middleware(Authentication)
   .prefix("/posts")
 {}
 
 /** The writer <-> API contract, shared by server handlers and the typed client. */
-export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(PostsApi).prefix("/api") {}
+export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(PostsApi).prefix("/api") {}

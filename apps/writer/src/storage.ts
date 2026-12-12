@@ -4,10 +4,29 @@ import { newId, nowIso } from "@pocketpress/editor"
 
 // Device-local copy of each draft. Step 3 replaces localStorage with IndexedDB and a durable queue.
 const decode = Schema.decodeUnknownExit(Schema.Array(Block))
-const blocksKey = (postId: string) => `pp.blocks.${postId}`
-const syncKey = (postId: string) => `pp.sync.${postId}`
-const INDEX = "pp.index"
-const DELETED = "pp.deleted"
+
+/**
+ * Everything below is kept per account, under `pp.<email>.`: two people signing in on one
+ * phone never see each other's drafts. Keyed by email rather than user id because email is
+ * what survives a test-mode server restart, and the device copy must outlive those.
+ */
+let scope = "pp.anonymous."
+export const setAccountStorage = (email: string) => {
+  scope = `pp.${email}.`
+}
+/** Remove this account's drafts from the device (sign out). */
+export const clearAccountStorage = (email: string) => {
+  const prefix = `pp.${email}.`
+  for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key)
+}
+
+const blocksKey = (postId: string) => `${scope}blocks.${postId}`
+const syncKey = (postId: string) => `${scope}sync.${postId}`
+const indexKey = () => `${scope}index`
+const deletedKey = () => `${scope}deleted`
+const SEEDED = "seeded"
+export const isSeeded = () => localStorage.getItem(scope + SEEDED) !== null
+export const markSeeded = () => localStorage.setItem(scope + SEEDED, "1")
 
 const read = (key: string): unknown => {
   try {
@@ -40,26 +59,26 @@ export interface LocalPost {
 }
 
 export const loadIndex = (): Record<string, LocalPost> => {
-  const v = read(INDEX)
+  const v = read(indexKey())
   return v && typeof v === "object" ? (v as Record<string, LocalPost>) : {}
 }
-export const saveLocalPost = (post: LocalPost) => write(INDEX, { ...loadIndex(), [post.postId]: post })
+export const saveLocalPost = (post: LocalPost) => write(indexKey(), { ...loadIndex(), [post.postId]: post })
 export const localPost = (postId: string): LocalPost | undefined => loadIndex()[postId]
 
 /** Forget a post on this device, and remember to delete it on the server if that fails now. */
 export const forgetPost = (postId: string) => {
   const index = loadIndex()
   delete index[postId]
-  write(INDEX, index)
+  write(indexKey(), index)
   localStorage.removeItem(blocksKey(postId))
   localStorage.removeItem(syncKey(postId))
-  write(DELETED, [...new Set([...pendingDeletes(), postId])])
+  write(deletedKey(), [...new Set([...pendingDeletes(), postId])])
 }
 export const pendingDeletes = (): Array<string> => {
-  const v = read(DELETED)
+  const v = read(deletedKey())
   return Array.isArray(v) ? (v as Array<string>) : []
 }
-export const deleteConfirmed = (postId: string) => write(DELETED, pendingDeletes().filter((id) => id !== postId))
+export const deleteConfirmed = (postId: string) => write(deletedKey(), pendingDeletes().filter((id) => id !== postId))
 
 /** What this device last confirmed with the server. */
 export interface SyncState {

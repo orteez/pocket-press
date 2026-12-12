@@ -4,7 +4,7 @@ import { newId } from "@pocketpress/editor"
 import { api } from "./api.ts"
 import { seedBlocks, seedTitle } from "./seed.ts"
 import {
-  createLocalPost, deleteConfirmed, forgetPost, loadIndex, mergePosts, pendingDeletes, type LocalPost
+  createLocalPost, deleteConfirmed, forgetPost, isSeeded, loadIndex, markSeeded, mergePosts, pendingDeletes, type LocalPost
 } from "./storage.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
 import type { Connection } from "./sync.ts"
@@ -26,9 +26,9 @@ const ago = (iso: string): string => {
  * Only once per device, and never next to someone's real posts.
  */
 const seedIfEmpty = async (serverCount: number): Promise<boolean> => {
-  if (localStorage.getItem("pp.seeded")) return false
+  if (isSeeded()) return false
   if (serverCount > 0 || Object.keys(loadIndex()).length > 0) {
-    localStorage.setItem("pp.seeded", "1")
+    markSeeded()
     return false
   }
   await api.sync(newId("p_"), {
@@ -36,11 +36,15 @@ const seedIfEmpty = async (serverCount: number): Promise<boolean> => {
     order: seedBlocks.map((b) => b.id),
     ops: seedBlocks.map((b) => ({ opId: newId("op_"), blockId: b.id, baseRev: 0, block: b }))
   })
-  localStorage.setItem("pp.seeded", "1")
+  markSeeded()
   return true
 }
 
-export const PostsList = ({ onOpen }: { onOpen: (postId: string) => void }) => {
+export const PostsList = ({ onOpen, email, onSignOut }: {
+  onOpen: (postId: string) => void
+  email: string
+  onSignOut: () => void
+}) => {
   const [rows, setRows] = useState<Array<Row>>(() => mergePosts(null))
   const [connection, setConnection] = useState<Connection>("connecting")
   const [storage, setStorage] = useState<StorageKind | null>(null)
@@ -112,6 +116,10 @@ export const PostsList = ({ onOpen }: { onOpen: (postId: string) => void }) => {
             ))}
           </ul>
         )}
+        <footer className="account">
+          <span className="account-email">Signed in as {email}</span>
+          <button type="button" className="link-btn" onClick={onSignOut}>Sign out</button>
+        </footer>
       </main>
     </div>
   )

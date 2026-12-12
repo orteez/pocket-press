@@ -1,10 +1,95 @@
+import type { User } from "@pocketpress/schema"
+import { useEffect, useState } from "react"
+import { api, AuthProblem, SIGNED_OUT_EVENT } from "./api.ts"
 import { EditorScreen } from "./EditorScreen.tsx"
 import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
+import { SignIn } from "./SignIn.tsx"
+import { clearAccountStorage, setAccountStorage } from "./storage.ts"
+
+type Auth =
+  | { state: "loading" }
+  | { state: "signedOut"; notice?: string }
+  | { state: "signedIn"; user: User }
+
+/** Last signed-in user, so the app opens offline. The session itself is an httpOnly cookie. */
+const ME = "pp.me"
+const cachedMe = (): User | null => {
+  try {
+    return JSON.parse(localStorage.getItem(ME) ?? "null") as User | null
+  } catch {
+    return null
+  }
+}
+
+/** Read and remove `?signin=<token>` from the address bar, so it isn't bookmarked or reused. */
+const takeSignInToken = (): string | null => {
+  const url = new URL(window.location.href)
+  const token = url.searchParams.get("signin")
+  if (token) {
+    url.searchParams.delete("signin")
+    history.replaceState(null, "", url)
+  }
+  return token
+}
+
+const start = async (): Promise<Auth> => {
+  const token = takeSignInToken()
+  let notice: string | undefined
+  try {
+    if (token) {
+      try {
+        return { state: "signedIn", user: await api.verify(token) }
+      } catch (err) {
+        if (!(err instanceof AuthProblem)) throw err
+        // A stale link: say so, but an existing session still counts.
+        notice = err.message
+      }
+    }
+    const user = await api.me()
+    return user ? { state: "signedIn", user } : notice === undefined ? { state: "signedOut" } : { state: "signedOut", notice }
+  } catch {
+    // Offline: carry on as whoever was signed in last; sync resumes when the server is back.
+    const me = cachedMe()
+    return me ? { state: "signedIn", user: me } : { state: "signedOut", notice: "Can't reach the server. Connect to sign in." }
+  }
+}
 
 export const App = () => {
+  const [auth, setAuth] = useState<Auth>({ state: "loading" })
   const [postId, navigate] = useRoute()
+
+  useEffect(() => {
+    void start().then((a) => {
+      if (a.state === "signedIn") localStorage.setItem(ME, JSON.stringify(a.user))
+      else localStorage.removeItem(ME)
+      setAuth(a)
+    })
+    const onSignedOut = () => {
+      // Keep this device's drafts: signing back in as the same email picks them up again.
+      localStorage.removeItem(ME)
+      setAuth({ state: "signedOut", notice: "You've been signed out. Sign in again to keep syncing; your drafts are still on this device." })
+    }
+    window.addEventListener(SIGNED_OUT_EVENT, onSignedOut)
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut)
+  }, [])
+
+  if (auth.state === "loading") return <div className="app"><p className="loading-note">Loading…</p></div>
+  if (auth.state === "signedOut") return <SignIn notice={auth.notice} />
+
+  const { user } = auth
+  setAccountStorage(user.email)
+
+  const signOut = async () => {
+    if (!confirm("Sign out? Your drafts will be removed from this device. Anything that hasn't synced yet will be lost.")) return
+    await api.signOut().catch(() => {})
+    clearAccountStorage(user.email)
+    localStorage.removeItem(ME)
+    navigate(null)
+    setAuth({ state: "signedOut" })
+  }
+
   return postId
-    ? <EditorScreen key={postId} postId={postId} onBack={() => navigate(null)} />
-    : <PostsList onOpen={navigate} />
+    ? <EditorScreen key={`${user.email}/${postId}`} postId={postId} onBack={() => navigate(null)} />
+    : <PostsList key={user.email} email={user.email} onOpen={navigate} onSignOut={() => void signOut()} />
 }

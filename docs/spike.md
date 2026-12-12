@@ -11,7 +11,7 @@ pnpm dev
 
 Vite prints a `Network:` URL (e.g. `http://192.168.1.20:5173`). Open it in Safari on an iPhone on the same Wi-Fi. Optionally Share → Add to Home Screen to try it as a standalone PWA.
 
-The app opens on a posts list. On first run (no posts on this device or the server) it adds a demo post, **Welcome to PocketPress**, that shows every editor feature; open it to try them. **+ New post** starts an empty one.
+The app first asks you to sign in: enter any email, and since there's no email service yet, tap **Open sign-in link** on the next screen. Then it opens on your posts list. On first run (no posts on this device or the server) it adds a demo post, **Welcome to PocketPress**, that shows every editor feature; open it to try them. **+ New post** starts an empty one.
 
 ## What's in it
 

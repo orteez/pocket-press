@@ -42,7 +42,7 @@ Short records of choices made while building, newest last. Open questions for th
 - A new post nobody wrote anything in is discarded when you go back, so empty "Untitled" posts don't pile up.
 - The demo post is only created on a device's very first run, and only when the server has no posts either. It is uploaded straight away, so a second device finds it rather than making its own.
 - Opening a post this device has no copy of keeps the editor read-only until the server's copy arrives, and the syncer never adopts the server copy over edits made since its last push.
-- No accounts yet, so the list shows every post on the server. That's fine while testing alone; accounts must come before sharing a deployment.
+- No accounts yet, so the list shows every post on the server. That's fine while testing alone; accounts must come before sharing a deployment. (Done: see Accounts below.)
 
 ## 2026-12-12: Test suite
 - Three layers: Vitest unit tests (schema, editor, store), in-process HTTP tests that run the real API routes against fetch `Request`s (`HttpRouter.toWebHandler`), and Playwright end-to-end tests.
@@ -50,3 +50,13 @@ Short records of choices made while building, newest last. Open questions for th
 - Phones are emulated (iPhone 14 viewport and touch in Chromium); swipes are real touch events sent through the Chrome DevTools Protocol.
 - Every test fails on unexpected page errors or console errors.
 - `@playwright/test` is pinned to an exact version so the browser build matches across machines.
+
+## 2026-12-12: Accounts
+- Magic-link sign-in, no passwords. `POST /api/auth/link` makes a one-time token (15 minutes); the link opens the writer at `/?signin=<token>`, which posts it to `/api/auth/verify` and strips it from the address bar. Opening the link doesn't sign in by itself (a `GET`), so mail scanners that prefetch links can't use it up.
+- Owner's call: no email provider yet. The `Mailer` service logs links, and while it does, the API returns the link to the browser that asked and the sign-in screen shows it with a warning. Postmark or SES plugs in behind `Mailer` later. `SIGN_IN_ALLOWLIST` limits who can sign in meanwhile.
+- Sessions are random tokens in an httpOnly, SameSite=Lax cookie (`pp_session`), 30 days, `Secure` on https. Sign-in tokens and sessions are stored hashed.
+- Rate limits on link requests: 5 per email and 200 server-wide per 15 minutes. Per-IP limits wait for a known proxy setup, since behind a host's proxy every request has the same address.
+- Every post belongs to a user. Another user's post id answers 404, for reads, syncs and deletes alike. Slugs are unique per user, since each writer gets their own blog.
+- `Accounts` is in memory like posts, until Postgres. A restart signs everyone out; the writer keeps drafts on the device, keyed by email (which survives a restart, unlike the user id), and re-uploads them after the same email signs back in.
+- The writer keeps each account's drafts under its own `localStorage` prefix, so two people on one phone don't see each other's drafts. Signing out removes that account's drafts from the device, after a warning. Being signed out by the server (expired session, restart) keeps them.
+- The last signed-in user is remembered on the device so the app opens offline.

@@ -1,21 +1,27 @@
 import {
   applyBlockOp, excerptOf, slugify, uniqueSlug,
-  type Block, type OpResult, type PostDraft, type PostSummary, type StorageKind, type SyncRequest
+  PostNotFound, type Block, type OpResult, type PostDraft, type PostSummary, type StorageKind, type SyncRequest
 } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 
 export interface PostStoreShape {
   readonly kind: StorageKind
-  /** All posts, most recently updated first. */
-  readonly list: Effect.Effect<ReadonlyArray<PostSummary>>
-  readonly get: (postId: string) => Effect.Effect<Option.Option<PostDraft>>
+  /** The owner's posts, most recently updated first. */
+  readonly list: (ownerId: string) => Effect.Effect<ReadonlyArray<PostSummary>>
+  /** None when the post doesn't exist or belongs to someone else. */
+  readonly get: (ownerId: string, postId: string) => Effect.Effect<Option.Option<PostDraft>>
   /**
    * Apply a batch of block ops with the per-block conflict rule (idempotent per opId) and an
-   * optional new title. Creates the post on first sync.
+   * optional new title. Creates the post, owned by `ownerId`, on first sync. Someone else's
+   * post id fails with PostNotFound, as if it didn't exist.
    */
-  readonly sync: (postId: string, request: SyncRequest) => Effect.Effect<{ results: ReadonlyArray<OpResult>; post: PostSummary }>
-  /** Delete a post. Deleting a missing post is not an error. */
-  readonly remove: (postId: string) => Effect.Effect<void>
+  readonly sync: (
+    ownerId: string,
+    postId: string,
+    request: SyncRequest
+  ) => Effect.Effect<{ results: ReadonlyArray<OpResult>; post: PostSummary }, PostNotFound>
+  /** Delete one of the owner's posts. Deleting a missing post (or someone else's) is a no-op. */
+  readonly remove: (ownerId: string, postId: string) => Effect.Effect<void>
 }
 
 /**
@@ -29,6 +35,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
    */
   static readonly layerMemory = Layer.sync(PostStore, () => {
     interface Entry {
+      ownerId: string
       title: string
       slug: string
       createdAt: string
@@ -49,37 +56,41 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
       postId, title: e.title, slug: e.slug, excerpt: excerptOf(blocksOf(e)), createdAt: e.createdAt, updatedAt: e.updatedAt
     })
     const draft = (postId: string, e: Entry): PostDraft => ({ ...summary(postId, e), blocks: blocksOf(e) })
-    const slugFor = (postId: string, title: string) => {
+    /** Slugs are unique per owner: each writer has their own blog. */
+    const slugFor = (ownerId: string, postId: string, title: string) => {
       const taken = new Set<string>()
-      for (const [id, other] of posts) if (id !== postId) taken.add(other.slug)
+      for (const [id, other] of posts) if (id !== postId && other.ownerId === ownerId) taken.add(other.slug)
       return uniqueSlug(slugify(title), taken)
     }
 
     return PostStore.of({
       kind: "memory",
-      list: Effect.sync(() =>
-        [...posts].map(([id, e]) => summary(id, e)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      list: (ownerId) => Effect.sync(() =>
+        [...posts].filter(([, e]) => e.ownerId === ownerId).map(([id, e]) => summary(id, e)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       ),
-      remove: (postId) => Effect.sync(() => void posts.delete(postId)),
-      get: (postId) =>
+      remove: (ownerId, postId) => Effect.sync(() => {
+        if (posts.get(postId)?.ownerId === ownerId) posts.delete(postId)
+      }),
+      get: (ownerId, postId) =>
         Effect.sync(() => {
           const e = posts.get(postId)
-          return e ? Option.some(draft(postId, e)) : Option.none()
+          return e && e.ownerId === ownerId ? Option.some(draft(postId, e)) : Option.none()
         }),
-      sync: (postId, request) =>
-        Effect.sync(() => {
+      sync: (ownerId, postId, request) =>
+        Effect.suspend(() => {
           const now = new Date().toISOString()
           let e = posts.get(postId)
+          if (e && e.ownerId !== ownerId) return Effect.fail(new PostNotFound({ postId }))
           if (!e) {
             const title = request.title ?? ""
-            e = { title, slug: slugFor(postId, title), createdAt: now, updatedAt: now, blocks: new Map(), order: [], seen: new Map() }
+            e = { ownerId, title, slug: slugFor(ownerId, postId, title), createdAt: now, updatedAt: now, blocks: new Map(), order: [], seen: new Map() }
             posts.set(postId, e)
           }
           let changed = false
           if (request.title !== undefined && request.title !== e.title) {
             e.title = request.title
             // Until publishing exists the slug simply follows the title.
-            e.slug = slugFor(postId, request.title)
+            e.slug = slugFor(ownerId, postId, request.title)
             changed = true
           }
           const results: Array<OpResult> = []
@@ -103,7 +114,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
           if (order.join("\n") !== e.order.join("\n")) changed = true
           e.order = order
           if (changed) e.updatedAt = now
-          return { results, post: summary(postId, e) }
+          return Effect.succeed({ results, post: summary(postId, e) })
         })
     })
   })
