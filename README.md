@@ -21,7 +21,7 @@ pnpm test       # unit tests (schema + editor)
 pnpm typecheck
 ```
 
-Deploy: the root `Dockerfile` builds `apps/writer` and serves it as a static site with nginx on port 8080; `fly.toml` deploys the official instance to Fly.io. To run your own, see [`docs/deploying.md`](docs/deploying.md).
+Deploy: the root `Dockerfile` builds `apps/writer` and serves it as a static site with nginx on port 8080. See [`docs/deploying.md`](docs/deploying.md).
 
 License: [MIT](LICENSE).
 
@@ -318,7 +318,7 @@ On any failure the editor keeps the writer's text unchanged and shows a small re
 
 - Final product name and platform domain (PocketPress is a working name).
 - ~~Bun or Node for the backend runtime.~~ Decided: Node.
-- Hosting: managed (Fly, Railway, Render) or self-hosted.
+- ~~Hosting.~~ Decided: the owner handles hosting; the repo ships a host-neutral Docker image.
 - Which AI provider(s) and models for each mode.
 - Free-tier AI quota and paid price.
 - Whether unchosen AI variants are kept after publishing by default.
