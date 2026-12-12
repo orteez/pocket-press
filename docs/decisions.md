@@ -22,5 +22,6 @@ Short records of choices made while building, newest last. Open questions for th
 - Swipe rules are in `packages/editor/src/gesture.ts` (touch only; locks only on a clearly horizontal move before long-press and with no selection; `touch-action: pan-y`). Desktop and accessibility fallback: ‹ › buttons on each multi-version block and Alt+←/→.
 - Ids use `crypto.getRandomValues`, not `randomUUID`, because the latter is missing over plain http on a LAN IP, which is how a phone reaches the dev server.
 
-## Not decided yet (needs the owner, README §13)
-- Backend runtime (Bun or Node). Nothing in the spike depends on it.
+## 2026-12-12: Backend runtime is Node
+- Owner's call: **Node** (not Bun) for `apps/api` and `apps/blog`, using Effect's Node platform (`@effect/platform-node`).
+- The repo pins Node 22+ via `engines` and `.nvmrc`.

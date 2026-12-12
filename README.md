@@ -103,7 +103,7 @@ Connecting a custom domain is the natural point to upgrade.
 | Writer app UI | **React** + Vite (no meta-framework) | Behind a login, single-page app |
 | Mobile | PWA + **Capacitor** wrappers for iOS and Android | The same editor everywhere |
 | Offline storage | IndexedDB (through Effect or a thin wrapper) | Drafts, fragments, outgoing sync queue |
-| Backend runtime | Bun or Node with Effect's HTTP platform | Decide in the first session and record the choice |
+| Backend runtime | **Node** with Effect's HTTP platform | Decided 2026-12-12 (see docs/decisions.md) |
 | Database | Postgres. Blocks stored as JSONB, everything else relational | Accessed through Effect's SQL module |
 | Public blog rendering | Server-rendered HTML + theme CSS, edge cached | No client framework on reader pages |
 | Custom domains and TLS | Cloudflare for SaaS (custom hostnames) | Don't build certificate handling yourself |
@@ -313,7 +313,7 @@ On any failure the editor keeps the writer's text unchanged and shows a small re
 ## 13. Open questions (raise these with the owner)
 
 - Final product name and platform domain (PocketPress is a working name).
-- Bun or Node for the backend runtime.
+- ~~Bun or Node for the backend runtime.~~ Decided: Node.
 - Hosting: managed (Fly, Railway, Render) or self-hosted.
 - Which AI provider(s) and models for each mode.
 - Free-tier AI quota and paid price.
