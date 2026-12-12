@@ -34,4 +34,4 @@ Tokens start with `ppat_`. Revoke one on the same screen; assistants using it st
 - Transport: Streamable HTTP, protocol versions 2025-11-25, 2025-06-18 and 2025-03-26. Requests that carry a browser `Origin` header are refused, so web pages can't call it with someone's token.
 - The server stores only a hash of each token.
 - In test mode (no database) tokens live in memory like everything else: a restart wipes them, and you create a new one.
-- A phone that has a post open sees an assistant's suggestions the next time it opens the post.
+- A phone with the post open picks up an assistant's suggestions within about 15 seconds, or as soon as it comes back to the foreground, without moving the cursor.

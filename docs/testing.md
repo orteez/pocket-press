@@ -23,6 +23,7 @@ Layout:
 - `e2e/posts.spec.ts`: posts list, titles, slugs, delete, offline list.
 - `e2e/editor.spec.ts`: swiping versions, alt phrases, the version cap, conflicts, preview.
 - `e2e/sync.spec.ts`: two phones, offline edits that conflict, recovery after a server restart.
+- `e2e/offline.spec.ts`: posts readable offline without being opened, live refresh of the open post (another phone, an assistant), offline edits going up on reconnect, edits surviving the app being closed.
 - `e2e/accounts.spec.ts`: sign-in links, privacy between writers, sign out, opening offline.
 - `e2e/assistants.spec.ts`: tokens made in the app, an assistant (`e2e/mcp.ts`) adding versions, alternatives and drafts over MCP, revoking.
 

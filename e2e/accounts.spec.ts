@@ -74,13 +74,17 @@ test("signing out removes drafts from the phone; signing back in brings them bac
   await openList(a)
   await openPost(a, "Welcome")
   await a.getByRole("button", { name: "‹ Posts" }).click()
-  const keys = () => a.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("pp.writer@example.com.")))
-  expect(await keys()).not.toEqual([])
+  const keys = () =>
+    a.evaluate(async () => [
+      ...Object.keys(localStorage).filter((k) => k.startsWith("pp.writer@example.com.")),
+      ...(await indexedDB.databases()).map((d) => d.name).filter((n) => n === "pocketpress:writer@example.com"),
+    ])
+  expect(await keys()).toEqual(["pocketpress:writer@example.com"])
 
   a.once("dialog", (d) => void d.accept())
   await a.getByRole("button", { name: "Sign out" }).click()
   await expect(a.getByRole("heading", { name: "Sign in" })).toBeVisible()
-  expect(await keys()).toEqual([])
+  await expect.poll(keys).toEqual([])
   await a.goto("/")
   await expect(a.getByRole("heading", { name: "Sign in" })).toBeVisible()
 

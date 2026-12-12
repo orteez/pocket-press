@@ -42,7 +42,7 @@ In Playwright with iPhone 14 emulation and real touch events through CDP: swipe 
 ## Known gaps (deliberately out of the spike)
 
 - List and image blocks; Markdown import/export.
-- IndexedDB, the sync queue, and a server (step 3).
+- IndexedDB, the sync queue, and a server (step 3). (Done since: see decisions.md.)
 - The real renderer and themes (step 4); Preview is a stand-in.
 - The AI sidecar (step 5); the AI versions in the demo are seed data.
 - Splitting a block with Enter keeps all versions on the first half; the second half starts with one version.

@@ -1,4 +1,4 @@
-import { apiAs, block, DEFAULT_EMAIL, expect, openList, openPost, sessionCookie, signIn, test, typeAtEnd } from "./fixtures.ts"
+import { apiAs, block, DEFAULT_EMAIL, expect, openList, openPost, signIn, test, typeAtEnd } from "./fixtures.ts"
 
 interface Draft { blocks: Array<{ id: string; rev: number; conflict?: boolean; variants: Array<{ content: Array<{ text: string }> }> }> }
 
@@ -70,11 +70,8 @@ test("after a server restart the phone signs in again and uploads its copy", asy
   await expect(a.getByRole("button", { name: "Send sign-in link" })).toBeVisible()
 
   await signIn(a, DEFAULT_EMAIL)
-  // The device copy survived; it is back on the server once opened.
+  // The device copy survived, and goes back to the server without being opened.
   await expect(a.locator(".post-title")).toHaveText(["Welcome to PocketPress"])
-  await expect(a.locator(".post-meta")).toContainText("on this device only")
-  await openPost(a, "Welcome")
-  const cookie = await sessionCookie(a)
   await expect.poll(async () => (await api<Draft>(`/posts/${postId}`)).body?.blocks?.length).toBe(count)
   // No second demo post was seeded next to it.
   const list = await api<Array<{ title: string }>>("/posts")

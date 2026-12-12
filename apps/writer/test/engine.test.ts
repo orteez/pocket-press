@@ -1,0 +1,251 @@
+import "fake-indexeddb/auto"
+import { PostNotFound, type Block, type PostDraft } from "@pocketpress/schema"
+import { Effect, Layer, ManagedRuntime, Option } from "effect"
+import { afterEach, describe, expect, it } from "vitest"
+import { PostStore } from "../../api/src/PostStore.ts"
+import { SyncEngine, type SyncApi } from "../src/local/engine.ts"
+import { canonical, hasUnsyncedChanges, LocalStore } from "../src/local/store.ts"
+
+const t = "2026-01-01T00:00:00.000Z"
+const block = (id: string, text: string): Block => ({
+  id, type: "paragraph", rev: 0, activeId: `${id}_v`,
+  variants: [{ id: `${id}_v`, content: [{ text }], source: "human", createdAt: t }]
+})
+const edit = (b: Block, text: string): Block => ({ ...b, variants: b.variants.map((v) => (v.id === b.activeId ? { ...v, content: [{ text }] } : v)) })
+const texts = (blocks: ReadonlyArray<Block>) => blocks.map((b) => b.variants.map((v) => v.content.map((r) => r.text).join("")).join("|"))
+
+/** The real in-memory server store behind a SyncApi, with an off switch and a restart. */
+class FakeServer {
+  private runtime = ManagedRuntime.make(PostStore.layerMemory)
+  epoch = "e1"
+  offline = false
+  calls: Array<string> = []
+  private run<A, E>(f: (s: typeof PostStore.Service) => Effect.Effect<A, E>): Promise<A> {
+    if (this.offline) return Promise.reject(new TypeError("Failed to fetch"))
+    return this.runtime.runPromise(Effect.flatMap(Effect.gen(function* () { return yield* PostStore }), f))
+  }
+  restart() {
+    void this.runtime.dispose()
+    this.runtime = ManagedRuntime.make(PostStore.layerMemory)
+    this.epoch = `e${Number(this.epoch.slice(1)) + 1}`
+  }
+  api(owner = "u1"): SyncApi {
+    return {
+      status: () => this.run(() => Effect.succeed({ storage: "memory" as const, startedAt: this.epoch })),
+      listPosts: () => (this.calls.push("list"), this.run((s) => s.list(owner))),
+      getPost: (id) => (this.calls.push(`get ${id}`), this.run((s) => Effect.map(s.get(owner, id), Option.getOrNull))),
+      sync: (id, req) => (this.calls.push(`sync ${id}`), this.run((s) => s.sync(owner, id, req))),
+      removePost: (id) => (this.calls.push(`remove ${id}`), this.run((s) => s.remove(owner, id)))
+    }
+  }
+  get(id: string, owner = "u1"): Promise<PostDraft | null> {
+    return this.run((s) => Effect.map(s.get(owner, id), Option.getOrNull))
+  }
+  /** Another device writes straight to the server. */
+  write(id: string, req: Parameters<typeof PostStore.Service.sync>[2]) {
+    return this.run((s) => s.sync("u1", id, req).pipe(Effect.catchTag("PostNotFound", (e: PostNotFound) => Effect.die(e))))
+  }
+}
+
+let n = 0
+const opened: Array<LocalStore> = []
+const device = async (server: FakeServer, account = `acct${++n}`) => {
+  const store = await LocalStore.open(account)
+  opened.push(store)
+  const engine = new SyncEngine(store, server.api())
+  return { store, engine, account }
+}
+afterEach(() => {
+  for (const s of opened.splice(0)) s.close()
+})
+
+describe("SyncEngine", () => {
+  it("uploads a new post, then has nothing left to send", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const id = await store.create("Hello", [block("a", "first words")])
+    expect((await store.list())[0]).toMatchObject({ unsynced: true, local: true })
+    await engine.syncNow()
+    expect(engine.status.connection).toBe("online")
+    expect(texts((await server.get(id))!.blocks)).toEqual(["first words"])
+    expect((await store.list())[0]).toMatchObject({ unsynced: false, local: false })
+  })
+
+  it("downloads every post, so they open offline", async () => {
+    const server = new FakeServer()
+    await server.write("p1", { title: "From the laptop", order: ["a"], ops: [{ opId: "o", blockId: "a", baseRev: 0, block: block("a", "x") }] })
+    const { store, engine } = await device(server)
+    await engine.syncNow()
+    server.offline = true
+    expect((await store.get("p1"))?.title).toBe("From the laptop")
+  })
+
+  it("keeps changes across closing the app and sends them later", async () => {
+    const server = new FakeServer()
+    const first = await device(server)
+    const id = await first.store.create("Draft", [block("a", "v1")])
+    await first.engine.syncNow()
+    server.offline = true
+    const rec = (await first.store.get(id))!
+    await first.store.saveEdit(id, "Draft", [edit(rec.blocks[0]!, "v2 written offline")])
+    await first.engine.syncNow()
+    expect(first.engine.status.connection).toBe("offline")
+    first.engine.dispose()
+    first.store.close()
+
+    // "Reopen the app": a new store on the same database, a new engine.
+    const store = await LocalStore.open(first.account)
+    opened.push(store)
+    server.offline = false
+    await new SyncEngine(store, server.api()).syncNow()
+    expect(texts((await server.get(id))!.blocks)).toEqual(["v2 written offline"])
+  })
+
+  it("takes other devices' changes to other blocks without a conflict", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const id = await store.create("T", [block("a", "A"), block("b", "B")])
+    await engine.syncNow()
+    const onServer = (await server.get(id))!
+    await server.write(id, { order: ["a", "b"], ops: [{ opId: "x", blockId: "b", baseRev: onServer.blocks[1]!.rev, block: edit(onServer.blocks[1]!, "B from phone 2") }] })
+    const rec = (await store.get(id))!
+    await store.saveEdit(id, "T", [edit(rec.blocks[0]!, "A here"), rec.blocks[1]!])
+    await engine.syncNow()
+    const local = (await store.get(id))!
+    expect(texts(local.blocks)).toEqual(["A here", "B from phone 2"])
+    expect(texts((await server.get(id))!.blocks)).toEqual(["A here", "B from phone 2"])
+    expect(local.blocks.some((b) => b.conflict)).toBe(false)
+    expect(hasUnsyncedChanges(local)).toBe(false)
+  })
+
+  it("keeps both texts when two devices edit the same block", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const id = await store.create("T", [block("a", "A")])
+    await engine.syncNow()
+    const s = (await server.get(id))!.blocks[0]!
+    await server.write(id, { order: ["a"], ops: [{ opId: "x", blockId: "a", baseRev: s.rev, block: edit(s, "theirs") }] })
+    const rec = (await store.get(id))!
+    await store.saveEdit(id, "T", [edit(rec.blocks[0]!, "mine")])
+    await engine.syncNow()
+    const local = (await store.get(id))!.blocks[0]!
+    expect(texts([local])).toEqual(["theirs|mine"])
+    expect(local.conflict).toBe(true)
+    expect(canonical((await server.get(id))!.blocks[0]!)).toBe(canonical(local))
+  })
+
+  it("merges an edit saved from a stale view instead of overwriting the sync", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const id = await store.create("T", [block("a", "A"), block("b", "B")])
+    await engine.syncNow()
+    // The editor opened the post here...
+    const view = (await store.get(id))!
+    // ...another phone changes both blocks, and this phone syncs it in...
+    const s = (await server.get(id))!.blocks
+    await server.write(id, {
+      order: ["a", "b"],
+      ops: [
+        { opId: "x1", blockId: "a", baseRev: s[0]!.rev, block: edit(s[0]!, "A theirs") },
+        { opId: "x2", blockId: "b", baseRev: s[1]!.rev, block: edit(s[1]!, "B theirs") }
+      ]
+    })
+    await engine.syncNow()
+    // ...while the writer was typing into block a from the old view.
+    await store.saveEdit(id, "T", [edit(view.blocks[0]!, "A mine"), view.blocks[1]!], view)
+    const local = (await store.get(id))!
+    expect(texts(local.blocks)).toEqual(["A theirs|A mine", "B theirs"])
+    await engine.syncNow()
+    expect(texts((await server.get(id))!.blocks)).toEqual(["A theirs|A mine", "B theirs"])
+  })
+
+  it("saveEdit without a store change underneath just writes", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const id = await store.create("T", [block("a", "A")])
+    const view = (await store.get(id))!
+    await store.saveEdit(id, "New title", [edit(view.blocks[0]!, "A2")], view)
+    expect(texts((await store.get(id))!.blocks)).toEqual(["A2"])
+    expect((await store.get(id))!.title).toBe("New title")
+  })
+
+  it("re-uploads after a test-mode server restart", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const id = await store.create("Kept", [block("a", "A"), block("b", "B")])
+    await engine.syncNow()
+    server.restart()
+    expect(await server.get(id)).toBeNull()
+    await engine.syncNow()
+    const back = (await server.get(id))!
+    expect(back.title).toBe("Kept")
+    expect(texts(back.blocks)).toEqual(["A", "B"])
+  })
+
+  it("deletes: here first, then on the server, retried while offline", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const id = await store.create("Gone", [block("a", "A")])
+    await engine.syncNow()
+    server.offline = true
+    await store.remove(id)
+    expect(await store.list()).toEqual([])
+    await engine.syncNow()
+    server.offline = false
+    await engine.syncNow()
+    expect(await server.get(id)).toBeNull()
+    expect(await store.all()).toEqual([])
+  })
+
+  it("drops a post deleted on another device, unless it was edited here", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const a = await store.create("A", [block("a", "A")])
+    const b = await store.create("B", [block("b", "B")])
+    await engine.syncNow()
+    await server.api().removePost(a)
+    await server.api().removePost(b)
+    const rb = (await store.get(b))!
+    await store.saveEdit(b, "B", [edit(rb.blocks[0]!, "B edited")])
+    await engine.syncNow()
+    expect(await store.get(a)).toBeUndefined()
+    expect((await store.get(b))?.title).toBe("B")
+    await engine.syncNow()
+    expect(texts((await server.get(b))!.blocks)).toEqual(["B edited"])
+  })
+
+  it("only fetches posts that changed", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    await store.create("A", [block("a", "A")])
+    await engine.syncNow()
+    await engine.syncNow()
+    server.calls = []
+    await engine.syncNow()
+    expect(server.calls).toEqual(["list"])
+  })
+
+  it("seeds the demo post once, and not next to existing posts", async () => {
+    const server = new FakeServer()
+    const store = await LocalStore.open(`seed${++n}`)
+    opened.push(store)
+    const engine = new SyncEngine(store, server.api(), { seed: { title: "Welcome", blocks: [block("w", "hi")] } })
+    await engine.syncNow()
+    expect((await store.list()).map((p) => p.title)).toEqual(["Welcome"])
+    await engine.syncNow()
+    expect((await server.api().listPosts()).length).toBe(1)
+
+    const other = await LocalStore.open(`seed${++n}`)
+    opened.push(other)
+    await new SyncEngine(other, server.api(), { seed: { title: "Welcome", blocks: [block("w", "hi")] } }).syncNow()
+    expect((await other.list()).map((p) => p.title)).toEqual(["Welcome"])
+  })
+
+  it("ensurePost fetches a post this device doesn't have", async () => {
+    const server = new FakeServer()
+    await server.write("p9", { title: "Linked", order: ["a"], ops: [{ opId: "o", blockId: "a", baseRev: 0, block: block("a", "x") }] })
+    const { engine } = await device(server)
+    expect((await engine.ensurePost("p9"))?.title).toBe("Linked")
+    expect(await engine.ensurePost("nope")).toBeUndefined()
+  })
+})

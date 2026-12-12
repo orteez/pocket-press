@@ -32,7 +32,7 @@ Short records of choices made while building, newest last. Open questions for th
 - The API contract lives in `packages/schema/src/api.ts` (Effect `HttpApi`); the writer uses the generated typed client.
 - One process serves `/api` and the writer build (same origin, no CORS). This replaces nginx.
 - The API runs its TypeScript directly on Node 22 (type stripping), so `apps/api` has no build step and uses only erasable syntax (`erasableSyntaxOnly`).
-- Writer sync (spike-level, until step 3's IndexedDB queue): drafts are per post (`?post=<id>` in the URL, so a link opens the same draft on another device). Changed blocks are pushed about 0.6 s after typing stops, with the per-block conflict rule; a device without its own copy adopts the server's draft instead of pushing the demo seed.
+- Writer sync (spike-level; replaced by the offline store, see below): drafts are per post (`?post=<id>` in the URL, so a link opens the same draft on another device). Changed blocks are pushed about 0.6 s after typing stops, with the per-block conflict rule; a device without its own copy adopts the server's draft instead of pushing the demo seed.
 
 ## 2026-12-12: Posts list and titles
 - The writer opens on a posts list (`/`); `?post=<id>` opens a post. No router library: two screens don't need one.
@@ -58,7 +58,7 @@ Short records of choices made while building, newest last. Open questions for th
 - Rate limits on link requests: 5 per email and 200 server-wide per 15 minutes. Per-IP limits wait for a known proxy setup, since behind a host's proxy every request has the same address.
 - Every post belongs to a user. Another user's post id answers 404, for reads, syncs and deletes alike. Slugs are unique per user, since each writer gets their own blog.
 - `Accounts` is in memory like posts, until Postgres. A restart signs everyone out; the writer keeps drafts on the device, keyed by email (which survives a restart, unlike the user id), and re-uploads them after the same email signs back in.
-- The writer keeps each account's drafts under its own `localStorage` prefix, so two people on one phone don't see each other's drafts. Signing out removes that account's drafts from the device, after a warning. Being signed out by the server (expired session, restart) keeps them.
+- The writer keeps each account's drafts in its own IndexedDB database (`pocketpress:<email>`; `localStorage` before the offline store below), so two people on one phone don't see each other's drafts. Signing out removes that account's drafts from the device, after a warning. Being signed out by the server (expired session, restart) keeps them.
 - The last signed-in user is remembered on the device so the app opens offline.
 
 ## 2026-12-12: MCP for assistants
@@ -67,3 +67,14 @@ Short records of choices made while building, newest last. Open questions for th
 - Assistant writes go through `applyBlockOp` with the block's current rev, like a device sync, and never send a block order, so they can't delete a block a phone just added. A race with a phone editing the same block ends in the usual conflict with both texts kept.
 - At the 5-version cap `add_version` refuses rather than evicting an older AI version: the writer decides what goes.
 - Browser `Origin` headers are refused on `/mcp` (no `allowedOrigins`), so a web page can't drive it with a stolen token.
+
+## 2026-12-12: Offline store and background sync
+- Drafts live in IndexedDB, one database per account and one record per post. Each record holds the device's blocks and title plus what the server last confirmed (per-block revs and content, order, title, server version). "Unsynced" is simply "differs from what the server confirmed", so there is no separate queue that can drift out of step: a record is its own queue entry, and every write is one atomic read-modify-write.
+- One sync engine per signed-in account, not one per open editor. It pulls first (fetching only posts whose server `version` changed), then pushes every post with unsynced changes, so edits made offline go up on reconnect without opening the post. It runs on start, on `online`, when the app comes back to the foreground, every 15 s while visible, and shortly after each local save; failures back off up to a minute.
+- Pulling first matters: pushing a post the server lost (test-mode restart) before learning that would recreate it without its title.
+- Server changes merge three ways per block (`mergeBlocks`: last confirmed vs here vs server). Different blocks changed on each side both land; one block changed on both sides keeps both texts as versions with the usual conflict mark; a block deleted on one side and edited on the other is kept.
+- Blocks compare by content with keys sorted (`blockKey`), since the editor and the server build the same block with keys in different orders.
+- The open editor saves into the store (0.6 s after typing stops, or at once when the app is backgrounded) and takes in changes from the store block by block, replacing only blocks that differ, so the cursor stays put. Changes taken in this way aren't added to undo history, and aren't saved back.
+- The list syncs every post, not just opened ones, so a post written on another phone can be read offline here.
+- In test mode, a server restart wipes posts. A device notices the new server epoch and re-uploads its copies with no user action; with a real database, a post missing from the server was deleted elsewhere and is dropped here unless it has unsynced edits.
+- Drafts from the earlier `localStorage` format are moved into IndexedDB on first start.

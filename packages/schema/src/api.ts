@@ -25,7 +25,9 @@ export const PostSummary = Schema.Struct({
   /** First words of the post, for the list. */
   excerpt: Schema.String,
   createdAt: Schema.String,
-  updatedAt: Schema.String
+  updatedAt: Schema.String,
+  /** Goes up by one on every change: how devices tell whether they have the latest. */
+  version: Schema.Number
 })
 export type PostSummary = typeof PostSummary.Type
 
