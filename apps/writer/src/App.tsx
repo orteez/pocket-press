@@ -6,7 +6,8 @@ import { EditorScreen } from "./EditorScreen.tsx"
 import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
 import { SignIn } from "./SignIn.tsx"
-import { clearAccountStorage, setAccountStorage } from "./storage.ts"
+import { AccountProvider } from "./account.tsx"
+import { LocalStore } from "./local/store.ts"
 
 type Auth =
   | { state: "loading" }
@@ -79,29 +80,31 @@ export const App = () => {
   if (auth.state === "signedOut") return <SignIn notice={auth.notice} />
 
   const { user } = auth
-  setAccountStorage(user.email)
 
   const signOut = async () => {
     if (!confirm("Sign out? Your drafts will be removed from this device. Anything that hasn't synced yet will be lost.")) return
     await api.signOut().catch(() => {})
-    clearAccountStorage(user.email)
     localStorage.removeItem(ME)
     navigate({ kind: "list" })
+    // Unmount first so the store closes, then delete it.
     setAuth({ state: "signedOut" })
+    await LocalStore.destroy(user.email).catch(() => {})
+    for (const key of Object.keys(localStorage)) if (key.startsWith(`pp.${user.email}.`)) localStorage.removeItem(key)
   }
 
   const toList = () => navigate({ kind: "list" })
-  switch (route.kind) {
-    case "post":
-      return <EditorScreen key={`${user.email}/${route.postId}`} postId={route.postId} onBack={toList} />
-    case "assistants":
-      return <Assistants onBack={toList} />
-    case "list":
-      return (
-        <PostsList key={user.email} email={user.email}
+  return (
+    <AccountProvider key={user.email} email={user.email}>
+      {route.kind === "post" ? (
+        <EditorScreen key={route.postId} postId={route.postId} onBack={toList} />
+      ) : route.kind === "assistants" ? (
+        <Assistants onBack={toList} />
+      ) : (
+        <PostsList email={user.email}
           onOpen={(postId) => navigate({ kind: "post", postId })}
           onAssistants={() => navigate({ kind: "assistants" })}
           onSignOut={() => void signOut()} />
-      )
-  }
+      )}
+    </AccountProvider>
+  )
 }

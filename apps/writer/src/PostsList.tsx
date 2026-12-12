@@ -1,15 +1,7 @@
-import type { StorageKind } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
-import { newId } from "@pocketpress/editor"
-import { api } from "./api.ts"
-import { seedBlocks, seedTitle } from "./seed.ts"
-import {
-  createLocalPost, deleteConfirmed, forgetPost, isSeeded, loadIndex, markSeeded, mergePosts, pendingDeletes, type LocalPost
-} from "./storage.ts"
+import { useAccount, useEngineStatus } from "./account.tsx"
+import type { ListEntry } from "./local/store.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
-import type { Connection } from "./sync.ts"
-
-type Row = LocalPost & { onServer: boolean }
 
 const ago = (iso: string): string => {
   const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000)
@@ -20,66 +12,32 @@ const ago = (iso: string): string => {
   return new Date(iso).toLocaleDateString()
 }
 
-/**
- * Very first run (no posts here or on the server): add the demo post so there's something to
- * swipe. It goes straight to the server, so a second phone finds it instead of making its own.
- * Only once per device, and never next to someone's real posts.
- */
-const seedIfEmpty = async (serverCount: number): Promise<boolean> => {
-  if (isSeeded()) return false
-  if (serverCount > 0 || Object.keys(loadIndex()).length > 0) {
-    markSeeded()
-    return false
-  }
-  await api.sync(newId("p_"), {
-    title: seedTitle,
-    order: seedBlocks.map((b) => b.id),
-    ops: seedBlocks.map((b) => ({ opId: newId("op_"), blockId: b.id, baseRev: 0, block: b }))
-  })
-  markSeeded()
-  return true
-}
-
+/** Every post on this device, which the sync engine keeps in step with the server. */
 export const PostsList = ({ onOpen, onAssistants, email, onSignOut }: {
   onOpen: (postId: string) => void
   onAssistants: () => void
   email: string
   onSignOut: () => void
 }) => {
-  const [rows, setRows] = useState<Array<Row>>(() => mergePosts(null))
-  const [connection, setConnection] = useState<Connection>("connecting")
-  const [storage, setStorage] = useState<StorageKind | null>(null)
-
-  const refresh = async () => {
-    try {
-      const status = await api.status()
-      setStorage(status.storage)
-      // Finish deletes that failed while offline.
-      await Promise.all(pendingDeletes().map((id) => api.removePost(id).then(() => deleteConfirmed(id))))
-      let server = await api.listPosts()
-      if (await seedIfEmpty(server.length)) server = await api.listPosts()
-      setRows(mergePosts(server))
-      setConnection("online")
-    } catch {
-      setRows(mergePosts(null))
-      setConnection("offline")
-    }
-  }
+  const { store, engine } = useAccount()
+  const status = useEngineStatus()
+  const [rows, setRows] = useState<ReadonlyArray<ListEntry> | null>(null)
+  const connection = status.connection
 
   useEffect(() => {
-    void refresh()
-  }, [])
+    const refresh = () => void store.list().then(setRows)
+    refresh()
+    const stop = store.subscribe(refresh)
+    void engine.syncNow()
+    return stop
+  }, [store, engine])
 
-  const remove = async (row: Row) => {
+  const create = async () => onOpen(await store.create())
+
+  const remove = async (row: ListEntry) => {
     if (!confirm(`Delete “${row.title || "Untitled"}”? This can't be undone.`)) return
-    forgetPost(row.postId)
-    setRows((r) => r.filter((x) => x.postId !== row.postId))
-    try {
-      await api.removePost(row.postId)
-      deleteConfirmed(row.postId)
-    } catch {
-      /* stays in the pending-delete list and is retried next time */
-    }
+    await store.remove(row.postId)
+    engine.kick()
   }
 
   return (
@@ -91,14 +49,14 @@ export const PostsList = ({ onOpen, onAssistants, email, onSignOut }: {
             <span className={`sync-dot is-${connection}`} title={connection === "offline" ? "Offline" : connection === "online" ? "Connected" : "Connecting…"} />
           </div>
         </header>
-        <StatusBanner status={{ connection, storage, pending: false }} />
+        <StatusBanner status={status} />
       </div>
       <main className="page posts">
         <div className="posts-head">
           <h1>Posts</h1>
-          <button type="button" className="primary-btn new-post" onClick={() => onOpen(createLocalPost())}>+ New post</button>
+          <button type="button" className="primary-btn new-post" onClick={() => void create()}>+ New post</button>
         </div>
-        {rows.length === 0 ? (
+        {rows === null ? null : rows.length === 0 ? (
           <p className="posts-empty">No posts yet. Start one with “New post”.</p>
         ) : (
           <ul className="posts-list">
@@ -109,7 +67,7 @@ export const PostsList = ({ onOpen, onAssistants, email, onSignOut }: {
                   {row.excerpt && <span className="post-excerpt">{row.excerpt}</span>}
                   <span className="post-meta">
                     {ago(row.updatedAt)}
-                    {!row.onServer && connection === "online" && <> · on this device only</>}
+                    {row.unsynced && <> · {connection === "online" ? "syncing" : "on this device only"}</>}
                   </span>
                 </button>
                 <button type="button" className="post-delete" aria-label={`Delete ${row.title || "Untitled"}`} onClick={() => void remove(row)}>Delete</button>

@@ -50,6 +50,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
       slug: string
       createdAt: string
       updatedAt: string
+      version: number
       blocks: Map<string, Block>
       order: Array<string>
       /** opId -> result, so a retried batch returns what it returned the first time. */
@@ -63,7 +64,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
         return b ? [b] : []
       })
     const summary = (postId: string, e: Entry): PostSummary => ({
-      postId, title: e.title, slug: e.slug, excerpt: excerptOf(blocksOf(e)), createdAt: e.createdAt, updatedAt: e.updatedAt
+      postId, title: e.title, slug: e.slug, excerpt: excerptOf(blocksOf(e)), createdAt: e.createdAt, updatedAt: e.updatedAt, version: e.version
     })
     const draft = (postId: string, e: Entry): PostDraft => ({ ...summary(postId, e), blocks: blocksOf(e) })
     /** Slugs are unique per owner: each writer has their own blog. */
@@ -93,7 +94,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
           if (e && e.ownerId !== ownerId) return Effect.fail(new PostNotFound({ postId }))
           if (!e) {
             const title = request.title ?? ""
-            e = { ownerId, title, slug: slugFor(ownerId, postId, title), createdAt: now, updatedAt: now, blocks: new Map(), order: [], seen: new Map() }
+            e = { ownerId, title, slug: slugFor(ownerId, postId, title), createdAt: now, updatedAt: now, version: 0, blocks: new Map(), order: [], seen: new Map() }
             posts.set(postId, e)
           }
           let changed = false
@@ -125,7 +126,10 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
           const order = requested.filter((id) => e!.blocks.has(id))
           if (order.join("\n") !== e.order.join("\n")) changed = true
           e.order = order
-          if (changed) e.updatedAt = now
+          if (changed) {
+            e.updatedAt = now
+            e.version++
+          }
           return Effect.succeed({ results, post: summary(postId, e) })
         })
     })

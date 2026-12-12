@@ -2,12 +2,12 @@ import { docToBlocks, blocksToDoc, pocketPressExtensions, type TextBlockType } f
 import { excerptOf, type Block } from "@pocketpress/schema"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { api } from "./api.ts"
+import { useAccount, useEngineStatus } from "./account.tsx"
 import { AltSheet } from "./AltSheet.tsx"
+import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
+import { sameBlocks, type PostRecord } from "./local/store.ts"
 import { Preview } from "./Preview.tsx"
 import { Sheet } from "./Sheet.tsx"
-import { emptyParagraph, forgetPost, deleteConfirmed, loadBlocks, localPost, saveBlocks, saveLocalPost } from "./storage.ts"
-import { Syncer, type SyncStatus } from "./sync.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
 import { useKeyboardInset } from "./useKeyboardInset.ts"
 import { VariantSheet } from "./VariantSheet.tsx"
@@ -21,25 +21,63 @@ const haptic = () => navigator.vibrate?.(8)
 const nextType: Record<TextBlockType, TextBlockType> = { paragraph: "heading", heading: "quote", quote: "paragraph" }
 const typeGlyph: Record<TextBlockType, string> = { paragraph: "¶", heading: "H", quote: "❝" }
 
+type Load = { kind: "loading" } | { kind: "ready"; record: PostRecord } | { kind: "missing"; offline: boolean }
+
+/** Finds the post on this device, or fetches it, then shows the editor. */
 export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () => void }) => {
+  const { engine } = useAccount()
+  const [load, setLoad] = useState<Load>({ kind: "loading" })
+  useEffect(() => {
+    let cancelled = false
+    engine.ensurePost(postId).then(
+      (record) => !cancelled && setLoad(record ? { kind: "ready", record } : { kind: "missing", offline: false }),
+      () => !cancelled && setLoad({ kind: "missing", offline: true })
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [engine, postId])
+
+  if (load.kind === "ready") return <PostEditor record={load.record} onBack={onBack} />
+  return (
+    <div className="app">
+      <div className="chrome">
+        <header className="topbar">
+          <button type="button" className="back-btn" onClick={onBack}>‹ Posts</button>
+        </header>
+      </div>
+      <main className="page">
+        <p className="loading-note">
+          {load.kind === "loading"
+            ? "Loading…"
+            : load.offline
+            ? "This post isn't on this device yet. Connect to the internet to open it."
+            : "This post doesn't exist, or it was deleted."}
+        </p>
+      </main>
+    </div>
+  )
+}
+
+const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void }) => {
+  const { postId } = record
+  const { store, engine } = useAccount()
+  const sync = useEngineStatus()
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" })
   const [preview, setPreview] = useState(false)
-  // No copy on this device (opened from the list or a link): show an empty block until the server's arrives.
-  const [local] = useState(() => loadBlocks(postId))
-  const [placeholder] = useState(() => [emptyParagraph()])
-  const [saved, setSaved] = useState<ReadonlyArray<Block>>(() => local ?? placeholder)
-  // Without a device copy, wait for the server's before allowing edits (they'd be overwritten).
-  const [loading, setLoading] = useState(local === null)
-  const [title, setTitleState] = useState(() => localPost(postId)?.title ?? "")
+  const [saved, setSaved] = useState<ReadonlyArray<Block>>(record.blocks)
+  const [title, setTitleState] = useState(record.title)
   const titleRef = useRef(title)
   const titleEl = useRef<HTMLTextAreaElement>(null)
   const setTitle = (t: string) => {
     titleRef.current = t
     setTitleState(t)
   }
-  const [sync, setSync] = useState<SyncStatus>({ connection: "connecting", storage: null, pending: false })
-  const syncer = useRef<Syncer | null>(null)
+  /** The store's record as this editor last saw it: the base for merging edits. */
+  const base = useRef<{ title: string; blocks: ReadonlyArray<Block> }>({ title: record.title, blocks: record.blocks })
   const saveTimer = useRef<number | undefined>(undefined)
+  /** Edits not yet written to the store. */
+  const dirty = useRef(false)
   const inset = useKeyboardInset()
   const close = useCallback(() => setSheet({ kind: "none" }), [])
 
@@ -56,29 +94,59 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
 
   const editor = useEditor({
     extensions,
-    content: blocksToDoc(saved),
+    content: blocksToDoc(record.blocks),
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
     editorProps: { attributes: { autocapitalize: "sentences", spellcheck: "true" } },
-    onUpdate: () => scheduleSave()
+    onUpdate: ({ transaction }) => {
+      // Changes synced in from elsewhere aren't edits.
+      if (!transaction.getMeta(FROM_STORE)) scheduleSave()
+    }
   })
 
-  // Autosave on every pause; there is no save button.
-  const dirty = useRef(false)
-  const saveNow = () => {
+  /** Show what's in the store, if it differs from the editor (a sync landed, or a merge). */
+  const show = (r: { title: string; blocks: ReadonlyArray<Block> }) => {
+    base.current = { title: r.title, blocks: r.blocks }
+    applyBlocks(editor, r.blocks)
+    if (r.title !== titleRef.current) setTitle(r.title)
+    setSaved(r.blocks)
+  }
+
+  // Autosave on every pause; there is no save button. The store merges with anything that
+  // synced in meanwhile, and the sync engine takes it from there.
+  const saveNow = async () => {
     window.clearTimeout(saveTimer.current)
     dirty.current = false
     const blocks = docToBlocks(editor.state.doc)
-    saveBlocks(postId, blocks)
-    saveLocalPost({ postId, title: titleRef.current, excerpt: excerptOf(blocks), updatedAt: new Date().toISOString() })
-    setSaved(blocks)
-    void syncer.current?.flush()
+    const stored = await store.saveEdit(postId, titleRef.current, blocks, base.current)
+    if (!stored) return
+    if (dirty.current) {
+      // Typed again while saving: next save merges against what was just stored.
+      base.current = { title: stored.title, blocks: stored.blocks }
+    } else {
+      show(stored)
+    }
+    engine.kick()
   }
   const scheduleSave = () => {
     dirty.current = true
     window.clearTimeout(saveTimer.current)
-    saveTimer.current = window.setTimeout(saveNow, 600)
+    saveTimer.current = window.setTimeout(() => void saveNow(), 600)
   }
+
+  // Take in changes other devices and assistants made, as they sync in.
+  useEffect(
+    () =>
+      store.subscribe((ids) => {
+        if (!ids.includes(postId)) return
+        void store.get(postId).then((r) => {
+          if (!r || dirty.current) return // the pending save will merge with it
+          if (r.title === base.current.title && sameBlocks(r.blocks, base.current.blocks)) return
+          show(r)
+        })
+      }),
+    [store, postId, editor]
+  )
 
   openRef.current.variants = (pos, limit) => {
     const id = editor.state.doc.nodeAt(pos)?.attrs.blockId as string | undefined
@@ -87,29 +155,14 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
 
   useEffect(() => () => window.clearTimeout(saveTimer.current), [])
 
+  // Leaving the app: write pending edits now, not in 600 ms.
   useEffect(() => {
-    const s = new Syncer(postId, editor, setSync, local !== null, {
-      get: () => titleRef.current,
-      set: (t) => setTitle(t)
-    })
-    syncer.current = s
-    void s.start().then(() => {
-      setLoading(false)
-      const blocks = docToBlocks(editor.state.doc)
-      setSaved(blocks)
-      // Keep the device's list entry in step with what was just loaded, without bumping its date.
-      const known = localPost(postId)
-      saveBlocks(postId, blocks)
-      saveLocalPost({
-        postId, title: titleRef.current, excerpt: excerptOf(blocks),
-        updatedAt: s.remoteUpdatedAt ?? known?.updatedAt ?? new Date().toISOString()
-      })
-    })
-    return () => {
-      s.dispose()
-      syncer.current = null
+    const flush = () => {
+      if (document.visibilityState === "hidden" && dirty.current) void saveNow()
     }
-  }, [postId, editor, local])
+    document.addEventListener("visibilitychange", flush)
+    return () => document.removeEventListener("visibilitychange", flush)
+  }, [])
 
   const ui = useEditorState({
     editor,
@@ -130,10 +183,6 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
   // Toolbar buttons must not steal focus, or iOS drops the keyboard.
   const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault()
 
-  useEffect(() => {
-    editor.setEditable(!loading)
-  }, [editor, loading])
-
   // Titles wrap; grow the field to fit.
   useLayoutEffect(() => {
     const el = titleEl.current
@@ -142,13 +191,13 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
     el.style.height = `${el.scrollHeight}px`
   }, [title, preview])
 
-  const back = () => {
-    if (dirty.current) saveNow()
+  const back = async () => {
+    if (dirty.current) await saveNow()
     const blocks = docToBlocks(editor.state.doc)
     if (!titleRef.current.trim() && !excerptOf(blocks)) {
       // Nothing was written: don't leave an empty "Untitled" behind.
-      forgetPost(postId)
-      void api.removePost(postId).then(() => deleteConfirmed(postId), () => {})
+      await store.remove(postId)
+      engine.kick()
     }
     onBack()
   }
@@ -162,10 +211,10 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
     <div className="app">
       <div className="chrome">
       <header className="topbar">
-        <button type="button" className="back-btn" onClick={back}>‹ Posts</button>
+        <button type="button" className="back-btn" onClick={() => void back()}>‹ Posts</button>
         <div className="topbar-actions">
-          <span className={`sync-dot is-${sync.connection}${sync.pending ? " is-pending" : ""}`}
-            title={sync.connection === "online" ? (sync.pending ? "Syncing…" : "Synced") : sync.connection === "offline" ? "Offline: saved on this device" : "Connecting…"} />
+          <span className={`sync-dot is-${sync.connection}${sync.syncing ? " is-pending" : ""}`}
+            title={sync.connection === "online" ? (sync.syncing ? "Syncing…" : "Synced") : sync.connection === "offline" ? "Offline: saved on this device" : "Connecting…"} />
           <button type="button" onClick={togglePreview} aria-pressed={preview}>{preview ? "Edit" : "Preview"}</button>
         </div>
       </header>
@@ -175,8 +224,7 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
       <main className="page">
         {preview ? <Preview title={title} blocks={saved} /> : (
           <>
-            {loading && <p className="loading-note">Loading…</p>}
-            <textarea ref={titleEl} className="title-input" rows={1} placeholder="Title" value={title} readOnly={loading}
+            <textarea ref={titleEl} className="title-input" rows={1} placeholder="Title" value={title}
               aria-label="Post title" enterKeyHint="next" autoCapitalize="words"
               onChange={(e) => { setTitle(e.target.value.replace(/\n/g, " ")); scheduleSave() }}
               onKeyDown={(e) => {

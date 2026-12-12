@@ -1,0 +1,245 @@
+import { newId, nowIso } from "@pocketpress/editor"
+import {
+  mergeBlocks, type Block, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
+  type SyncResponse
+} from "@pocketpress/schema"
+import { canonical, fromServer, hasUnsyncedChanges, neverSynced, type LocalStore, type PostRecord, type Synced } from "./store.ts"
+
+/** The parts of the API the engine needs; tests pass a fake. */
+export interface SyncApi {
+  status(): Promise<ServerStatus>
+  listPosts(): Promise<ReadonlyArray<PostSummary>>
+  getPost(postId: string): Promise<PostDraft | null>
+  sync(postId: string, payload: SyncRequest): Promise<SyncResponse>
+  removePost(postId: string): Promise<void>
+}
+
+export type Connection = "connecting" | "online" | "offline"
+
+export interface EngineStatus {
+  readonly connection: Connection
+  /** Which store the server uses; "memory" means server copies vanish on restart. */
+  readonly storage: StorageKind | null
+  /** A sync is under way. */
+  readonly syncing: boolean
+}
+
+export interface Seed {
+  readonly title: string
+  readonly blocks: ReadonlyArray<Block>
+}
+
+/** The blocks the server had when last confirmed, rebuilt from their canonical JSON. */
+const syncedBlocks = (s: Synced): Array<Block> =>
+  s.order.flatMap((id) => {
+    const json = s.blocks[id]
+    return json ? [{ ...(JSON.parse(json) as Block), rev: s.revs[id] ?? 0 }] : []
+  })
+
+/**
+ * Keeps every post on this device in step with the server, from the LocalStore:
+ * pushes changes (the per-block conflict rule on the server, a three-way merge here), downloads
+ * posts so they're all available offline, retries deletes, and re-uploads after a test-mode
+ * server lost its memory. One cycle at a time; `kick()` asks for another.
+ */
+export class SyncEngine {
+  status: EngineStatus = { connection: "connecting", storage: null, syncing: false }
+  private listeners = new Set<(s: EngineStatus) => void>()
+  private running: Promise<void> | null = null
+  private again = false
+  private failures = 0
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
+  private kickTimer: ReturnType<typeof setTimeout> | undefined
+  private disposed = false
+
+  constructor(
+    private readonly store: LocalStore,
+    private readonly api: SyncApi,
+    private readonly options: { readonly seed?: Seed } = {}
+  ) {}
+
+  subscribe(f: (s: EngineStatus) => void): () => void {
+    this.listeners.add(f)
+    return () => this.listeners.delete(f)
+  }
+  private set(patch: Partial<EngineStatus>) {
+    this.status = { ...this.status, ...patch }
+    for (const f of this.listeners) f(this.status)
+  }
+
+  /** Ask for a sync soon. Calls within `delayMs` coalesce. */
+  kick(delayMs = 0) {
+    if (this.disposed) return
+    clearTimeout(this.kickTimer)
+    this.kickTimer = setTimeout(() => void this.syncNow(), delayMs)
+  }
+
+  /** Run a sync now, or once more after the one under way. Never rejects. */
+  syncNow(): Promise<void> {
+    if (this.disposed) return Promise.resolve()
+    if (this.running) {
+      this.again = true
+      return this.running
+    }
+    this.running = (async () => {
+      this.set({ syncing: true })
+      try {
+        do {
+          this.again = false
+          await this.cycle()
+        } while (this.again && !this.disposed)
+        this.failures = 0
+        clearTimeout(this.retryTimer)
+        this.set({ connection: "online" })
+      } catch {
+        this.failures++
+        this.set({ connection: "offline" })
+        // Back off: 2 s, 4 s, ... up to a minute. Coming online or back to the app retries sooner.
+        clearTimeout(this.retryTimer)
+        if (!this.disposed) this.retryTimer = setTimeout(() => void this.syncNow(), Math.min(60_000, 1000 * 2 ** this.failures))
+      } finally {
+        this.set({ syncing: false })
+        this.running = null
+      }
+    })()
+    return this.running
+  }
+
+  /** The post from this device, or else from the server. Undefined when neither has it. */
+  async ensurePost(postId: string): Promise<PostRecord | undefined> {
+    const local = await this.store.get(postId)
+    if (local) return local
+    const status = await this.api.status()
+    const remote = await this.api.getPost(postId)
+    if (!remote) return undefined
+    const record = fromServer(remote, status.startedAt)
+    await this.store.update(postId, (cur) => cur ?? record)
+    return this.store.get(postId)
+  }
+
+  dispose() {
+    this.disposed = true
+    clearTimeout(this.retryTimer)
+    clearTimeout(this.kickTimer)
+    this.listeners.clear()
+  }
+
+  private async cycle() {
+    const status = await this.api.status()
+    this.set({ storage: status.storage })
+    const epoch = status.startedAt
+    // Pull first: local edits get merged with the server's before they're sent, and posts the
+    // server lost or deleted are sorted out before anything is pushed to them.
+    await this.pull(epoch, status.storage)
+    for (const record of await this.store.all()) await this.push(record.postId, epoch)
+  }
+
+  /** Send one post's unconfirmed changes. */
+  private async push(postId: string, epoch: string) {
+    const record = (await this.store.all()).find((r) => r.postId === postId)
+    if (!record) return
+
+    if (record.deleted) {
+      await this.api.removePost(postId)
+      await this.store.update(postId, (cur) => (cur?.deleted ? null : undefined))
+      return
+    }
+
+    if (!hasUnsyncedChanges(record)) return
+
+    const { synced } = record
+    const sent = new Map<string, Block>()
+    const ops = record.blocks.flatMap((b) => {
+      if (synced.blocks[b.id] === canonical(b)) return []
+      sent.set(b.id, b)
+      return [{ opId: newId("op_"), blockId: b.id, baseRev: synced.revs[b.id] ?? 0, block: b }]
+    })
+    const order = record.blocks.map((b) => b.id)
+    const title = record.title
+    const titleChanged = title !== synced.title
+    const { results } = await this.api.sync(postId, { order, ops, ...(titleChanged ? { title } : {}) })
+
+    const now = nowIso()
+    await this.store.update(postId, (cur) => {
+      if (!cur || cur.deleted) return undefined
+      const revs: Record<string, number> = {}
+      const blocks: Record<string, string> = {}
+      for (const id of order) {
+        if (synced.revs[id] !== undefined) revs[id] = synced.revs[id]
+        if (synced.blocks[id] !== undefined) blocks[id] = synced.blocks[id]
+      }
+      let current = cur.blocks
+      for (const r of results) {
+        revs[r.block.id] = r.block.rev
+        blocks[r.block.id] = canonical(r.block)
+        const mine = sent.get(r.block.id)
+        const here = current.find((b) => b.id === r.block.id)
+        if (r.status !== "Accepted" && mine && here) {
+          // The server kept another device's version: merge it with whatever is here now
+          // (just the server's block if nothing was typed since sending).
+          const merged = mergeBlocks([mine], [here], [r.block], now)[0] ?? r.block
+          current = current.map((b) => (b.id === merged.id ? merged : b))
+        }
+      }
+      return {
+        ...cur,
+        blocks: current,
+        synced: { revs, blocks, order, title: titleChanged ? title : synced.title, remoteVersion: synced.remoteVersion, serverEpoch: epoch }
+      }
+    })
+  }
+
+  /** Download what changed on the server; drop posts deleted elsewhere. */
+  private async pull(epoch: string, storage: StorageKind) {
+    const summaries = await this.api.listPosts()
+    const onServer = new Set(summaries.map((s) => s.postId))
+    const records = new Map((await this.store.all()).map((r) => [r.postId, r]))
+    const now = nowIso()
+
+    for (const summary of summaries) {
+      const known = records.get(summary.postId)
+      if (known?.deleted) continue
+      if (known && known.synced.remoteVersion === summary.version && known.synced.serverEpoch === epoch) continue
+      const remote = await this.api.getPost(summary.postId)
+      if (!remote) continue
+      const incoming = fromServer(remote, epoch)
+      await this.store.update(summary.postId, (cur) => {
+        if (cur?.deleted) return undefined
+        if (!cur || !hasUnsyncedChanges(cur)) return incoming
+        // Edited here meanwhile: merge, and the next push sends the result.
+        const blocks = mergeBlocks(syncedBlocks(cur.synced), cur.blocks, remote.blocks, now)
+        const title = cur.title === (cur.synced.title ?? "") ? remote.title : cur.title
+        return { ...cur, title, blocks, synced: incoming.synced }
+      })
+    }
+
+    for (const record of records.values()) {
+      if (record.deleted || onServer.has(record.postId) || record.synced.serverEpoch === null) continue
+      const wiped = storage === "memory" && record.synced.serverEpoch !== epoch
+      // A test-mode server that restarted lost everything: upload afresh. Otherwise it was
+      // deleted on another device: keep it only if it was edited here since, and send it back.
+      await this.store.update(record.postId, (cur) =>
+        !cur || cur.deleted ? undefined : wiped || hasUnsyncedChanges(cur) ? { ...cur, synced: neverSynced } : null
+      )
+    }
+
+    await this.seedOnce(summaries.length)
+  }
+
+  /** Very first run on this account and device, with nothing anywhere: add the demo post. */
+  private async seedOnce(serverCount: number) {
+    const { seed } = this.options
+    if (!seed || (await this.store.getMeta<boolean>("seeded"))) return
+    const anyLocal = (await this.store.all()).length > 0
+    if (serverCount === 0 && !anyLocal) {
+      const postId = newId("p_")
+      await this.api.sync(postId, {
+        title: seed.title,
+        order: seed.blocks.map((b) => b.id),
+        ops: seed.blocks.map((b) => ({ opId: newId("op_"), blockId: b.id, baseRev: 0, block: b }))
+      })
+      this.again = true // download it on the next pass
+    }
+    await this.store.setMeta("seeded", true)
+  }
+}
