@@ -33,3 +33,13 @@ Short records of choices made while building, newest last. Open questions for th
 - One process serves `/api` and the writer build (same origin, no CORS). This replaces nginx.
 - The API runs its TypeScript directly on Node 22 (type stripping), so `apps/api` has no build step and uses only erasable syntax (`erasableSyntaxOnly`).
 - Writer sync (spike-level, until step 3's IndexedDB queue): drafts are per post (`?post=<id>` in the URL, so a link opens the same draft on another device). Changed blocks are pushed about 0.6 s after typing stops, with the per-block conflict rule; a device without its own copy adopts the server's draft instead of pushing the demo seed.
+
+## 2026-12-12: Posts list and titles
+- The writer opens on a posts list (`/`); `?post=<id>` opens a post. No router library: two screens don't need one.
+- Posts have a `title` and a server-derived `slug` (ASCII, unique among posts, `untitled` when empty). Until publishing exists the slug follows the title; once a post is published its slug should freeze so links don't break.
+- Titles sync with the blocks; last write wins. Titles are short and rarely edited on two devices at once, so they don't get the variant-based conflict treatment.
+- The list merges the server's posts with the device's own copies, so it works offline and after a test-mode wipe. Deletes made offline are retried on the next visit.
+- A new post nobody wrote anything in is discarded when you go back, so empty "Untitled" posts don't pile up.
+- The demo post is only created on a device's very first run, and only when the server has no posts either.
+- Opening a post this device has no copy of keeps the editor read-only until the server's copy arrives, and the syncer never adopts the server copy over edits made since its last push.
+- No accounts yet, so the list shows every post on the server. That's fine while testing alone; accounts must come before sharing a deployment.

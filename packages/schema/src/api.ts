@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { Block } from "./content.ts"
 
 /**
@@ -15,8 +15,21 @@ export const ServerStatus = Schema.Struct({
 })
 export type ServerStatus = typeof ServerStatus.Type
 
-export const PostDraft = Schema.Struct({
+/** What the posts list shows. */
+export const PostSummary = Schema.Struct({
   postId: Schema.String,
+  title: Schema.String,
+  /** Derived from the title by the server, unique among posts. */
+  slug: Schema.String,
+  /** First words of the post, for the list. */
+  excerpt: Schema.String,
+  createdAt: Schema.String,
+  updatedAt: Schema.String
+})
+export type PostSummary = typeof PostSummary.Type
+
+export const PostDraft = Schema.Struct({
+  ...PostSummary.fields,
   /** Blocks in document order, with server revs. */
   blocks: Schema.Array(Block)
 })
@@ -31,6 +44,8 @@ export const BlockOpPayload = Schema.Struct({
 })
 
 export const SyncRequest = Schema.Struct({
+  /** New title, when it changed. Last write wins: titles are short and rarely edited on two devices at once. */
+  title: Schema.optional(Schema.String),
   /** Every block id in document order; blocks missing from it are deleted. */
   order: Schema.Array(Schema.String),
   /** Changed blocks only. */
@@ -46,7 +61,7 @@ export const OpResult = Schema.Struct({
 })
 export type OpResult = typeof OpResult.Type
 
-export const SyncResponse = Schema.Struct({ results: Schema.Array(OpResult) })
+export const SyncResponse = Schema.Struct({ results: Schema.Array(OpResult), post: PostSummary })
 export type SyncResponse = typeof SyncResponse.Type
 
 export class PostNotFound extends Schema.TaggedError<PostNotFound>()(
@@ -61,6 +76,9 @@ export class SystemApi extends HttpApiGroup.make("system", { topLevel: true }).a
 
 export class PostsApi extends HttpApiGroup.make("posts")
   .add(
+    HttpApiEndpoint.get("list", "/", {
+      success: Schema.Array(PostSummary)
+    }),
     HttpApiEndpoint.get("get", "/:postId", {
       params: { postId: Schema.String },
       success: PostDraft,
@@ -70,6 +88,10 @@ export class PostsApi extends HttpApiGroup.make("posts")
       params: { postId: Schema.String },
       payload: SyncRequest,
       success: SyncResponse
+    }),
+    HttpApiEndpoint.delete("remove", "/:postId", {
+      params: { postId: Schema.String },
+      success: HttpApiSchema.NoContent
     })
   )
   .prefix("/posts")

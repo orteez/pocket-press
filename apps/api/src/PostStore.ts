@@ -1,13 +1,21 @@
 import {
-  applyBlockOp, type Block, type OpResult, type PostDraft, type StorageKind, type SyncRequest
+  applyBlockOp, excerptOf, slugify, uniqueSlug,
+  type Block, type OpResult, type PostDraft, type PostSummary, type StorageKind, type SyncRequest
 } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 
 export interface PostStoreShape {
   readonly kind: StorageKind
+  /** All posts, most recently updated first. */
+  readonly list: Effect.Effect<ReadonlyArray<PostSummary>>
   readonly get: (postId: string) => Effect.Effect<Option.Option<PostDraft>>
-  /** Apply a batch of block ops with the per-block conflict rule; idempotent per opId. */
-  readonly sync: (postId: string, request: SyncRequest) => Effect.Effect<ReadonlyArray<OpResult>>
+  /**
+   * Apply a batch of block ops with the per-block conflict rule (idempotent per opId) and an
+   * optional new title. Creates the post on first sync.
+   */
+  readonly sync: (postId: string, request: SyncRequest) => Effect.Effect<{ results: ReadonlyArray<OpResult>; post: PostSummary }>
+  /** Delete a post. Deleting a missing post is not an error. */
+  readonly remove: (postId: string) => Effect.Effect<void>
 }
 
 /**
@@ -21,6 +29,10 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
    */
   static readonly layerMemory = Layer.sync(PostStore, () => {
     interface Entry {
+      title: string
+      slug: string
+      createdAt: string
+      updatedAt: string
       blocks: Map<string, Block>
       order: Array<string>
       /** opId -> result, so a retried batch returns what it returned the first time. */
@@ -28,16 +40,27 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
     }
     const posts = new Map<string, Entry>()
 
-    const draft = (postId: string, e: Entry): PostDraft => ({
-      postId,
-      blocks: e.order.flatMap((id) => {
+    const blocksOf = (e: Entry): Array<Block> =>
+      e.order.flatMap((id) => {
         const b = e.blocks.get(id)
         return b ? [b] : []
       })
+    const summary = (postId: string, e: Entry): PostSummary => ({
+      postId, title: e.title, slug: e.slug, excerpt: excerptOf(blocksOf(e)), createdAt: e.createdAt, updatedAt: e.updatedAt
     })
+    const draft = (postId: string, e: Entry): PostDraft => ({ ...summary(postId, e), blocks: blocksOf(e) })
+    const slugFor = (postId: string, title: string) => {
+      const taken = new Set<string>()
+      for (const [id, other] of posts) if (id !== postId) taken.add(other.slug)
+      return uniqueSlug(slugify(title), taken)
+    }
 
     return PostStore.of({
       kind: "memory",
+      list: Effect.sync(() =>
+        [...posts].map(([id, e]) => summary(id, e)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      ),
+      remove: (postId) => Effect.sync(() => void posts.delete(postId)),
       get: (postId) =>
         Effect.sync(() => {
           const e = posts.get(postId)
@@ -45,12 +68,20 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
         }),
       sync: (postId, request) =>
         Effect.sync(() => {
+          const now = new Date().toISOString()
           let e = posts.get(postId)
           if (!e) {
-            e = { blocks: new Map(), order: [], seen: new Map() }
+            const title = request.title ?? ""
+            e = { title, slug: slugFor(postId, title), createdAt: now, updatedAt: now, blocks: new Map(), order: [], seen: new Map() }
             posts.set(postId, e)
           }
-          const now = new Date().toISOString()
+          let changed = false
+          if (request.title !== undefined && request.title !== e.title) {
+            e.title = request.title
+            // Until publishing exists the slug simply follows the title.
+            e.slug = slugFor(postId, request.title)
+            changed = true
+          }
           const results: Array<OpResult> = []
           for (const op of request.ops) {
             const prior = e.seen.get(op.opId)
@@ -59,6 +90,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
               continue
             }
             const r = applyBlockOp(e.blocks.get(op.blockId), op, now)
+            if (r._tag !== "Unchanged") changed = true
             e.blocks.set(op.blockId, r.block)
             const result: OpResult = { opId: op.opId, status: r._tag, block: r.block }
             e.seen.set(op.opId, result)
@@ -67,8 +99,11 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
           // The client's order is authoritative; blocks it no longer lists are deleted.
           const keep = new Set(request.order)
           for (const id of e.blocks.keys()) if (!keep.has(id)) e.blocks.delete(id)
-          e.order = request.order.filter((id) => e.blocks.has(id))
-          return results
+          const order = request.order.filter((id) => e.blocks.has(id))
+          if (order.join("\n") !== e.order.join("\n")) changed = true
+          e.order = order
+          if (changed) e.updatedAt = now
+          return { results, post: summary(postId, e) }
         })
     })
   })

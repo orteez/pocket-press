@@ -22,6 +22,8 @@ const PostsHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const store = yield* PostStore
     return handlers.handleAll({
+      list: () => store.list,
+      remove: ({ params }) => store.remove(params.postId),
       get: ({ params }) =>
         store.get(params.postId).pipe(
           Effect.flatMap(Option.match({
@@ -29,8 +31,7 @@ const PostsHandlers = HttpApiBuilder.group(
             onSome: Effect.succeed
           }))
         ),
-      sync: ({ params, payload }) =>
-        store.sync(params.postId, payload).pipe(Effect.map((results) => ({ results })))
+      sync: ({ params, payload }) => store.sync(params.postId, payload)
     })
   })
 )

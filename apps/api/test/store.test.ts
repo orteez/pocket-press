@@ -27,8 +27,8 @@ describe("in-memory PostStore", () => {
       const post = yield* s.get("p")
       return { a, b, post }
     }))
-    expect(results.a[0]!.status).toBe("Accepted")
-    expect(results.b[0]!.status).toBe("Conflict")
+    expect(results.a.results[0]!.status).toBe("Accepted")
+    expect(results.b.results[0]!.status).toBe("Conflict")
     const stored = Option.getOrThrow(results.post).blocks[0]!
     expect(stored.conflict).toBe(true)
     expect(stored.variants.map((v) => v.content[0]!.text)).toEqual(["laptop", "phone"])
@@ -47,6 +47,48 @@ describe("in-memory PostStore", () => {
       return yield* s.get("p")
     }))
     expect(Option.getOrThrow(post).blocks.map((b) => b.id)).toEqual(["b"])
+  })
+})
+
+describe("post metadata", () => {
+  it("creates a post on first sync with its title, slug and excerpt", async () => {
+    const { post } = await run((s) => s.sync("p", { title: "Café notes: part 1!", order: ["b1"], ops: [op("o1", block("b1", "First words."), 0)] }))
+    expect(post).toMatchObject({ postId: "p", title: "Café notes: part 1!", slug: "cafe-notes-part-1", excerpt: "First words." })
+  })
+
+  it("keeps slugs unique and follows title changes", async () => {
+    const slugs = await run((s) => Effect.gen(function* () {
+      const a = yield* s.sync("a", { title: "Hello", order: [], ops: [] })
+      const b = yield* s.sync("b", { title: "Hello", order: [], ops: [] })
+      const a2 = yield* s.sync("a", { title: "Goodbye", order: [], ops: [] })
+      const c = yield* s.sync("c", { title: "", order: [], ops: [] })
+      return [a.post.slug, b.post.slug, a2.post.slug, c.post.slug]
+    }))
+    expect(slugs).toEqual(["hello", "hello-2", "goodbye", "untitled"])
+  })
+
+  it("lists newest first and deletes", async () => {
+    const [before, after] = await run((s) => Effect.gen(function* () {
+      yield* s.sync("old", { title: "Old", order: [], ops: [] })
+      yield* Effect.sleep("5 millis")
+      yield* s.sync("new", { title: "New", order: [], ops: [] })
+      const before = yield* s.list
+      yield* s.remove("old")
+      yield* s.remove("missing")
+      return [before.map((p) => p.postId), (yield* s.list).map((p) => p.postId)]
+    }))
+    expect(before).toEqual(["new", "old"])
+    expect(after).toEqual(["new"])
+  })
+
+  it("only moves updatedAt when something changed", async () => {
+    const [first, second] = await run((s) => Effect.gen(function* () {
+      const a = yield* s.sync("p", { title: "T", order: ["b1"], ops: [op("o1", block("b1", "x"), 0)] })
+      yield* Effect.sleep("5 millis")
+      const b = yield* s.sync("p", { title: "T", order: ["b1"], ops: [] })
+      return [a.post.updatedAt, b.post.updatedAt]
+    }))
+    expect(second).toBe(first)
   })
 })
 

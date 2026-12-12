@@ -92,3 +92,30 @@ button, input { font-family: system-ui, -apple-system, sans-serif; }
 .sync-dot.is-online { background: #16a34a; }
 .sync-dot.is-online.is-pending { background: #d97706; }
 .sync-dot.is-offline { background: #dc2626; }
+
+.back-btn { border: 0; background: none; color: var(--pp-accent); font-size: 0.95rem; padding: 8px 4px; }
+
+.title-input {
+  display: block; width: 100%; resize: none; overflow: hidden; border: 0; outline: none; background: none;
+  padding: 0; margin: 4px 0 14px; color: var(--fg);
+  font: 700 1.85rem/1.2 ui-serif, "Iowan Old Style", Charter, Georgia, serif;
+}
+.title-input::placeholder { color: #c7c2bd; }
+.preview h1 { font-size: 1.85rem; line-height: 1.2; margin: 4px 0 14px; }
+
+.posts-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.posts-head h1 { margin: 0; font-size: 1.6rem; }
+.primary-btn.new-post { width: auto; margin: 0; padding: 10px 16px; }
+.posts-empty { color: var(--muted); }
+.posts-list { list-style: none; margin: 0; padding: 0; }
+.posts-list li { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+.post-open {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-align: left;
+  border: 0; background: none; padding: 14px 0; color: var(--fg); font-family: inherit; -webkit-tap-highlight-color: transparent;
+}
+.post-title { font-size: 1.15rem; font-weight: 650; }
+.post-title.is-untitled { color: var(--muted); font-weight: 400; font-style: italic; }
+.post-excerpt { color: #57534e; font-size: 0.95rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.post-meta { color: var(--muted); font: 0.75rem system-ui, -apple-system, sans-serif; }
+.post-delete { border: 0; background: none; color: #b91c1c; font-size: 0.8rem; padding: 0 4px 0 12px; opacity: 0.75; }
+.loading-note { color: var(--muted); font: 0.85rem system-ui, -apple-system, sans-serif; margin: 0 0 8px; }

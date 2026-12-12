@@ -6,7 +6,9 @@ const v = (id: string, text: string | Array<TextRun>, extra: Partial<Variant> = 
   id, content: typeof text === "string" ? runs(text) : text, source: "human", createdAt: t, ...extra
 })
 
-/** Demo post for the spike: every variant feature on one screen. */
+export const seedTitle = "Welcome to PocketPress"
+
+/** Demo post: every variant feature on one screen. */
 export const seedBlocks: Array<Block> = [
   {
     id: "b_title", type: "heading", attrs: { level: 2 }, rev: 1, activeId: "v_t1",
