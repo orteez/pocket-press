@@ -341,6 +341,7 @@ class VariantBlockView implements NodeView {
     const a = this.node.attrs as VariantBlockAttrs
     const n = a.variants.length
     this.dom.dataset.blockType = a.blockType
+    if (a.blockId) this.dom.dataset.blockId = a.blockId
     this.dom.dataset.count = String(n)
     this.dom.classList.toggle("pp-has-variants", n > 1)
     this.dom.classList.toggle("pp-conflict", a.conflict)

@@ -1,5 +1,6 @@
 import type { StorageKind } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
+import { newId } from "@pocketpress/editor"
 import { api } from "./api.ts"
 import { seedBlocks, seedTitle } from "./seed.ts"
 import {
@@ -21,12 +22,22 @@ const ago = (iso: string): string => {
 
 /**
  * Very first run (no posts here or on the server): add the demo post so there's something to
- * swipe. Only once per device, and never next to someone's real posts.
+ * swipe. It goes straight to the server, so a second phone finds it instead of making its own.
+ * Only once per device, and never next to someone's real posts.
  */
-const seedIfEmpty = (serverCount: number) => {
-  if (localStorage.getItem("pp.seeded")) return
+const seedIfEmpty = async (serverCount: number): Promise<boolean> => {
+  if (localStorage.getItem("pp.seeded")) return false
+  if (serverCount > 0 || Object.keys(loadIndex()).length > 0) {
+    localStorage.setItem("pp.seeded", "1")
+    return false
+  }
+  await api.sync(newId("p_"), {
+    title: seedTitle,
+    order: seedBlocks.map((b) => b.id),
+    ops: seedBlocks.map((b) => ({ opId: newId("op_"), blockId: b.id, baseRev: 0, block: b }))
+  })
   localStorage.setItem("pp.seeded", "1")
-  if (serverCount === 0 && Object.keys(loadIndex()).length === 0) createLocalPost(seedTitle, seedBlocks)
+  return true
 }
 
 export const PostsList = ({ onOpen }: { onOpen: (postId: string) => void }) => {
@@ -40,8 +51,8 @@ export const PostsList = ({ onOpen }: { onOpen: (postId: string) => void }) => {
       setStorage(status.storage)
       // Finish deletes that failed while offline.
       await Promise.all(pendingDeletes().map((id) => api.removePost(id).then(() => deleteConfirmed(id))))
-      const server = await api.listPosts()
-      seedIfEmpty(server.length)
+      let server = await api.listPosts()
+      if (await seedIfEmpty(server.length)) server = await api.listPosts()
       setRows(mergePosts(server))
       setConnection("online")
     } catch {

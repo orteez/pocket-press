@@ -40,6 +40,13 @@ Short records of choices made while building, newest last. Open questions for th
 - Titles sync with the blocks; last write wins. Titles are short and rarely edited on two devices at once, so they don't get the variant-based conflict treatment.
 - The list merges the server's posts with the device's own copies, so it works offline and after a test-mode wipe. Deletes made offline are retried on the next visit.
 - A new post nobody wrote anything in is discarded when you go back, so empty "Untitled" posts don't pile up.
-- The demo post is only created on a device's very first run, and only when the server has no posts either.
+- The demo post is only created on a device's very first run, and only when the server has no posts either. It is uploaded straight away, so a second device finds it rather than making its own.
 - Opening a post this device has no copy of keeps the editor read-only until the server's copy arrives, and the syncer never adopts the server copy over edits made since its last push.
 - No accounts yet, so the list shows every post on the server. That's fine while testing alone; accounts must come before sharing a deployment.
+
+## 2026-12-12: Test suite
+- Three layers: Vitest unit tests (schema, editor, store), in-process HTTP tests that run the real API routes against fetch `Request`s (`HttpRouter.toWebHandler`), and Playwright end-to-end tests.
+- End-to-end tests run the production server (`apps/api` serving the built writer), not Vite, so they cover what ships. Each test starts its own server on a free port with an empty in-memory store, so tests are independent, run in parallel, and can restart the server to test recovery.
+- Phones are emulated (iPhone 14 viewport and touch in Chromium); swipes are real touch events sent through the Chrome DevTools Protocol.
+- Every test fails on unexpected page errors or console errors.
+- `@playwright/test` is pinned to an exact version so the browser build matches across machines.
