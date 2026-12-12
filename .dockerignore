@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+.git
+.vite
+coverage
+test-results
+*.log
+fly.toml
