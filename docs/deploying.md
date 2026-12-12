@@ -18,6 +18,8 @@ The root `Dockerfile` builds the writer app (`apps/writer`) and runs the API (`a
 | `PORT` | `8080` in the image (`8787` in dev) | Port the server listens on |
 | `DATABASE_URL` | unset | Postgres connection string. **The Postgres store isn't implemented yet:** setting this stops the server at startup rather than silently using memory. |
 | `WRITER_DIST` | `apps/writer/dist` | Where the built writer app is. Without it, only the API is served. |
+| `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment, and before email is added it becomes required. |
+| `SIGN_IN_ALLOWLIST` | unset (anyone) | Comma-separated emails and `@domain` entries allowed to sign in, e.g. `me@example.com,@myteam.org`. |
 
 ## Test mode: no database
 
@@ -28,6 +30,21 @@ Without `DATABASE_URL` the server keeps drafts **in memory**. This is for testin
 - The writer shows a yellow "Test mode, no database" banner the whole time.
 - Each device keeps its own copy in the browser and re-uploads it when it finds the server has lost the draft. That copy is per browser, so don't rely on it either.
 - Run a single instance: two instances would each have their own memory.
+
+## Accounts: sign-in links without email
+
+People sign in with a one-time link (no passwords). No email service is wired up yet, so in this mode:
+
+- The server logs each link, and the sign-in screen shows it with a warning instead of emailing it.
+- That means **anyone who can reach the server can sign in as any email address.** On a deployment other people can reach, set `SIGN_IN_ALLOWLIST` to your own email.
+- Accounts and sessions are in memory too: a restart signs everyone out. Drafts on each phone are kept and re-upload after signing back in with the same email.
+- Link requests are rate-limited (5 per email and 200 in total per 15 minutes). Links last 15 minutes and work once. Sessions last 30 days in an httpOnly, SameSite=Lax cookie.
+
+An email provider (Postmark or SES) plugs in behind the `Mailer` service in `apps/api/src/Mailer.ts`; once one is configured, links are only emailed.
+
+## MCP
+
+Assistants connect at `/mcp` with an access token made in the app; see [`mcp.md`](mcp.md). It's served by the same process, so nothing extra to deploy. Behind a proxy, make sure it passes the `Authorization` and `Mcp-Session-Id` headers through, and run one instance (MCP sessions are in memory).
 
 ## Secrets
 

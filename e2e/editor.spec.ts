@@ -1,0 +1,118 @@
+import { apiAs, block, blockText, expect, openList, openPost, swipe, test } from "./fixtures.ts"
+
+
+const openDemo = async (device: () => Promise<import("@playwright/test").Page>) => {
+  const page = await device()
+  await openList(page)
+  await openPost(page, "Welcome to PocketPress")
+  return page
+}
+
+test("swiping a block flips between its versions", async ({ device }) => {
+  const page = await openDemo(device)
+  const label = block(page, "b_intro").locator(".pp-label-text")
+  await expect(label).toHaveText("Original")
+  expect(await blockText(page, "b_intro")).toMatch(/^I used to treat mornings/)
+
+  await swipe(page, "b_intro", -200)
+  await expect(label).toHaveText("Mine 2")
+  expect(await blockText(page, "b_intro")).toMatch(/^For years my mornings/)
+
+  await swipe(page, "b_intro", -200)
+  await expect(label).toHaveText("AI · tighten")
+  await swipe(page, "b_intro", 200)
+  await expect(label).toHaveText("Mine 2")
+})
+
+test("vertical and short drags don't flip", async ({ device }) => {
+  const page = await openDemo(device)
+  const before = await blockText(page, "b_intro")
+  await swipe(page, "b_intro", -30, 120)
+  await swipe(page, "b_intro", -40)
+  await page.waitForTimeout(400)
+  expect(await blockText(page, "b_intro")).toBe(before)
+})
+
+test("tapping a dashed phrase picks an alternative", async ({ device }) => {
+  const page = await openDemo(device)
+  await block(page, "b_alt").locator(".pp-alt").first().tap()
+  const sheet = page.locator(".sheet-root.is-open")
+  await expect(sheet.locator(".chip-main")).toHaveText(["slowly", "on its own terms", "unhurried"])
+  await sheet.locator(".chip-main", { hasText: "unhurried" }).tap()
+  await expect(block(page, "b_alt").locator(".pp-content")).toContainText("let the day arrive unhurried.")
+})
+
+test("picking a version resolves a sync conflict", async ({ device }) => {
+  const page = await openDemo(device)
+  await expect(block(page, "b_conflict")).toHaveClass(/pp-conflict/)
+  await block(page, "b_conflict").locator(".pp-label").tap()
+  await page.locator(".sheet-root.is-open .variant-pick").nth(1).tap()
+  await expect(block(page, "b_conflict")).not.toHaveClass(/pp-conflict/)
+  expect(await blockText(page, "b_conflict")).toBe("And this version on my phone, at the same time.")
+})
+
+test("choices survive a reload and reach the server", async ({ device, server }) => {
+  const page = await openDemo(device)
+  const api = apiAs(server, page)
+  await swipe(page, "b_intro", -200)
+  await expect(block(page, "b_intro").locator(".pp-label-text")).toHaveText("Mine 2")
+  const postId = new URL(page.url()).searchParams.get("post")!
+  await expect.poll(async () => {
+    const { body } = await api<{ blocks: Array<{ id: string; activeId: string }> }>(`/posts/${postId}`)
+    return body.blocks.find((b) => b.id === "b_intro")?.activeId
+  }).toBe("v_i2")
+  await page.reload()
+  await expect(block(page, "b_intro").locator(".pp-label-text")).toHaveText("Mine 2")
+})
+
+test("Alt turns a selection into a phrase with alternatives", async ({ device }) => {
+  const page = await openDemo(device)
+  const content = block(page, "b_quote").locator(".pp-content")
+  await content.click()
+  await page.evaluate(() => {
+    const el = document.querySelector('.pp-block[data-block-id="b_quote"] .pp-content')!
+    const text = el.firstChild!.firstChild ?? el.firstChild!
+    const i = text.textContent!.indexOf("kettle")
+    const r = document.createRange()
+    r.setStart(text, i)
+    r.setEnd(text, i + "kettle".length)
+    getSelection()!.removeAllRanges()
+    getSelection()!.addRange(r)
+  })
+  await page.getByRole("button", { name: "Alt", exact: true }).click()
+  const alt = block(page, "b_quote").locator(".pp-alt")
+  await expect(alt).toHaveText("kettle")
+  await alt.tap()
+  await expect(page.locator(".sheet-root.is-open .chip-main")).toHaveText(["kettle"])
+})
+
+test("+ Version adds a version and stops at five", async ({ device }) => {
+  const page = await openDemo(device)
+  await block(page, "b_quote").locator(".pp-content").click()
+  const add = page.getByRole("button", { name: "+ Version" })
+  for (let i = 0; i < 4; i++) await add.click()
+  await expect(block(page, "b_quote")).toHaveAttribute("data-count", "5")
+  await add.click()
+  await expect(page.locator(".sheet-root.is-open")).toContainText(/5/)
+  await expect(block(page, "b_quote")).toHaveAttribute("data-count", "5")
+})
+
+test("Enter starts a fresh block with one version", async ({ device }) => {
+  const page = await openDemo(device)
+  const before = await page.locator(".pp-block").count()
+  await block(page, "b_intro").locator(".pp-content").click()
+  await page.keyboard.press("End")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("A new thought.")
+  await expect(page.locator(".pp-block")).toHaveCount(before + 1)
+  const fresh = page.locator(".pp-block", { hasText: "A new thought." })
+  await expect(fresh).toHaveAttribute("data-count", "1")
+})
+
+test("preview shows the chosen versions only", async ({ device }) => {
+  const page = await openDemo(device)
+  await page.getByRole("button", { name: "Preview" }).tap()
+  await expect(page.locator(".preview h1")).toHaveText("Welcome to PocketPress")
+  await expect(page.locator(".preview")).toContainText("I used to treat mornings as a race.")
+  await expect(page.locator(".preview")).not.toContainText("For years my mornings")
+})

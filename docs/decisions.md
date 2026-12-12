@@ -33,3 +33,37 @@ Short records of choices made while building, newest last. Open questions for th
 - One process serves `/api` and the writer build (same origin, no CORS). This replaces nginx.
 - The API runs its TypeScript directly on Node 22 (type stripping), so `apps/api` has no build step and uses only erasable syntax (`erasableSyntaxOnly`).
 - Writer sync (spike-level, until step 3's IndexedDB queue): drafts are per post (`?post=<id>` in the URL, so a link opens the same draft on another device). Changed blocks are pushed about 0.6 s after typing stops, with the per-block conflict rule; a device without its own copy adopts the server's draft instead of pushing the demo seed.
+
+## 2026-12-12: Posts list and titles
+- The writer opens on a posts list (`/`); `?post=<id>` opens a post. No router library: two screens don't need one.
+- Posts have a `title` and a server-derived `slug` (ASCII, unique among posts, `untitled` when empty). Until publishing exists the slug follows the title; once a post is published its slug should freeze so links don't break.
+- Titles sync with the blocks; last write wins. Titles are short and rarely edited on two devices at once, so they don't get the variant-based conflict treatment.
+- The list merges the server's posts with the device's own copies, so it works offline and after a test-mode wipe. Deletes made offline are retried on the next visit.
+- A new post nobody wrote anything in is discarded when you go back, so empty "Untitled" posts don't pile up.
+- The demo post is only created on a device's very first run, and only when the server has no posts either. It is uploaded straight away, so a second device finds it rather than making its own.
+- Opening a post this device has no copy of keeps the editor read-only until the server's copy arrives, and the syncer never adopts the server copy over edits made since its last push.
+- No accounts yet, so the list shows every post on the server. That's fine while testing alone; accounts must come before sharing a deployment. (Done: see Accounts below.)
+
+## 2026-12-12: Test suite
+- Three layers: Vitest unit tests (schema, editor, store), in-process HTTP tests that run the real API routes against fetch `Request`s (`HttpRouter.toWebHandler`), and Playwright end-to-end tests.
+- End-to-end tests run the production server (`apps/api` serving the built writer), not Vite, so they cover what ships. Each test starts its own server on a free port with an empty in-memory store, so tests are independent, run in parallel, and can restart the server to test recovery.
+- Phones are emulated (iPhone 14 viewport and touch in Chromium); swipes are real touch events sent through the Chrome DevTools Protocol.
+- Every test fails on unexpected page errors or console errors.
+- `@playwright/test` is pinned to an exact version so the browser build matches across machines.
+
+## 2026-12-12: Accounts
+- Magic-link sign-in, no passwords. `POST /api/auth/link` makes a one-time token (15 minutes); the link opens the writer at `/?signin=<token>`, which posts it to `/api/auth/verify` and strips it from the address bar. Opening the link doesn't sign in by itself (a `GET`), so mail scanners that prefetch links can't use it up.
+- Owner's call: no email provider yet. The `Mailer` service logs links, and while it does, the API returns the link to the browser that asked and the sign-in screen shows it with a warning. Postmark or SES plugs in behind `Mailer` later. `SIGN_IN_ALLOWLIST` limits who can sign in meanwhile.
+- Sessions are random tokens in an httpOnly, SameSite=Lax cookie (`pp_session`), 30 days, `Secure` on https. Sign-in tokens and sessions are stored hashed.
+- Rate limits on link requests: 5 per email and 200 server-wide per 15 minutes. Per-IP limits wait for a known proxy setup, since behind a host's proxy every request has the same address.
+- Every post belongs to a user. Another user's post id answers 404, for reads, syncs and deletes alike. Slugs are unique per user, since each writer gets their own blog.
+- `Accounts` is in memory like posts, until Postgres. A restart signs everyone out; the writer keeps drafts on the device, keyed by email (which survives a restart, unlike the user id), and re-uploads them after the same email signs back in.
+- The writer keeps each account's drafts under its own `localStorage` prefix, so two people on one phone don't see each other's drafts. Signing out removes that account's drafts from the device, after a warning. Being signed out by the server (expired session, restart) keeps them.
+- The last signed-in user is remembered on the device so the app opens offline.
+
+## 2026-12-12: MCP for assistants
+- Owner's call: assistants get versions only. They can list and read posts, create drafts, add AI versions to blocks and add alternative wordings to phrases. They can't edit or delete the writer's text, change the chosen version, or remove versions. This keeps README §1's "AI is an editor, not a ghostwriter": everything an assistant adds is marked `ai` and is one swipe away, never the default (a draft the assistant created is AI-written by definition, and labelled so).
+- Effect's `McpServer.layerHttp` serves Streamable HTTP at `/mcp` in the same process. Auth is a personal access token (`ppat_…`, stored hashed) in `Authorization: Bearer`, checked by router middleware before any MCP processing; a bad token gets a plain 401. Tokens are created and revoked in the app (Assistants screen, `/api/tokens`). OAuth for MCP can come later; tokens work with every client today.
+- Assistant writes go through `applyBlockOp` with the block's current rev, like a device sync, and never send a block order, so they can't delete a block a phone just added. A race with a phone editing the same block ends in the usual conflict with both texts kept.
+- At the 5-version cap `add_version` refuses rather than evicting an older AI version: the writer decides what goes.
+- Browser `Origin` headers are refused on `/mcp` (no `allowedOrigins`), so a web page can't drive it with a stolen token.

@@ -1,13 +1,37 @@
 import {
-  applyBlockOp, type Block, type OpResult, type PostDraft, type StorageKind, type SyncRequest
+  applyBlockOp, excerptOf, slugify, uniqueSlug,
+  PostNotFound, type Block, type OpResult, type PostDraft, type PostSummary, type StorageKind, type SyncRequest
 } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 
+/**
+ * A device sync (title, full order, changed blocks), or a narrower server-side update: without
+ * `order`, block order is left alone and the ops may only touch existing or appended blocks.
+ */
+export interface StoreUpdate {
+  readonly title?: string | undefined
+  readonly order?: ReadonlyArray<string> | undefined
+  readonly ops: SyncRequest["ops"]
+}
+
 export interface PostStoreShape {
   readonly kind: StorageKind
-  readonly get: (postId: string) => Effect.Effect<Option.Option<PostDraft>>
-  /** Apply a batch of block ops with the per-block conflict rule; idempotent per opId. */
-  readonly sync: (postId: string, request: SyncRequest) => Effect.Effect<ReadonlyArray<OpResult>>
+  /** The owner's posts, most recently updated first. */
+  readonly list: (ownerId: string) => Effect.Effect<ReadonlyArray<PostSummary>>
+  /** None when the post doesn't exist or belongs to someone else. */
+  readonly get: (ownerId: string, postId: string) => Effect.Effect<Option.Option<PostDraft>>
+  /**
+   * Apply a batch of block ops with the per-block conflict rule (idempotent per opId) and an
+   * optional new title. Creates the post, owned by `ownerId`, on first sync. Someone else's
+   * post id fails with PostNotFound, as if it didn't exist.
+   */
+  readonly sync: (
+    ownerId: string,
+    postId: string,
+    request: StoreUpdate
+  ) => Effect.Effect<{ results: ReadonlyArray<OpResult>; post: PostSummary }, PostNotFound>
+  /** Delete one of the owner's posts. Deleting a missing post (or someone else's) is a no-op. */
+  readonly remove: (ownerId: string, postId: string) => Effect.Effect<void>
 }
 
 /**
@@ -21,6 +45,11 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
    */
   static readonly layerMemory = Layer.sync(PostStore, () => {
     interface Entry {
+      ownerId: string
+      title: string
+      slug: string
+      createdAt: string
+      updatedAt: string
       blocks: Map<string, Block>
       order: Array<string>
       /** opId -> result, so a retried batch returns what it returned the first time. */
@@ -28,29 +57,52 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
     }
     const posts = new Map<string, Entry>()
 
-    const draft = (postId: string, e: Entry): PostDraft => ({
-      postId,
-      blocks: e.order.flatMap((id) => {
+    const blocksOf = (e: Entry): Array<Block> =>
+      e.order.flatMap((id) => {
         const b = e.blocks.get(id)
         return b ? [b] : []
       })
+    const summary = (postId: string, e: Entry): PostSummary => ({
+      postId, title: e.title, slug: e.slug, excerpt: excerptOf(blocksOf(e)), createdAt: e.createdAt, updatedAt: e.updatedAt
     })
+    const draft = (postId: string, e: Entry): PostDraft => ({ ...summary(postId, e), blocks: blocksOf(e) })
+    /** Slugs are unique per owner: each writer has their own blog. */
+    const slugFor = (ownerId: string, postId: string, title: string) => {
+      const taken = new Set<string>()
+      for (const [id, other] of posts) if (id !== postId && other.ownerId === ownerId) taken.add(other.slug)
+      return uniqueSlug(slugify(title), taken)
+    }
 
     return PostStore.of({
       kind: "memory",
-      get: (postId) =>
+      list: (ownerId) => Effect.sync(() =>
+        [...posts].filter(([, e]) => e.ownerId === ownerId).map(([id, e]) => summary(id, e)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      ),
+      remove: (ownerId, postId) => Effect.sync(() => {
+        if (posts.get(postId)?.ownerId === ownerId) posts.delete(postId)
+      }),
+      get: (ownerId, postId) =>
         Effect.sync(() => {
           const e = posts.get(postId)
-          return e ? Option.some(draft(postId, e)) : Option.none()
+          return e && e.ownerId === ownerId ? Option.some(draft(postId, e)) : Option.none()
         }),
-      sync: (postId, request) =>
-        Effect.sync(() => {
+      sync: (ownerId, postId, request) =>
+        Effect.suspend(() => {
+          const now = new Date().toISOString()
           let e = posts.get(postId)
+          if (e && e.ownerId !== ownerId) return Effect.fail(new PostNotFound({ postId }))
           if (!e) {
-            e = { blocks: new Map(), order: [], seen: new Map() }
+            const title = request.title ?? ""
+            e = { ownerId, title, slug: slugFor(ownerId, postId, title), createdAt: now, updatedAt: now, blocks: new Map(), order: [], seen: new Map() }
             posts.set(postId, e)
           }
-          const now = new Date().toISOString()
+          let changed = false
+          if (request.title !== undefined && request.title !== e.title) {
+            e.title = request.title
+            // Until publishing exists the slug simply follows the title.
+            e.slug = slugFor(ownerId, postId, request.title)
+            changed = true
+          }
           const results: Array<OpResult> = []
           for (const op of request.ops) {
             const prior = e.seen.get(op.opId)
@@ -59,16 +111,22 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
               continue
             }
             const r = applyBlockOp(e.blocks.get(op.blockId), op, now)
+            if (r._tag !== "Unchanged") changed = true
             e.blocks.set(op.blockId, r.block)
             const result: OpResult = { opId: op.opId, status: r._tag, block: r.block }
             e.seen.set(op.opId, result)
             results.push(result)
           }
-          // The client's order is authoritative; blocks it no longer lists are deleted.
-          const keep = new Set(request.order)
+          // A device's order is authoritative; blocks it no longer lists are deleted.
+          // Without an order (server-side updates), new blocks go at the end.
+          const requested = request.order ?? [...e.order, ...request.ops.map((o) => o.blockId).filter((id) => !e!.order.includes(id))]
+          const keep = new Set(requested)
           for (const id of e.blocks.keys()) if (!keep.has(id)) e.blocks.delete(id)
-          e.order = request.order.filter((id) => e.blocks.has(id))
-          return results
+          const order = requested.filter((id) => e!.blocks.has(id))
+          if (order.join("\n") !== e.order.join("\n")) changed = true
+          e.order = order
+          if (changed) e.updatedAt = now
+          return Effect.succeed({ results, post: summary(postId, e) })
         })
     })
   })

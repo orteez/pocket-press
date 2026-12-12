@@ -8,7 +8,7 @@ export const StatusBanner = ({ status }: { status: SyncStatus }) => {
   if (status.connection === "offline") {
     return (
       <div className="banner is-offline" role="status">
-        Can't reach the server. Your draft is saved on this device and will sync when it's back.
+        Can't reach the server. Changes are saved on this device and will sync when it's back.
       </div>
     )
   }

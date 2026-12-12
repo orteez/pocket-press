@@ -27,8 +27,9 @@ const BlockView = ({ b }: { b: ResolvedBlock }) => {
   }
 }
 
-export const Preview = ({ blocks }: { blocks: ReadonlyArray<Block> }) => (
+export const Preview = ({ title, blocks }: { title: string; blocks: ReadonlyArray<Block> }) => (
   <article className="preview">
+    {title && <h1>{title}</h1>}
     {blocks.map(resolveBlock).map((b) => <BlockView key={b.id} b={b} />)}
   </article>
 )

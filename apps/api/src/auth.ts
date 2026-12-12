@@ -1,0 +1,83 @@
+import {
+  Authentication, CurrentUser, EmailNotAllowed, PocketPressApi, SESSION_COOKIE, Unauthorized
+} from "@pocketpress/schema"
+import { Config, Effect, Layer, Option, Redacted } from "effect"
+import { HttpServerRequest } from "effect/http"
+import { HttpApiBuilder } from "effect/http-api"
+import { Accounts, normalizeEmail, SESSION_MAX_AGE_SECONDS } from "./Accounts.ts"
+import { Mailer } from "./Mailer.ts"
+
+/** Session cookie -> CurrentUser, for every endpoint that needs a signed-in user. */
+export const AuthenticationLive = Layer.effect(
+  Authentication,
+  Effect.gen(function* () {
+    const accounts = yield* Accounts
+    return Authentication.of({
+      session: Effect.fn(function* (httpEffect, { credential }) {
+        const token = Redacted.value(credential)
+        const user = token ? yield* accounts.session(token) : Option.none()
+        if (Option.isNone(user)) return yield* new Unauthorized({ message: "Sign in to continue." })
+        return yield* Effect.provideService(httpEffect, CurrentUser, user.value)
+      })
+    })
+  })
+)
+
+/**
+ * SIGN_IN_ALLOWLIST: comma-separated emails and/or "@domain" entries. Unset: anyone may sign in.
+ * Worth setting on any test deployment others can reach, since links are shown in the browser.
+ */
+export const parseAllowlist = (raw: string): ((email: string) => boolean) => {
+  const entries = raw.split(",").map(normalizeEmail).filter(Boolean)
+  if (entries.length === 0) return () => true
+  return (email) => entries.some((e) => (e.startsWith("@") ? email.endsWith(e) : email === e))
+}
+
+/** Where links point. PUBLIC_URL when set; otherwise the address the request came in on. */
+const originOf = (request: HttpServerRequest.HttpServerRequest, publicUrl: Option.Option<string>) => {
+  if (Option.isSome(publicUrl)) return publicUrl.value.replace(/\/+$/, "")
+  const own = URL.parse(request.originalUrl)
+  const proto = request.headers["x-forwarded-proto"]?.split(",")[0]?.trim() || own?.protocol.replace(":", "") || "http"
+  const host = request.headers["x-forwarded-host"] ?? request.headers.host ?? own?.host ?? "localhost"
+  return `${proto}://${host}`
+}
+
+export const AuthHandlers = HttpApiBuilder.group(
+  PocketPressApi,
+  "auth",
+  Effect.fn(function* (handlers) {
+    const accounts = yield* Accounts
+    const mailer = yield* Mailer
+    const publicUrl = yield* Config.option(Config.String("PUBLIC_URL"))
+    const allowed = parseAllowlist(yield* Config.String("SIGN_IN_ALLOWLIST").pipe(Config.withDefault("")))
+    const security = Authentication.security.session
+
+    return handlers.handleAll({
+      requestLink: Effect.fn(function* ({ payload }) {
+        const email = normalizeEmail(payload.email)
+        if (!allowed(email)) return yield* new EmailNotAllowed({ message: "This email can't sign in to this server." })
+        const token = yield* accounts.createSignInToken(email)
+        const request = yield* HttpServerRequest.HttpServerRequest
+        const url = `${originOf(request, publicUrl)}/?signin=${encodeURIComponent(token)}`
+        yield* mailer.sendSignInLink(email, url)
+        return mailer.kind === "log" ? { devLink: url } : {}
+      }),
+      verify: Effect.fn(function* ({ payload }) {
+        const { user, session } = yield* accounts.signIn(payload.token)
+        const request = yield* HttpServerRequest.HttpServerRequest
+        const secure = originOf(request, publicUrl).startsWith("https:")
+        yield* HttpApiBuilder.securitySetCookie(security, session, {
+          path: "/", httpOnly: true, sameSite: "lax", secure, maxAge: `${SESSION_MAX_AGE_SECONDS} seconds`
+        })
+        return user
+      }),
+      signOut: Effect.fn(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest
+        const session = request.cookies[SESSION_COOKIE]
+        if (session) yield* accounts.endSession(session)
+        yield* HttpApiBuilder.securitySetCookie(security, "", { path: "/", httpOnly: true, sameSite: "lax", maxAge: 0 })
+      }),
+      me: () => Effect.gen(function* () { return yield* CurrentUser })
+    })
+  })
+)

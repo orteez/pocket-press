@@ -1,5 +1,5 @@
 import { blocksToDoc, docToBlocks, INTERNAL, newId } from "@pocketpress/editor"
-import type { Block, StorageKind } from "@pocketpress/schema"
+import type { Block, PostDraft, StorageKind } from "@pocketpress/schema"
 import type { Editor } from "@tiptap/core"
 import { api } from "./api.ts"
 import { loadSyncState, saveBlocks, saveSyncState, type SyncState } from "./storage.ts"
@@ -26,13 +26,16 @@ export class Syncer {
   private again = false
   private retryTimer: number | undefined
   status: SyncStatus = { connection: "connecting", storage: null, pending: false }
+  /** The server's updatedAt for this post, once loaded. */
+  remoteUpdatedAt: string | null = null
 
   constructor(
     private readonly postId: string,
     private readonly editor: Editor,
     private readonly onStatus: (s: SyncStatus) => void,
-    /** False when the editor shows the demo seed because this device has no copy of the post. */
-    private readonly hasLocalCopy: boolean
+    /** False when this device has no copy of the post yet (opened from the list or a link). */
+    private readonly hasLocalCopy: boolean,
+    private readonly title: { get: () => string; set: (title: string) => void }
   ) {
     this.state = loadSyncState(postId)
   }
@@ -52,12 +55,14 @@ export class Syncer {
         // New post, or the in-memory server restarted and lost it: this device re-uploads.
         this.state = { revs: {}, synced: {} }
       } else if (!this.hasLocalCopy) {
-        // First time on this device: take the server's draft, never push the demo seed over it.
-        this.adopt(remote.blocks)
+        // First time on this device: take the server's draft, never push a placeholder over it.
+        this.adopt(remote)
       }
       await this.flush()
       const fresh = await api.getPost(this.postId)
-      if (fresh && fresh.blocks.length > 0) this.adopt(fresh.blocks)
+      // Take other devices' changes, unless the writer has already typed something new:
+      // adopting now would overwrite it. The next push sends those edits instead.
+      if (fresh && !this.hasUnsyncedEdits()) this.adopt(fresh)
       this.set({ connection: "online" })
     } catch {
       this.offline()
@@ -96,10 +101,12 @@ export class Syncer {
     const order = blocks.map((b) => b.id)
     const known = Object.keys(this.state.synced)
     const reordered = known.length !== order.length || known.some((id) => !order.includes(id))
-    if (ops.length === 0 && !reordered) return
+    const title = this.title.get()
+    const titleChanged = title !== this.state.title
+    if (ops.length === 0 && !reordered && !titleChanged) return
     this.set({ pending: true })
 
-    const { results } = await api.sync(this.postId, { order, ops })
+    const { results } = await api.sync(this.postId, { order, ops, ...(titleChanged ? { title } : {}) })
 
     const synced: Record<string, string> = {}
     const revs: Record<string, number> = {}
@@ -117,20 +124,33 @@ export class Syncer {
         synced[r.block.id] = sent.get(r.block.id) ?? canonical(r.block)
       }
     }
-    this.state = { revs, synced }
+    const syncedTitle = titleChanged ? title : this.state.title
+    this.state = syncedTitle === undefined ? { revs, synced } : { revs, synced, title: syncedTitle }
     saveSyncState(this.postId, this.state)
   }
 
-  /** Replace the editor content with the server's copy. */
-  private adopt(blocks: ReadonlyArray<Block>) {
+  /** True when the editor or title differs from what was last confirmed with the server. */
+  private hasUnsyncedEdits(): boolean {
+    if (this.title.get() !== (this.state.title ?? "")) return true
+    const blocks = docToBlocks(this.editor.state.doc)
+    if (blocks.length !== Object.keys(this.state.synced).length) return true
+    return blocks.some((b) => this.state.synced[b.id] !== canonical(b))
+  }
+
+  /** Replace the editor content and title with the server's copy. */
+  private adopt(post: PostDraft) {
+    const blocks = post.blocks
+    this.remoteUpdatedAt = post.updatedAt
+    if (this.title.get() !== post.title) this.title.set(post.title)
     const local = docToBlocks(this.editor.state.doc)
     const same = local.length === blocks.length && local.every((b, i) => canonical(b) === canonical(blocks[i]!))
     this.state = {
       revs: Object.fromEntries(blocks.map((b) => [b.id, b.rev])),
-      synced: Object.fromEntries(blocks.map((b) => [b.id, canonical(b)]))
+      synced: Object.fromEntries(blocks.map((b) => [b.id, canonical(b)])),
+      title: post.title
     }
     saveSyncState(this.postId, this.state)
-    if (same) return
+    if (same || blocks.length === 0) return
     this.editor.commands.setContent(blocksToDoc(blocks), { emitUpdate: false })
     saveBlocks(this.postId, blocks)
   }

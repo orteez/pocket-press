@@ -17,9 +17,14 @@ Each writer owns their space: a custom domain, full export, and their own subscr
 ```sh
 pnpm install
 pnpm dev        # writer on http://localhost:5173 (also on your LAN) + API on :8787
-pnpm test       # unit tests (schema + editor)
+pnpm test       # unit and API tests (Vitest)
+pnpm test:e2e   # end-to-end tests: real server + built writer in Chromium, phone-sized
 pnpm typecheck
 ```
+
+Accounts use one-time sign-in links (no passwords). Assistants such as Claude can connect over MCP at `/mcp` to read posts, start drafts and suggest versions, never overwrite: see [`docs/mcp.md`](docs/mcp.md).
+
+CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, end-to-end tests and a Docker build with a smoke test on every push to `main` and every pull request. See [`docs/testing.md`](docs/testing.md).
 
 Deploy: the root `Dockerfile` builds one image that runs the API and serves the writer on port 8080. Without `DATABASE_URL` it runs in **test mode** with an in-memory store that's wiped on restart, and the app shows a warning banner. See [`docs/deploying.md`](docs/deploying.md).
 

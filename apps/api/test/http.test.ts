@@ -1,0 +1,187 @@
+import { ConfigProvider, Layer } from "effect"
+import { HttpRouter, HttpServer } from "effect/http"
+import { afterEach, describe, expect, it } from "vitest"
+import { Accounts } from "../src/Accounts.ts"
+import { ApiRoutes } from "../src/handlers.ts"
+import { Mailer } from "../src/Mailer.ts"
+import { PostStore } from "../src/PostStore.ts"
+
+/** The real routes, in-process, against fresh in-memory stores, over plain fetch Requests. */
+const apps: Array<{ dispose: () => Promise<void> }> = []
+afterEach(async () => {
+  await Promise.all(apps.splice(0).map((a) => a.dispose()))
+})
+
+const makeApp = (env: Record<string, string> = {}) => {
+  const app = HttpRouter.toWebHandler(
+    ApiRoutes.pipe(Layer.provide([
+      PostStore.layerMemory, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
+      ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
+    ])),
+    { disableLogger: true }
+  ) as { handler: (r: Request) => Promise<Response>; dispose: () => Promise<void> }
+  apps.push(app)
+  const call = (method: string, path: string, opts: { body?: unknown; cookie?: string; headers?: Record<string, string> } = {}) =>
+    app.handler(new Request(`http://pp.test${path}`, {
+      method,
+      headers: {
+        ...(opts.body === undefined ? {} : { "content-type": "application/json" }),
+        ...(opts.cookie ? { cookie: opts.cookie } : {}),
+        ...opts.headers
+      },
+      ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) })
+    }))
+  /** Full magic-link round trip; returns the session cookie. */
+  const signIn = async (email: string) => {
+    const link = await call("POST", "/api/auth/link", { body: { email } })
+    const { devLink } = (await link.json()) as { devLink: string }
+    const token = new URL(devLink).searchParams.get("signin")!
+    const res = await call("POST", "/api/auth/verify", { body: { token } })
+    const cookie = res.headers.get("set-cookie")!.split(";")[0]!
+    return cookie
+  }
+  return { call, signIn }
+}
+
+const t = "2026-01-01T00:00:00.000Z"
+const block = (id: string, text: string) => ({
+  id, type: "paragraph", rev: 0, activeId: `${id}_v`,
+  variants: [{ id: `${id}_v`, content: [{ text }], source: "human", createdAt: t }]
+})
+const syncBody = (title: string, text: string) => ({
+  title, order: ["b1"], ops: [{ opId: `o_${title}`, blockId: "b1", baseRev: 0, block: block("b1", text) }]
+})
+
+describe("status", () => {
+  it("is public and reports test-mode storage", async () => {
+    const res = await makeApp().call("GET", "/api/status")
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ storage: "memory" })
+  })
+})
+
+describe("sign-in", () => {
+  it("returns a link for this server and sets an httpOnly session cookie", async () => {
+    const { call } = makeApp()
+    const link = await call("POST", "/api/auth/link", { body: { email: "Me@Example.com" } })
+    expect(link.status).toBe(200)
+    const { devLink } = (await link.json()) as { devLink: string }
+    expect(devLink).toMatch(/^http:\/\/pp\.test\/\?signin=/)
+
+    const verify = await call("POST", "/api/auth/verify", { body: { token: new URL(devLink).searchParams.get("signin") } })
+    expect(verify.status).toBe(200)
+    expect(await verify.json()).toMatchObject({ email: "me@example.com" })
+    const setCookie = verify.headers.get("set-cookie")!
+    expect(setCookie).toMatch(/^pp_session=/)
+    expect(setCookie).toMatch(/HttpOnly/i)
+    expect(setCookie).toMatch(/SameSite=Lax/i)
+    expect(setCookie).not.toMatch(/Secure/i)
+
+    const me = await call("GET", "/api/auth/me", { cookie: setCookie.split(";")[0]! })
+    expect(await me.json()).toMatchObject({ email: "me@example.com" })
+  })
+
+  it("uses PUBLIC_URL for links and marks the cookie Secure on https", async () => {
+    const { call } = makeApp({ PUBLIC_URL: "https://write.example.com/" })
+    const { devLink } = (await (await call("POST", "/api/auth/link", { body: { email: "a@b.co" }, headers: { host: "evil.test" } })).json()) as { devLink: string }
+    expect(devLink).toMatch(/^https:\/\/write\.example\.com\/\?signin=/)
+    const verify = await call("POST", "/api/auth/verify", { body: { token: new URL(devLink).searchParams.get("signin") } })
+    expect(verify.headers.get("set-cookie")).toMatch(/Secure/i)
+  })
+
+  it("rejects a used link", async () => {
+    const { call } = makeApp()
+    const { devLink } = (await (await call("POST", "/api/auth/link", { body: { email: "a@b.co" } })).json()) as { devLink: string }
+    const token = new URL(devLink).searchParams.get("signin")
+    expect((await call("POST", "/api/auth/verify", { body: { token } })).status).toBe(200)
+    const again = await call("POST", "/api/auth/verify", { body: { token } })
+    expect(again.status).toBe(400)
+    expect(await again.json()).toMatchObject({ _tag: "InvalidSignInLink" })
+  })
+
+  it("rejects malformed emails", async () => {
+    expect((await makeApp().call("POST", "/api/auth/link", { body: { email: "not an email" } })).status).toBe(400)
+  })
+
+  it("honours SIGN_IN_ALLOWLIST", async () => {
+    const { call } = makeApp({ SIGN_IN_ALLOWLIST: "@team.org" })
+    expect((await call("POST", "/api/auth/link", { body: { email: "me@team.org" } })).status).toBe(200)
+    const no = await call("POST", "/api/auth/link", { body: { email: "me@else.org" } })
+    expect(no.status).toBe(403)
+    expect(await no.json()).toMatchObject({ _tag: "EmailNotAllowed" })
+  })
+
+  it("rate-limits link requests with 429", async () => {
+    const { call } = makeApp()
+    const statuses = []
+    for (let i = 0; i < 6; i++) statuses.push((await call("POST", "/api/auth/link", { body: { email: "a@b.co" } })).status)
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429])
+  })
+
+  it("signs out: the session stops working and the cookie is cleared", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("a@b.co")
+    const out = await call("POST", "/api/auth/sign-out", { cookie })
+    expect(out.status).toBe(204)
+    expect(out.headers.get("set-cookie")).toMatch(/Max-Age=0/i)
+    expect((await call("GET", "/api/auth/me", { cookie })).status).toBe(401)
+  })
+})
+
+describe("posts", () => {
+  it("need a session", async () => {
+    const { call } = makeApp()
+    for (const [method, path] of [["GET", "/api/posts"], ["GET", "/api/posts/p1"], ["DELETE", "/api/posts/p1"]] as const) {
+      const res = await call(method, path)
+      expect(res.status, `${method} ${path}`).toBe(401)
+    }
+    expect((await call("POST", "/api/posts/p1/sync", { body: syncBody("x", "y") })).status).toBe(401)
+    expect((await call("GET", "/api/posts", { cookie: "pp_session=forged" })).status).toBe(401)
+  })
+
+  it("create by syncing, list, read back, delete", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("a@b.co")
+    const sync = await call("POST", "/api/posts/p1/sync", { cookie, body: syncBody("Hello world", "First words here") })
+    expect(sync.status).toBe(200)
+    const body = (await sync.json()) as { results: Array<{ status: string }>; post: unknown }
+    expect(body.results[0]!.status).toBe("Accepted")
+    expect(body.post).toMatchObject({ postId: "p1", title: "Hello world", slug: "hello-world", excerpt: "First words here" })
+
+    const list = (await (await call("GET", "/api/posts", { cookie })).json()) as Array<{ postId: string }>
+    expect(list.map((p) => p.postId)).toEqual(["p1"])
+    const got = (await (await call("GET", "/api/posts/p1", { cookie })).json()) as { blocks: Array<{ rev: number }> }
+    expect(got.blocks[0]!.rev).toBe(1)
+
+    expect((await call("DELETE", "/api/posts/p1", { cookie })).status).toBe(204)
+    const gone = await call("GET", "/api/posts/p1", { cookie })
+    expect(gone.status).toBe(404)
+    expect(await gone.json()).toMatchObject({ _tag: "PostNotFound", postId: "p1" })
+  })
+
+  it("are private to their writer", async () => {
+    const { call, signIn } = makeApp()
+    const alice = await signIn("alice@b.co")
+    const bob = await signIn("bob@b.co")
+    await call("POST", "/api/posts/p1/sync", { cookie: alice, body: syncBody("Alice's", "secret") })
+
+    expect(await (await call("GET", "/api/posts", { cookie: bob })).json()).toEqual([])
+    expect((await call("GET", "/api/posts/p1", { cookie: bob })).status).toBe(404)
+    expect((await call("POST", "/api/posts/p1/sync", { cookie: bob, body: syncBody("Bob's", "overwrite") })).status).toBe(404)
+    await call("DELETE", "/api/posts/p1", { cookie: bob })
+    const still = (await (await call("GET", "/api/posts/p1", { cookie: alice })).json()) as { title: string }
+    expect(still.title).toBe("Alice's")
+  })
+
+  it("reject malformed payloads and too many versions", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("a@b.co")
+    expect((await call("POST", "/api/posts/p1/sync", { cookie, body: { order: "b1", ops: [] } })).status).toBe(400)
+    const b = block("b1", "x")
+    const variants = Array.from({ length: 6 }, (_, i) => ({ ...b.variants[0]!, id: `v${i}` }))
+    const res = await call("POST", "/api/posts/p1/sync", {
+      cookie, body: { order: ["b1"], ops: [{ opId: "o1", blockId: "b1", baseRev: 0, block: { ...b, variants, activeId: "v0" } }] }
+    })
+    expect(res.status).toBe(400)
+  })
+})

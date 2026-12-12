@@ -1,0 +1,272 @@
+import {
+  activeVariant, AiMode, CurrentUser, MAX_VARIANTS, plainText,
+  type Block, type BlockType, type PostDraft, type TextRun, type Variant
+} from "@pocketpress/schema"
+import { Effect, Layer, Option, Schema } from "effect"
+import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { randomBytes } from "node:crypto"
+import { Accounts } from "./Accounts.ts"
+import { PostStore } from "./PostStore.ts"
+
+/**
+ * MCP server for assistants (Claude and others). Owner's call: assistants may read posts,
+ * create drafts and add versions or alternative phrasings, never change what the writer
+ * wrote. Everything they add is marked as AI and is one swipe away, not the default.
+ */
+
+export class ToolError extends Schema.TaggedError<ToolError>()("ToolError", { message: Schema.String }) {}
+
+const id = (prefix: string) => `${prefix}${randomBytes(9).toString("base64url")}`
+const now = () => new Date().toISOString()
+
+const VersionOut = Schema.Struct({
+  versionId: Schema.String,
+  source: Schema.String,
+  mode: Schema.optional(Schema.String),
+  text: Schema.String,
+  active: Schema.Boolean
+})
+const BlockOut = Schema.Struct({
+  blockId: Schema.String,
+  type: Schema.String,
+  /** The version the writer has chosen. */
+  text: Schema.String,
+  versions: Schema.Array(VersionOut),
+  /** Inline phrases with alternatives, in the chosen version. */
+  alternatives: Schema.Array(Schema.Struct({ phrase: Schema.String, options: Schema.Array(Schema.String) })),
+  needsChoice: Schema.Boolean
+})
+const PostOut = Schema.Struct({
+  postId: Schema.String,
+  title: Schema.String,
+  slug: Schema.String,
+  updatedAt: Schema.String,
+  blocks: Schema.Array(BlockOut)
+})
+const SummaryOut = Schema.Struct({
+  postId: Schema.String, title: Schema.String, excerpt: Schema.String, updatedAt: Schema.String
+})
+
+const NewBlock = Schema.Struct({
+  type: Schema.Literals(["paragraph", "heading", "quote"]),
+  text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(10_000))
+})
+
+const ListPosts = Tool.make("list_posts", {
+  description: "List the writer's posts, most recently edited first.",
+  success: Schema.Array(SummaryOut),
+  failure: ToolError,
+  dependencies: [CurrentUser]
+}).annotate(Tool.Readonly, true).annotate(Tool.OpenWorld, false)
+
+const ReadPost = Tool.make("read_post", {
+  description:
+    "Read one post: its title and blocks. Each block lists every version (the writer's and AI ones) and marks which one the writer chose. Use the blockId values with add_version and add_alternatives.",
+  parameters: Schema.Struct({ postId: Schema.String }),
+  success: PostOut,
+  failure: ToolError,
+  dependencies: [CurrentUser]
+}).annotate(Tool.Readonly, true).annotate(Tool.OpenWorld, false)
+
+const CreateDraft = Tool.make("create_draft", {
+  description:
+    "Create a new draft post for the writer. Every block is marked as written by AI. The writer edits and decides what to keep; nothing is published.",
+  parameters: Schema.Struct({
+    title: Schema.String.check(Schema.isMaxLength(200)),
+    blocks: Schema.Array(NewBlock).check(Schema.isMinLength(1), Schema.isMaxLength(200))
+  }),
+  success: Schema.Struct({ postId: Schema.String, slug: Schema.String }),
+  failure: ToolError,
+  dependencies: [CurrentUser]
+}).annotate(Tool.Destructive, false).annotate(Tool.OpenWorld, false)
+
+const AddVersion = Tool.make("add_version", {
+  description:
+    `Suggest another version of one block. It is added next to the writer's text, which stays the chosen version; the writer swipes to compare. A block holds at most ${MAX_VARIANTS} versions.`,
+  parameters: Schema.Struct({
+    postId: Schema.String,
+    blockId: Schema.String,
+    text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(10_000)),
+    mode: Schema.optional(AiMode).annotate({ description: "What kind of edit this is, e.g. tighten, punchier, simplify." })
+  }),
+  success: Schema.Struct({ blockId: Schema.String, versionId: Schema.String, versions: Schema.Number }),
+  failure: ToolError,
+  dependencies: [CurrentUser]
+}).annotate(Tool.Destructive, false).annotate(Tool.OpenWorld, false)
+
+const AddAlternatives = Tool.make("add_alternatives", {
+  description:
+    "Offer alternative wordings for a phrase inside a block's chosen version. The phrase itself stays as written; the writer taps it to pick an option.",
+  parameters: Schema.Struct({
+    postId: Schema.String,
+    blockId: Schema.String,
+    phrase: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    options: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))).check(Schema.isMinLength(1), Schema.isMaxLength(4))
+  }),
+  success: Schema.Struct({ blockId: Schema.String, options: Schema.Array(Schema.String) }),
+  failure: ToolError,
+  dependencies: [CurrentUser]
+}).annotate(Tool.Destructive, false).annotate(Tool.OpenWorld, false)
+
+export const PocketPressTools = Toolkit.make(ListPosts, ReadPost, CreateDraft, AddVersion, AddAlternatives)
+
+const blockOut = (b: Block) => {
+  const active = activeVariant(b)
+  return {
+    blockId: b.id,
+    type: b.type,
+    text: plainText(active.content),
+    versions: b.variants.map((v) => ({
+      versionId: v.id, source: v.source, ...(v.mode ? { mode: v.mode } : {}), text: plainText(v.content), active: v.id === b.activeId
+    })),
+    alternatives: active.content.flatMap((r) =>
+      (r.marks ?? []).flatMap((m) => (m.type === "alt" ? [{ phrase: r.text, options: m.options }] : []))
+    ),
+    needsChoice: b.conflict === true
+  }
+}
+
+/**
+ * Split the run holding the first unmarked-by-alt occurrence of `phrase` and put an alt mark on
+ * it. The text doesn't change. None when the phrase isn't inside a single run.
+ */
+export const markAlternatives = (content: ReadonlyArray<TextRun>, phrase: string, options: ReadonlyArray<string>): Option.Option<Array<TextRun>> => {
+  for (let i = 0; i < content.length; i++) {
+    const run = content[i]!
+    if (run.marks?.some((m) => m.type === "alt")) continue
+    const at = run.text.indexOf(phrase)
+    if (at < 0) continue
+    const all = [phrase, ...options.filter((o) => o !== phrase)]
+    const piece = (text: string, marks: TextRun["marks"]): Array<TextRun> => (text ? [marks && marks.length ? { text, marks } : { text }] : [])
+    const alt = { type: "alt" as const, altId: id("alt_"), options: [...new Set(all)], activeIndex: 0 }
+    return Option.some([
+      ...content.slice(0, i),
+      ...piece(run.text.slice(0, at), run.marks),
+      { text: phrase, marks: [...(run.marks ?? []), alt] },
+      ...piece(run.text.slice(at + phrase.length), run.marks),
+      ...content.slice(i + 1)
+    ])
+  }
+  return Option.none()
+}
+
+const ToolHandlers = PocketPressTools.toLayer(
+  Effect.gen(function* () {
+    const store = yield* PostStore
+    const owner = Effect.gen(function* () { return (yield* CurrentUser).userId })
+
+    const loadPost = Effect.fnUntraced(function* (postId: string) {
+      const post = yield* store.get(yield* owner, postId)
+      if (Option.isNone(post)) return yield* new ToolError({ message: `No post ${postId}. Use list_posts to find post ids.` })
+      return post.value
+    })
+    const loadBlock = Effect.fnUntraced(function* (post: PostDraft, blockId: string) {
+      const block = post.blocks.find((b) => b.id === blockId)
+      if (!block) return yield* new ToolError({ message: `No block ${blockId} in this post. Use read_post to see block ids.` })
+      if (block.type === "divider") return yield* new ToolError({ message: "Dividers have no text." })
+      return block
+    })
+    /** Write one changed block through the same per-block rule as devices, so nothing is lost. */
+    const save = Effect.fnUntraced(function* (postId: string, before: Block, after: Block) {
+      const { results } = yield* store.sync(yield* owner, postId, {
+        ops: [{ opId: id("op_mcp_"), blockId: before.id, baseRev: before.rev, block: after }]
+      }).pipe(Effect.mapError(() => new ToolError({ message: `No post ${postId}.` })))
+      return results[0]!.block
+    })
+
+    return PocketPressTools.of({
+      list_posts: () =>
+        Effect.flatMap(owner, store.list).pipe(
+          Effect.map((posts) => posts.map(({ postId, title, excerpt, updatedAt }) => ({ postId, title, excerpt, updatedAt })))
+        ),
+
+      read_post: ({ postId }) =>
+        Effect.map(loadPost(postId), (p) => ({
+          postId: p.postId, title: p.title, slug: p.slug, updatedAt: p.updatedAt, blocks: p.blocks.map(blockOut)
+        })),
+
+      create_draft: Effect.fnUntraced(function* ({ title, blocks }) {
+        const postId = id("p_")
+        const created = now()
+        const draft: Array<Block> = blocks.map((b) => {
+          const vid = id("v_")
+          const variant: Variant = { id: vid, content: [{ text: b.text }], source: "ai", createdAt: created }
+          const type: BlockType = b.type
+          return { id: id("b_"), type, ...(type === "heading" ? { attrs: { level: 2 } } : {}), variants: [variant], activeId: vid, rev: 0 }
+        })
+        const { post } = yield* store.sync(yield* owner, postId, {
+          title,
+          order: draft.map((b) => b.id),
+          ops: draft.map((b) => ({ opId: id("op_mcp_"), blockId: b.id, baseRev: 0, block: b }))
+        }).pipe(Effect.mapError(() => new ToolError({ message: "Could not create the draft. Try again." })))
+        return { postId, slug: post.slug }
+      }),
+
+      add_version: Effect.fnUntraced(function* ({ postId, blockId, text, mode }) {
+        const block = yield* loadBlock(yield* loadPost(postId), blockId)
+        const existing = block.variants.find((v) => plainText(v.content) === text)
+        if (existing) return { blockId, versionId: existing.id, versions: block.variants.length }
+        if (block.variants.length >= MAX_VARIANTS) {
+          return yield* new ToolError({
+            message: `This block already has ${MAX_VARIANTS} versions. The writer needs to remove one before another can be added.`
+          })
+        }
+        const variant: Variant = { id: id("v_ai_"), content: [{ text }], source: "ai", ...(mode ? { mode } : {}), createdAt: now() }
+        const saved = yield* save(postId, block, { ...block, variants: [...block.variants, variant] })
+        return { blockId, versionId: variant.id, versions: saved.variants.length }
+      }),
+
+      add_alternatives: Effect.fnUntraced(function* ({ postId, blockId, phrase, options }) {
+        const block = yield* loadBlock(yield* loadPost(postId), blockId)
+        const active = activeVariant(block)
+        const content = markAlternatives(active.content, phrase, options)
+        if (Option.isNone(content)) {
+          return yield* new ToolError({
+            message: `"${phrase}" isn't in this block's chosen version as plain text (or it already has alternatives). Use read_post to see the text.`
+          })
+        }
+        const variants = block.variants.map((v) => (v.id === active.id ? { ...v, content: content.value } : v))
+        yield* save(postId, block, { ...block, variants })
+        return { blockId, options: [...new Set([phrase, ...options])] }
+      })
+    })
+  })
+)
+
+/**
+ * Bearer access token -> CurrentUser for the MCP endpoint. Missing or unknown tokens get a
+ * plain 401 before any MCP processing.
+ */
+const McpAuth = HttpRouter.middleware<{ provides: CurrentUser }>()(
+  Effect.gen(function* () {
+    const accounts = yield* Accounts
+    return (httpEffect) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest
+        const header = request.headers.authorization ?? ""
+        const token = header.startsWith("Bearer ") ? header.slice(7).trim() : ""
+        const user = token ? yield* accounts.accessTokenUser(token) : Option.none()
+        if (Option.isNone(user)) {
+          return HttpServerResponse.jsonUnsafe(
+            { error: "unauthorized", message: "Send a PocketPress access token: Authorization: Bearer ppat_…" },
+            { status: 401, headers: { "www-authenticate": 'Bearer realm="pocketpress"' } }
+          )
+        }
+        return yield* Effect.provideService(httpEffect, CurrentUser, user.value)
+      })
+  })
+)
+
+export const MCP_PATH = "/mcp"
+
+/** The MCP endpoint, as HTTP routes. Needs PostStore and Accounts. */
+export const McpRoutes = McpServer.layerHttp({
+  name: "pocketpress",
+  version: "0.1.0",
+  instructions:
+    "PocketPress is a writing app. You can read the writer's posts, start drafts, and suggest versions of blocks or alternative wordings for phrases. You can't change or delete what the writer wrote: suggestions sit next to their text until they pick one.",
+  path: MCP_PATH,
+  protocols: [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26],
+  registrations: McpServer.toolkit(PocketPressTools).pipe(Layer.provide(ToolHandlers))
+}).pipe(Layer.provide(McpAuth.layer))

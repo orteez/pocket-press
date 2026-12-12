@@ -1,0 +1,77 @@
+import { type ChildProcess, spawn } from "node:child_process"
+import { createServer } from "node:net"
+import { fileURLToPath } from "node:url"
+
+const root = fileURLToPath(new URL("..", import.meta.url))
+
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const s = createServer()
+    s.once("error", reject)
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as { port: number }
+      s.close(() => resolve(port))
+    })
+  })
+
+/**
+ * The production server (API + built writer) on its own port with its own in-memory store,
+ * so every test starts from an empty server and can restart it.
+ */
+export class TestServer {
+  private proc: ChildProcess | null = null
+  log = ""
+  private constructor(readonly port: number, private readonly env: Record<string, string>) {}
+
+  get url() {
+    return `http://127.0.0.1:${this.port}`
+  }
+
+  static async start(env: Record<string, string> = {}) {
+    const server = new TestServer(await freePort(), env)
+    await server.boot()
+    return server
+  }
+
+  private async boot() {
+    const env: Record<string, string | undefined> = { ...process.env, ...this.env, PORT: String(this.port), WRITER_DIST: `${root}apps/writer/dist` }
+    delete env.DATABASE_URL
+    const proc = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] })
+    proc.stdout!.on("data", (d) => (this.log += d))
+    proc.stderr!.on("data", (d) => (this.log += d))
+    this.proc = proc
+    const deadline = Date.now() + 15_000
+    while (Date.now() < deadline) {
+      if (proc.exitCode !== null) throw new Error(`server exited early:\n${this.log}`)
+      try {
+        if ((await fetch(`${this.url}/api/status`)).ok) return
+      } catch {
+        // not listening yet
+      }
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    throw new Error(`server did not start:\n${this.log}`)
+  }
+
+  async stop() {
+    const proc = this.proc
+    if (!proc || proc.exitCode !== null) return
+    await new Promise<void>((resolve) => {
+      proc.once("exit", () => resolve())
+      proc.kill("SIGTERM")
+    })
+    this.proc = null
+  }
+
+  /** Stop and start again on the same port: the in-memory store is wiped. */
+  async restart() {
+    await this.stop()
+    await this.boot()
+  }
+
+  async api<T = unknown>(path: string, init?: RequestInit): Promise<{ status: number; body: T }> {
+    const res = await fetch(`${this.url}/api${path}`, init)
+    const text = await res.text()
+    return { status: res.status, body: (text ? JSON.parse(text) : undefined) as T }
+  }
+}

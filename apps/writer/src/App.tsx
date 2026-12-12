@@ -1,153 +1,107 @@
-import { docToBlocks, blocksToDoc, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
-import type { Block } from "@pocketpress/schema"
-import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AltSheet } from "./AltSheet.tsx"
-import { Preview } from "./Preview.tsx"
-import { Sheet } from "./Sheet.tsx"
-import { seedBlocks } from "./seed.ts"
-import { currentPostId, loadBlocks, saveBlocks, startNewPost } from "./storage.ts"
-import { Syncer, type SyncStatus } from "./sync.ts"
-import { StatusBanner } from "./StatusBanner.tsx"
-import { useKeyboardInset } from "./useKeyboardInset.ts"
-import { VariantSheet } from "./VariantSheet.tsx"
+import type { User } from "@pocketpress/schema"
+import { useEffect, useState } from "react"
+import { api, AuthProblem, SIGNED_OUT_EVENT } from "./api.ts"
+import { Assistants } from "./Assistants.tsx"
+import { EditorScreen } from "./EditorScreen.tsx"
+import { PostsList } from "./PostsList.tsx"
+import { useRoute } from "./route.ts"
+import { SignIn } from "./SignIn.tsx"
+import { clearAccountStorage, setAccountStorage } from "./storage.ts"
 
-type SheetState =
-  | { kind: "none" }
-  | { kind: "alt"; altId: string }
-  | { kind: "variants"; blockId: string; limit: boolean }
+type Auth =
+  | { state: "loading" }
+  | { state: "signedOut"; notice?: string }
+  | { state: "signedIn"; user: User }
 
-const haptic = () => navigator.vibrate?.(8)
-const nextType: Record<TextBlockType, TextBlockType> = { paragraph: "heading", heading: "quote", quote: "paragraph" }
-const typeGlyph: Record<TextBlockType, string> = { paragraph: "¶", heading: "H", quote: "❝" }
-
-export const App = () => {
-  const [sheet, setSheet] = useState<SheetState>({ kind: "none" })
-  const [preview, setPreview] = useState(false)
-  const [postId] = useState(currentPostId)
-  const [local] = useState(() => loadBlocks(postId))
-  const [saved, setSaved] = useState<ReadonlyArray<Block>>(() => local ?? seedBlocks)
-  const [sync, setSync] = useState<SyncStatus>({ connection: "connecting", storage: null, pending: false })
-  const syncer = useRef<Syncer | null>(null)
-  const saveTimer = useRef<number | undefined>(undefined)
-  const inset = useKeyboardInset()
-  const close = useCallback(() => setSheet({ kind: "none" }), [])
-
-  // Callbacks from inside ProseMirror plugins are wired once; route them through a ref.
-  const openRef = useRef<{ variants: (pos: number, limit: boolean) => void }>({ variants: () => {} })
-
-  const extensions = useMemo(() => pocketPressExtensions({
-    onOpen: (info) => setSheet({ kind: "alt", altId: info.altId }),
-    onOpenVariants: (pos) => openRef.current.variants(pos, false),
-    onVariantLimit: (pos) => openRef.current.variants(pos, true),
-    onVariantChange: haptic,
-    placeholder: "Write something…"
-  }), [])
-
-  const editor = useEditor({
-    extensions,
-    content: blocksToDoc(saved),
-    immediatelyRender: true,
-    shouldRerenderOnTransaction: false,
-    editorProps: { attributes: { autocapitalize: "sentences", spellcheck: "true" } },
-    onUpdate: ({ editor }) => {
-      // Autosave on every pause; there is no save button.
-      window.clearTimeout(saveTimer.current)
-      saveTimer.current = window.setTimeout(() => {
-        const blocks = docToBlocks(editor.state.doc)
-        saveBlocks(postId, blocks)
-        setSaved(blocks)
-        void syncer.current?.flush()
-      }, 600)
-    }
-  })
-
-  openRef.current.variants = (pos, limit) => {
-    const id = editor.state.doc.nodeAt(pos)?.attrs.blockId as string | undefined
-    if (id) setSheet({ kind: "variants", blockId: id, limit })
+/** Last signed-in user, so the app opens offline. The session itself is an httpOnly cookie. */
+const ME = "pp.me"
+const cachedMe = (): User | null => {
+  try {
+    return JSON.parse(localStorage.getItem(ME) ?? "null") as User | null
+  } catch {
+    return null
   }
+}
 
-  useEffect(() => () => window.clearTimeout(saveTimer.current), [])
+/** Read and remove `?signin=<token>` from the address bar, so it isn't bookmarked or reused. */
+const takeSignInToken = (): string | null => {
+  const url = new URL(window.location.href)
+  const token = url.searchParams.get("signin")
+  if (token) {
+    url.searchParams.delete("signin")
+    history.replaceState(null, "", url)
+  }
+  return token
+}
 
-  useEffect(() => {
-    const s = new Syncer(postId, editor, setSync, local !== null)
-    syncer.current = s
-    void s.start().then(() => setSaved(docToBlocks(editor.state.doc)))
-    return () => {
-      s.dispose()
-      syncer.current = null
-    }
-  }, [postId, editor, local])
-
-  const ui = useEditorState({
-    editor,
-    selector: ({ editor: e }) => {
-      const { $from, empty } = e.state.selection
-      const block = $from.depth >= 1 ? $from.node(1) : null
-      return {
-        bold: e.isActive("bold"),
-        italic: e.isActive("italic"),
-        hasSelection: !empty && $from.sameParent(e.state.selection.$to),
-        blockType: (block?.type.name === "variantBlock" ? block.attrs.blockType : "paragraph") as TextBlockType,
-        blockId: (block?.attrs.blockId ?? null) as string | null,
-        canUndo: e.can().undo()
+const start = async (): Promise<Auth> => {
+  const token = takeSignInToken()
+  let notice: string | undefined
+  try {
+    if (token) {
+      try {
+        return { state: "signedIn", user: await api.verify(token) }
+      } catch (err) {
+        if (!(err instanceof AuthProblem)) throw err
+        // A stale link: say so, but an existing session still counts.
+        notice = err.message
       }
     }
-  })
+    const user = await api.me()
+    return user ? { state: "signedIn", user } : notice === undefined ? { state: "signedOut" } : { state: "signedOut", notice }
+  } catch {
+    // Offline: carry on as whoever was signed in last; sync resumes when the server is back.
+    const me = cachedMe()
+    return me ? { state: "signedIn", user: me } : { state: "signedOut", notice: "Can't reach the server. Connect to sign in." }
+  }
+}
 
-  // Toolbar buttons must not steal focus, or iOS drops the keyboard.
-  const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault()
+export const App = () => {
+  const [auth, setAuth] = useState<Auth>({ state: "loading" })
+  const [route, navigate] = useRoute()
 
-  const newDraft = () => {
-    if (confirm("Start a new draft from the demo post? This one stays at its current link.")) startNewPost()
+  useEffect(() => {
+    void start().then((a) => {
+      if (a.state === "signedIn") localStorage.setItem(ME, JSON.stringify(a.user))
+      else localStorage.removeItem(ME)
+      setAuth(a)
+    })
+    const onSignedOut = () => {
+      // Keep this device's drafts: signing back in as the same email picks them up again.
+      localStorage.removeItem(ME)
+      setAuth({ state: "signedOut", notice: "You've been signed out. Sign in again to keep syncing; your drafts are still on this device." })
+    }
+    window.addEventListener(SIGNED_OUT_EVENT, onSignedOut)
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut)
+  }, [])
+
+  if (auth.state === "loading") return <div className="app"><p className="loading-note">Loading…</p></div>
+  if (auth.state === "signedOut") return <SignIn notice={auth.notice} />
+
+  const { user } = auth
+  setAccountStorage(user.email)
+
+  const signOut = async () => {
+    if (!confirm("Sign out? Your drafts will be removed from this device. Anything that hasn't synced yet will be lost.")) return
+    await api.signOut().catch(() => {})
+    clearAccountStorage(user.email)
+    localStorage.removeItem(ME)
+    navigate({ kind: "list" })
+    setAuth({ state: "signedOut" })
   }
 
-  const togglePreview = () => {
-    setSaved(docToBlocks(editor.state.doc))
-    setPreview((p) => !p)
+  const toList = () => navigate({ kind: "list" })
+  switch (route.kind) {
+    case "post":
+      return <EditorScreen key={`${user.email}/${route.postId}`} postId={route.postId} onBack={toList} />
+    case "assistants":
+      return <Assistants onBack={toList} />
+    case "list":
+      return (
+        <PostsList key={user.email} email={user.email}
+          onOpen={(postId) => navigate({ kind: "post", postId })}
+          onAssistants={() => navigate({ kind: "assistants" })}
+          onSignOut={() => void signOut()} />
+      )
   }
-
-  return (
-    <div className="app">
-      <div className="chrome">
-      <header className="topbar">
-        <span className="brand">PocketPress <small>editor spike</small></span>
-        <div className="topbar-actions">
-          <span className={`sync-dot is-${sync.connection}${sync.pending ? " is-pending" : ""}`}
-            title={sync.connection === "online" ? (sync.pending ? "Syncing…" : "Synced") : sync.connection === "offline" ? "Offline: saved on this device" : "Connecting…"} />
-          <button type="button" onClick={togglePreview} aria-pressed={preview}>{preview ? "Edit" : "Preview"}</button>
-          <button type="button" onClick={newDraft}>New</button>
-        </div>
-      </header>
-      <StatusBanner status={sync} />
-      </div>
-
-      <main className="page">
-        {preview ? <Preview blocks={saved} /> : <EditorContent editor={editor} className="pp-editor" />}
-      </main>
-
-      {!preview && (
-        <nav className="toolbar" style={{ bottom: inset }} onPointerDown={keep} onMouseDown={keep} aria-label="Formatting">
-          <button type="button" className={ui.bold ? "is-on" : ""} onClick={() => editor.chain().focus().toggleBold().run()} aria-label="Bold"><b>B</b></button>
-          <button type="button" className={ui.italic ? "is-on" : ""} onClick={() => editor.chain().focus().toggleItalic().run()} aria-label="Italic"><i>I</i></button>
-          <button type="button" onClick={() => editor.chain().focus().setBlockType(nextType[ui.blockType]).run()} aria-label="Change block type">
-            {typeGlyph[ui.blockType]}
-          </button>
-          <span className="toolbar-sep" />
-          <button type="button" disabled={!ui.hasSelection} onClick={() => { editor.chain().focus().setAlt().run(); haptic() }}>Alt</button>
-          <button type="button" onClick={() => { editor.chain().focus().addVariant().run() }}>+ Version</button>
-          <button type="button" disabled={!ui.blockId} onClick={() => ui.blockId && setSheet({ kind: "variants", blockId: ui.blockId, limit: false })}>Versions</button>
-          <span className="toolbar-sep" />
-          <button type="button" disabled={!ui.canUndo} onClick={() => editor.chain().focus().undo().run()} aria-label="Undo">↶</button>
-        </nav>
-      )}
-
-      <Sheet open={sheet.kind === "alt"} onClose={close} title="Pick a phrase">
-        {sheet.kind === "alt" && <AltSheet editor={editor} altId={sheet.altId} onDone={close} />}
-      </Sheet>
-      <Sheet open={sheet.kind === "variants"} onClose={close} title={sheet.kind === "variants" && sheet.limit ? "Too many versions" : "Versions"}>
-        {sheet.kind === "variants" && <VariantSheet editor={editor} blockId={sheet.blockId} limit={sheet.limit} onDone={close} />}
-      </Sheet>
-    </div>
-  )
 }
