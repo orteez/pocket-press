@@ -61,6 +61,8 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
   if (url.pathname.startsWith("/api/") || url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) return
+  // Public blog pages (/@handle/...) are the server's, not the app's: never answer them with the app.
+  if (url.pathname.startsWith("/@")) return
 
   if (request.mode === "navigate") {
     event.respondWith(navigate(event))

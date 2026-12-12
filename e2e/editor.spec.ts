@@ -112,7 +112,23 @@ test("Enter starts a fresh block with one version", async ({ device }) => {
 test("preview shows the chosen versions only", async ({ device }) => {
   const page = await openDemo(device)
   await page.getByRole("button", { name: "Preview" }).tap()
-  await expect(page.locator(".preview h1")).toHaveText("Welcome to PocketPress")
-  await expect(page.locator(".preview")).toContainText("I used to treat mornings as a race.")
-  await expect(page.locator(".preview")).not.toContainText("For years my mornings")
+  const frame = page.frameLocator(".preview-frame")
+  await expect(frame.locator("h1")).toHaveText("Welcome to PocketPress")
+  await expect(frame.locator("article")).toContainText("I used to treat mornings as a race.")
+  await expect(frame.locator("article")).not.toContainText("For years my mornings")
+})
+
+test("preview switches between themes", async ({ device }) => {
+  const page = await openDemo(device)
+  await page.getByRole("button", { name: "Preview" }).tap()
+  const frame = page.frameLocator(".preview-frame")
+  await expect(frame.locator("h1")).toHaveText("Welcome to PocketPress")
+  await expect(page.getByRole("radio", { name: "Paper" })).toHaveAttribute("aria-checked", "true")
+  const bg = () => frame.locator("body").evaluate((b) => getComputedStyle(b).backgroundColor)
+  const paper = await bg()
+  await page.getByRole("radio", { name: "Night" }).tap()
+  await expect(page.getByRole("radio", { name: "Night" })).toHaveAttribute("aria-checked", "true")
+  await expect.poll(bg).not.toBe(paper)
+  // The preview runs no scripts and can't reach the app.
+  await expect(page.locator(".preview-frame")).toHaveAttribute("sandbox", "")
 })

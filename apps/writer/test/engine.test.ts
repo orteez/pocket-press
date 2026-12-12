@@ -78,6 +78,35 @@ afterEach(() => {
 })
 
 describe("SyncEngine", () => {
+  it("sends tags edited on this device, normalized", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const id = await store.create("Tagged", [block("a", "words")])
+    await engine.syncNow()
+    await store.saveTags(id, ["#Tea", "slow  mornings", "tea"])
+    expect((await store.list())[0]).toMatchObject({ unsynced: true, tags: ["tea", "slow mornings"] })
+    await engine.syncNow()
+    expect((await server.get(id))!.tags).toEqual(["tea", "slow mornings"])
+    expect((await store.list())[0]).toMatchObject({ unsynced: false })
+  })
+
+  it("takes tags changed elsewhere, unless they were changed here too", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const id = await store.create("Tagged", [block("a", "words")])
+    await store.saveTags(id, ["one"])
+    await engine.syncNow()
+    await server.write(id, { tags: ["two"], ops: [] })
+    await engine.syncNow()
+    expect((await store.get(id))!.tags).toEqual(["two"])
+
+    await server.write(id, { tags: ["server"], ops: [] })
+    await store.saveTags(id, ["mine"])
+    await engine.syncNow()
+    expect((await store.get(id))!.tags).toEqual(["mine"])
+    expect((await server.get(id))!.tags).toEqual(["mine"])
+  })
+
   it("uploads a new post, then has nothing left to send", async () => {
     const server = new FakeServer()
     const { store, engine } = await device(server)

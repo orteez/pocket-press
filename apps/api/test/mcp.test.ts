@@ -8,6 +8,8 @@ import { Mailer } from "../src/Mailer.ts"
 import { markAlternatives, McpRoutes } from "../src/mcp.ts"
 import { FragmentStore } from "../src/FragmentStore.ts"
 import { PostStore } from "../src/PostStore.ts"
+import { Publishing } from "../src/Publishing.ts"
+import { BlogAddress } from "../src/blog.ts"
 
 const apps: Array<{ dispose: () => Promise<void> }> = []
 afterEach(async () => {
@@ -17,7 +19,7 @@ afterEach(async () => {
 const makeApp = () => {
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, McpRoutes).pipe(Layer.provide([
-      PostStore.layerMemory, FragmentStore.layerMemory, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
+      PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))
     ])),
     { disableLogger: true }

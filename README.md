@@ -30,7 +30,7 @@ Deploy: the root `Dockerfile` builds one image that runs the API and serves the 
 
 License: [MIT](LICENSE).
 
-Current status: **build step 1 (editor spike)**. See [`docs/spike.md`](docs/spike.md) for how to try it on a phone and what to judge, and [`docs/decisions.md`](docs/decisions.md) for choices made so far.
+Current status: **build step 4 (publishing)**, on in-memory storage. Steps 1 and 3 are done; step 2 is done apart from Postgres and passkeys. Writers can tag posts, preview them in a theme, and publish them to a blog with RSS. See [`docs/decisions.md`](docs/decisions.md) for choices made so far, [`docs/deploying.md`](docs/deploying.md#blogs) for how blogs are addressed and cached, and [`docs/spike.md`](docs/spike.md) for trying the editor on a phone.
 
 ---
 
@@ -127,7 +127,7 @@ Connecting a custom domain is the natural point to upgrade.
 pocketpress/
   packages/
     schema/        # Effect Schema: Block, Variant, Post, Theme, API contracts (shared)
-    renderer/      # Block tree + theme -> HTML (shared by server and editor preview)
+    renderer/      # Block tree + theme -> HTML (shared by server and editor preview); the built-in themes live here
     editor/        # Tiptap extensions: VariantBlock node, Alt mark, swipe and picker UI
     ai/            # AI gateway client and prompts by mode
   apps/
@@ -326,4 +326,5 @@ On any failure the editor keeps the writer's text unchanged and shows a small re
 - ~~Hosting.~~ Decided: the owner handles hosting; the repo ships a host-neutral Docker image.
 - Which AI provider(s) and models for each mode.
 - Free-tier AI quota and paid price.
-- Whether unchosen AI variants are kept after publishing by default.
+- Whether unchosen AI variants are kept after publishing by default. (Kept for now.)
+- The platform domain for blog subdomains (`BLOG_DOMAIN`). Until then blogs live at `/@handle` on the app's own server.

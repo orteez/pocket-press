@@ -34,7 +34,7 @@ export const parseAllowlist = (raw: string): ((email: string) => boolean) => {
 }
 
 /** Where links point. PUBLIC_URL when set; otherwise the address the request came in on. */
-const originOf = (request: HttpServerRequest.HttpServerRequest, publicUrl: Option.Option<string>) => {
+export const originOf = (request: HttpServerRequest.HttpServerRequest, publicUrl: Option.Option<string>) => {
   if (Option.isSome(publicUrl)) return publicUrl.value.replace(/\/+$/, "")
   const own = URL.parse(request.originalUrl)
   const proto = request.headers["x-forwarded-proto"]?.split(",")[0]?.trim() || own?.protocol.replace(":", "") || "http"

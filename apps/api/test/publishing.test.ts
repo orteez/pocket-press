@@ -1,0 +1,293 @@
+import { ConfigProvider, Layer } from "effect"
+import { HttpRouter, HttpServer } from "effect/http"
+import { afterEach, describe, expect, it } from "vitest"
+import { Accounts } from "../src/Accounts.ts"
+import { BlogAddress, BlogRoutes, parseBlogDomain } from "../src/blog.ts"
+import { FragmentStore } from "../src/FragmentStore.ts"
+import { ApiRoutes } from "../src/handlers.ts"
+import { Mailer } from "../src/Mailer.ts"
+import { PostStore } from "../src/PostStore.ts"
+import { Publishing } from "../src/Publishing.ts"
+
+/** API and public blog routes in-process, against fresh in-memory stores. */
+const apps: Array<{ dispose: () => Promise<void> }> = []
+afterEach(async () => {
+  await Promise.all(apps.splice(0).map((a) => a.dispose()))
+})
+
+const makeApp = (env: Record<string, string> = {}) => {
+  const config = ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
+  const app = HttpRouter.toWebHandler(
+    Layer.mergeAll(ApiRoutes, BlogRoutes).pipe(Layer.provide([
+      PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer.pipe(Layer.provide(config)), Accounts.layerMemory,
+      Mailer.layerLog, HttpServer.layerServices, config
+    ])),
+    { disableLogger: !process.env.DEBUG_API }
+  ) as unknown as { handler: (r: Request) => Promise<Response>; dispose: () => Promise<void> }
+  apps.push(app)
+  const call = (method: string, path: string, opts: { body?: unknown; cookie?: string; headers?: Record<string, string>; host?: string } = {}) =>
+    app.handler(new Request(`http://${opts.host ?? "pp.test"}${path}`, {
+      method,
+      headers: {
+        ...(opts.body === undefined ? {} : { "content-type": "application/json" }),
+        ...(opts.cookie ? { cookie: opts.cookie } : {}),
+        ...opts.headers
+      },
+      ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) })
+    }))
+  const signIn = async (email: string) => {
+    const { devLink } = (await (await call("POST", "/api/auth/link", { body: { email } })).json()) as { devLink: string }
+    const res = await call("POST", "/api/auth/verify", { body: { token: new URL(devLink).searchParams.get("signin") } })
+    return res.headers.get("set-cookie")!.split(";")[0]!
+  }
+  return { call, signIn }
+}
+
+const t = "2026-01-01T00:00:00.000Z"
+const block = (id: string, text: string, extra: Record<string, unknown> = {}) => ({
+  id, type: "paragraph", rev: 0, activeId: `${id}_v`,
+  variants: [{ id: `${id}_v`, content: [{ text }], source: "human", createdAt: t }], ...extra
+})
+const settings = { handle: "amy", title: "Slow Notes", description: "Mornings", themeId: "paper" }
+
+/** A signed-in writer with a blog and one synced post. */
+const setUp = async (env: Record<string, string> = {}) => {
+  const app = makeApp(env)
+  const cookie = await app.signIn("amy@example.com")
+  expect((await app.call("PUT", "/api/blog", { cookie, body: settings })).status).toBe(200)
+  const sync = await app.call("POST", "/api/posts/p1/sync", {
+    cookie,
+    body: {
+      title: "Kettle time", tags: ["Tea", " #slow  Mornings", "tea"], order: ["b1", "b2"],
+      ops: [
+        { opId: "o1", blockId: "b1", baseRev: 0, block: {
+          ...block("b1", "First version"),
+          variants: [
+            { id: "b1_v", content: [{ text: "First version" }], source: "human", createdAt: t },
+            { id: "b1_ai", content: [{ text: "Unchosen AI version" }], source: "ai", createdAt: t }
+          ]
+        } },
+        { opId: "o2", blockId: "b2", baseRev: 0, block: {
+          ...block("b2", ""),
+          variants: [{ id: "b2_v", createdAt: t, source: "human", content: [
+            { text: "Pick " }, { text: "this", marks: [{ type: "alt", altId: "a1", options: ["this", "that"], activeIndex: 0 }] }
+          ] }]
+        } }
+      ]
+    }
+  })
+  const { post } = (await sync.json()) as { post: { version: number; tags: Array<string> } }
+  return { ...app, cookie, version: post.version, tags: post.tags }
+}
+
+const publish = (app: Awaited<ReturnType<typeof setUp>>, body: Record<string, unknown> = {}) =>
+  app.call("POST", "/api/posts/p1/publish", { cookie: app.cookie, body: { expectedVersion: app.version, themeId: null, ...body } })
+
+describe("tags", () => {
+  it("are normalized and deduplicated by the server", async () => {
+    const { tags } = await setUp()
+    expect(tags).toEqual(["tea", "slow mornings"])
+  })
+
+  it("show in the posts list and change last-write-wins", async () => {
+    const app = await setUp()
+    await app.call("POST", "/api/posts/p1/sync", { cookie: app.cookie, body: { tags: ["coffee"], order: ["b1", "b2"], ops: [] } })
+    const list = (await (await app.call("GET", "/api/posts", { cookie: app.cookie })).json()) as Array<{ tags: Array<string> }>
+    expect(list[0]!.tags).toEqual(["coffee"])
+  })
+})
+
+describe("blog settings", () => {
+  it("starts with no blog, then saves one with its address", async () => {
+    const app = makeApp()
+    const cookie = await app.signIn("amy@example.com")
+    expect(await (await app.call("GET", "/api/blog", { cookie })).json()).toBeNull()
+    const saved = await app.call("PUT", "/api/blog", { cookie, body: settings })
+    expect(await saved.json()).toEqual({ ...settings, url: "http://pp.test/@amy" })
+  })
+
+  it("refuses bad and reserved handles", async () => {
+    const app = makeApp()
+    const cookie = await app.signIn("amy@example.com")
+    for (const handle of ["A", "ab", "-amy", "amy-", "am--y", "www", "api", "a".repeat(31)]) {
+      expect((await app.call("PUT", "/api/blog", { cookie, body: { ...settings, handle } })).status, handle).toBe(400)
+    }
+  })
+
+  it("gives a handle to one writer only", async () => {
+    const app = await setUp()
+    const other = await app.signIn("bo@example.com")
+    const res = await app.call("PUT", "/api/blog", { cookie: other, body: settings })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ _tag: "HandleTaken" })
+  })
+
+  it("uses subdomains when BLOG_DOMAIN is set", async () => {
+    const app = makeApp({ BLOG_DOMAIN: "blogs.test" })
+    const cookie = await app.signIn("amy@example.com")
+    expect(await (await app.call("PUT", "/api/blog", { cookie, body: settings })).json()).toMatchObject({ url: "https://amy.blogs.test" })
+    expect(parseBlogDomain("http://lvh.me:8787/")).toEqual({ protocol: "http:", host: "lvh.me:8787" })
+  })
+})
+
+describe("publishing", () => {
+  it("needs a blog first", async () => {
+    const app = makeApp()
+    const cookie = await app.signIn("amy@example.com")
+    await app.call("POST", "/api/posts/p1/sync", { cookie, body: { title: "Hi", order: ["b1"], ops: [{ opId: "o", blockId: "b1", baseRev: 0, block: block("b1", "Text") }] } })
+    const res = await app.call("POST", "/api/posts/p1/publish", { cookie, body: { expectedVersion: 1, themeId: null } })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ _tag: "BlogNotSetUp" })
+  })
+
+  it("refuses when the draft moved on since the writer looked", async () => {
+    const app = await setUp()
+    const res = await publish(app, { expectedVersion: app.version - 1 })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ _tag: "DraftChanged", currentVersion: app.version })
+  })
+
+  it("refuses a post without a title", async () => {
+    const app = await setUp()
+    const sync = await app.call("POST", "/api/posts/p1/sync", { cookie: app.cookie, body: { title: " ", order: ["b1", "b2"], ops: [] } })
+    const { post } = (await sync.json()) as { post: { version: number } }
+    const res = await publish(app, { expectedVersion: post.version })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ _tag: "NothingToPublish" })
+  })
+
+  it("can't publish someone else's post", async () => {
+    const app = await setUp()
+    const other = await app.signIn("bo@example.com")
+    await app.call("PUT", "/api/blog", { cookie: other, body: { ...settings, handle: "bo" } })
+    const res = await app.call("POST", "/api/posts/p1/publish", { cookie: other, body: { expectedVersion: app.version, themeId: null } })
+    expect(res.status).toBe(404)
+  })
+
+  it("puts out the chosen versions only, at a stable address", async () => {
+    const app = await setUp()
+    const res = await publish(app)
+    expect(res.status).toBe(200)
+    const pub = (await res.json()) as { url: string; slug: string; tags: Array<string> }
+    expect(pub).toMatchObject({ slug: "kettle-time", url: "http://pp.test/@amy/kettle-time", tags: ["tea", "slow mornings"] })
+
+    const page = await app.call("GET", "/@amy/kettle-time")
+    expect(page.status).toBe(200)
+    expect(page.headers.get("content-type")).toMatch(/text\/html/)
+    const html = await page.text()
+    expect(html).toContain("<h1>Kettle time</h1>")
+    expect(html).toContain("<p>First version</p>")
+    expect(html).toContain("<p>Pick this</p>")
+    expect(html).not.toContain("Unchosen AI version")
+    expect(html).toContain(`href="http://pp.test/@amy/tags/slow-mornings">#slow mornings</a>`)
+
+    // Renaming the draft doesn't move the published post.
+    const sync = await app.call("POST", "/api/posts/p1/sync", { cookie: app.cookie, body: { title: "Kettle time, again", order: ["b1", "b2"], ops: [] } })
+    const { post } = (await sync.json()) as { post: { version: number; slug: string } }
+    expect(post.slug).toBe("kettle-time-again")
+    expect(await (await app.call("GET", "/@amy/kettle-time")).text()).toContain("<h1>Kettle time</h1>")
+    const again = (await (await publish({ ...app, version: post.version })).json()) as { slug: string }
+    expect(again.slug).toBe("kettle-time")
+    expect(await (await app.call("GET", "/@amy/kettle-time")).text()).toContain("<h1>Kettle time, again</h1>")
+  })
+
+  it("serves the index, tag pages and the feed", async () => {
+    const app = await setUp()
+    await publish(app)
+    const index = await (await app.call("GET", "/@amy")).text()
+    expect(index).toContain(`<a class="post-link" href="http://pp.test/@amy/kettle-time">Kettle time</a>`)
+    expect(index).toContain(`<p class="lede">Mornings</p>`)
+    expect((await app.call("GET", "/@amy/")).status).toBe(200)
+
+    const tag = await app.call("GET", "/@amy/tags/slow-mornings")
+    expect(tag.status).toBe(200)
+    expect(await tag.text()).toContain("<h1>#slow mornings</h1>")
+    expect((await app.call("GET", "/@amy/tags/nope")).status).toBe(404)
+
+    const feed = await app.call("GET", "/@amy/feed.xml")
+    expect(feed.headers.get("content-type")).toMatch(/application\/rss\+xml/)
+    const xml = await feed.text()
+    expect(xml).toContain("<link>http://pp.test/@amy/kettle-time</link>")
+    expect(xml).toContain("<category>tea</category>")
+  })
+
+  it("lists live posts for the writer", async () => {
+    const app = await setUp()
+    await publish(app, { themeId: "night" })
+    const list = (await (await app.call("GET", "/api/published", { cookie: app.cookie })).json()) as Array<Record<string, unknown>>
+    expect(list).toEqual([expect.objectContaining({ postId: "p1", themeId: "night", draftVersion: app.version, url: "http://pp.test/@amy/kettle-time" })])
+  })
+
+  it("uses the post's own theme when it has one", async () => {
+    const app = await setUp()
+    await publish(app, { themeId: "night" })
+    const html = await (await app.call("GET", "/@amy/kettle-time")).text()
+    expect(html).toContain("color-scheme:dark")
+    expect(await (await app.call("GET", "/@amy")).text()).toContain("color-scheme:light")
+  })
+
+  it("takes posts down, and brings them back at the same address", async () => {
+    const app = await setUp()
+    await publish(app)
+    expect((await app.call("DELETE", "/api/posts/p1/publish", { cookie: app.cookie })).status).toBe(204)
+    expect((await app.call("GET", "/@amy/kettle-time")).status).toBe(404)
+    expect(await (await app.call("GET", "/@amy")).text()).toContain("Nothing here yet.")
+    const back = (await (await publish(app)).json()) as { slug: string }
+    expect(back.slug).toBe("kettle-time")
+    expect((await app.call("GET", "/@amy/kettle-time")).status).toBe(200)
+  })
+
+  it("removes a deleted post from the blog", async () => {
+    const app = await setUp()
+    await publish(app)
+    await app.call("DELETE", "/api/posts/p1", { cookie: app.cookie })
+    expect((await app.call("GET", "/@amy/kettle-time")).status).toBe(404)
+  })
+
+  it("answers unknown blogs with 404", async () => {
+    const app = makeApp()
+    expect((await app.call("GET", "/@nobody")).status).toBe(404)
+    expect((await app.call("GET", "/@NOT_VALID")).status).toBe(404)
+  })
+})
+
+describe("public pages", () => {
+  it("allow no scripts and revalidate by ETag", async () => {
+    const app = await setUp()
+    await publish(app)
+    const res = await app.call("GET", "/@amy/kettle-time")
+    expect(res.headers.get("content-security-policy")).toMatch(/^default-src 'none'; style-src 'sha256-[A-Za-z0-9+/=]+'/)
+    expect(res.headers.get("cache-control")).toMatch(/s-maxage=60/)
+    const etag = res.headers.get("etag")!
+    const again = await app.call("GET", "/@amy/kettle-time", { headers: { "if-none-match": etag } })
+    expect(again.status).toBe(304)
+  })
+
+  it("the CSP hash matches the inline stylesheet", async () => {
+    const app = await setUp()
+    await publish(app)
+    const res = await app.call("GET", "/@amy/kettle-time")
+    const html = await res.text()
+    const css = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
+    const { createHash } = await import("node:crypto")
+    expect(res.headers.get("content-security-policy")).toContain(`'sha256-${createHash("sha256").update(css).digest("base64")}'`)
+  })
+
+  it("on a blog subdomain, everything is the blog", async () => {
+    const app = await setUp({ BLOG_DOMAIN: "blogs.test" })
+    await publish(app)
+    const home = await app.call("GET", "/", { host: "amy.blogs.test" })
+    expect(home.status).toBe(200)
+    expect(await home.text()).toContain(`href="https://amy.blogs.test/kettle-time"`)
+    expect((await app.call("GET", "/kettle-time", { host: "amy.blogs.test" })).status).toBe(200)
+    // The API isn't reachable from a blog's host.
+    expect((await app.call("GET", "/api/status", { host: "amy.blogs.test" })).status).toBe(404)
+    expect((await app.call("POST", "/api/auth/link", { host: "amy.blogs.test", body: { email: "a@b.co" } })).status).toBe(405)
+    // The writer's own host is untouched.
+    expect((await app.call("GET", "/api/status")).status).toBe(200)
+    // Path addresses move to the subdomain.
+    const moved = await app.call("GET", "/@amy/kettle-time")
+    expect(moved.status).toBe(301)
+    expect(moved.headers.get("location")).toBe("https://amy.blogs.test/kettle-time")
+  })
+})

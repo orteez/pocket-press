@@ -32,6 +32,9 @@ importers:
       '@effect/platform-node':
         specifier: ^4.2.1
         version: 4.2.1(effect@4.2.1)(redis@6.4.0)
+      '@pocketpress/renderer':
+        specifier: workspace:*
+        version: link:../../packages/renderer
       '@pocketpress/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -48,6 +51,9 @@ importers:
       '@pocketpress/editor':
         specifier: workspace:*
         version: link:../../packages/editor
+      '@pocketpress/renderer':
+        specifier: workspace:*
+        version: link:../../packages/renderer
       '@pocketpress/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -115,6 +121,12 @@ importers:
       '@tiptap/pm':
         specifier: ^3.35.2
         version: 3.35.2
+
+  packages/renderer:
+    dependencies:
+      '@pocketpress/schema':
+        specifier: workspace:*
+        version: link:../schema
 
   packages/schema:
     dependencies:

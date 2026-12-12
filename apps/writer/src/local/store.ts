@@ -1,5 +1,5 @@
 import { newId, nowIso } from "@pocketpress/editor"
-import { blockKey, excerptOf, mergeBlocks, type Block, type Fragment, type PostDraft } from "@pocketpress/schema"
+import { blockKey, excerptOf, mergeBlocks, normalizeTags, sameTags, type Block, type Fragment, type PostDraft } from "@pocketpress/schema"
 import { deleteDb, done, openDb, request } from "./idb.ts"
 
 /** What this device last confirmed with the server for one post. */
@@ -10,6 +10,8 @@ export interface Synced {
   readonly blocks: Readonly<Record<string, string>>
   readonly order: ReadonlyArray<string>
   readonly title: string | null
+  /** Tags as last confirmed. Missing in records from before tags existed: none. */
+  readonly tags?: ReadonlyArray<string> | null
   /** The server's version of the post when last downloaded. */
   readonly remoteVersion: number | null
   /** Which server process confirmed it (`/api/status` startedAt): spots a wiped test server. */
@@ -22,6 +24,8 @@ export const neverSynced: Synced = { revs: {}, blocks: {}, order: [], title: nul
 export interface PostRecord {
   readonly postId: string
   readonly title: string
+  /** Normalized tags. Missing in records from before tags existed: none. */
+  readonly tags?: ReadonlyArray<string>
   readonly blocks: ReadonlyArray<Block>
   /** Last local change, or the server's updatedAt for downloaded posts. Sorts the list. */
   readonly updatedAt: string
@@ -40,6 +44,7 @@ export const sameBlocks = (a: ReadonlyArray<Block>, b: ReadonlyArray<Block>): bo
 export const hasUnsyncedChanges = (r: PostRecord): boolean => {
   if (r.deleted) return true
   if (r.title !== (r.synced.title ?? "")) return true
+  if (!sameTags(r.tags, r.synced.tags ?? undefined)) return true
   if (r.blocks.length !== r.synced.order.length) return true
   return r.blocks.some((b, i) => r.synced.order[i] !== b.id || r.synced.blocks[b.id] !== canonical(b))
 }
@@ -48,6 +53,7 @@ export const hasUnsyncedChanges = (r: PostRecord): boolean => {
 export const fromServer = (post: PostDraft, serverEpoch: string | null): PostRecord => ({
   postId: post.postId,
   title: post.title,
+  tags: post.tags,
   blocks: post.blocks,
   updatedAt: post.updatedAt,
   synced: {
@@ -55,6 +61,7 @@ export const fromServer = (post: PostDraft, serverEpoch: string | null): PostRec
     blocks: Object.fromEntries(post.blocks.map((b) => [b.id, canonical(b)])),
     order: post.blocks.map((b) => b.id),
     title: post.title,
+    tags: post.tags,
     remoteVersion: post.version,
     serverEpoch
   }
@@ -69,6 +76,7 @@ export interface ListEntry {
   readonly postId: string
   readonly title: string
   readonly excerpt: string
+  readonly tags: ReadonlyArray<string>
   readonly updatedAt: string
   /** Has changes that haven't reached the server. */
   readonly unsynced: boolean
@@ -164,7 +172,7 @@ export class LocalStore {
     return (await this.all())
       .filter((r) => !r.deleted)
       .map((r) => ({
-        postId: r.postId, title: r.title, excerpt: excerptOf(r.blocks), updatedAt: r.updatedAt,
+        postId: r.postId, title: r.title, excerpt: excerptOf(r.blocks), tags: r.tags ?? [], updatedAt: r.updatedAt,
         unsynced: hasUnsyncedChanges(r), local: r.synced.serverEpoch === null
       }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -226,6 +234,15 @@ export class LocalStore {
       }
     })
     return next ?? undefined
+  }
+
+  /** The writer changed the post's tags. Stored normalized, as the server will. */
+  async saveTags(postId: string, tags: ReadonlyArray<string>): Promise<PostRecord | undefined> {
+    const next = normalizeTags(tags)
+    const stored = await this.update(postId, (r) =>
+      !r || r.deleted || sameTags(r.tags, next) ? undefined : { ...r, tags: next, updatedAt: nowIso() }
+    )
+    return stored ?? undefined
   }
 
   /** Delete on this device; leaves a tombstone until the server confirms. */

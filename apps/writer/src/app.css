@@ -76,10 +76,11 @@ button, input { font-family: system-ui, -apple-system, sans-serif; }
 .variant-text { font-family: ui-serif, Georgia, serif; font-size: 0.98rem; color: var(--fg); }
 .variant-drop { border: 0; background: none; color: #b91c1c; padding: 0 12px; font-size: 0.85rem; }
 
-.preview { font-size: 1.0625rem; line-height: 1.6; }
-.preview h2 { font-size: 1.5rem; line-height: 1.25; }
-.preview blockquote { margin: 0; border-left: 3px solid var(--pp-accent); padding-left: .85em; font-style: italic; color: var(--muted); }
-.preview hr { border: 0; border-top: 1px solid var(--line); margin: 1.25em 0; }
+/* Preview: the published page in a sandboxed frame, with a theme switch above it. */
+.preview { display: flex; flex-direction: column; gap: 10px; margin: -8px -20px 0; }
+.preview .theme-chips { padding: 0 20px; margin-bottom: 0; }
+.preview-frame { display: block; width: 100%; height: calc(100dvh - 150px - env(safe-area-inset-top)); border: 0; border-top: 1px solid var(--line); background: #fff; }
+.theme-chips .chip-main { padding: 8px 14px; min-height: 40px; }
 
 .banner {
   padding: 8px 16px; font: 0.8rem/1.4 system-ui, -apple-system, sans-serif;
@@ -101,7 +102,6 @@ button, input { font-family: system-ui, -apple-system, sans-serif; }
   font: 700 1.85rem/1.2 ui-serif, "Iowan Old Style", Charter, Georgia, serif;
 }
 .title-input::placeholder { color: #c7c2bd; }
-.preview h1 { font-size: 1.85rem; line-height: 1.2; margin: 4px 0 14px; }
 
 .posts-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .posts-head h1 { margin: 0; font-size: 1.6rem; }
@@ -186,3 +186,29 @@ a.primary-btn { font-family: system-ui, -apple-system, sans-serif; display: flex
 .capture-box::placeholder { color: #c7c2bd; }
 .capture-actions { display: flex; gap: 10px; }
 .capture-actions .primary-btn { flex: 1; margin: 0; }
+
+/* Tags */
+.tags-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -6px 0 16px; font-family: system-ui, -apple-system, sans-serif; }
+.tag-chips { display: contents; list-style: none; }
+.tag-chip { display: inline-flex; align-items: center; border-radius: 999px; background: #f0ece7; color: #57534e; font-size: 0.85rem; padding-left: 10px; }
+.tag-chip button { border: 0; background: none; color: var(--muted); font-size: 1rem; padding: 4px 10px 4px 6px; min-height: 32px; }
+.tag-input { flex: 1; min-width: 7em; border: 0; outline: none; background: none; font-size: 16px; padding: 6px 2px; color: var(--fg); }
+.tag-input::placeholder { color: #a8a29e; }
+.tag-filter { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -20px 8px; padding: 2px 20px 6px; font-family: system-ui, -apple-system, sans-serif; }
+.tag-filter button { flex: none; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: #57534e; font-size: 0.85rem; padding: 6px 12px; min-height: 34px; }
+.tag-filter button.is-on { border-color: var(--pp-accent); color: var(--pp-accent); background: rgba(194,65,12,.06); }
+.post-tags { color: #a8a29e; }
+.post-badge { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: 0.7rem; font-weight: 600; }
+
+/* Publishing and the blog */
+.publish-sheet .field { margin-top: 12px; }
+.publish-status strong { color: var(--fg); }
+.publish-link { display: block; color: var(--pp-accent); font-size: 0.9rem; word-break: break-all; margin-bottom: 4px; }
+.unpublish-btn { display: block; margin: 10px auto 0; color: #b91c1c; }
+.field-hint { font-size: 0.8rem; color: var(--muted); }
+.field input[aria-invalid="true"] { border-color: #fca5a5; }
+.blog-settings h1 { font-size: 1.6rem; margin: 4px 0 8px; }
+.blog-settings .lede { color: var(--muted); line-height: 1.5; font-size: 0.95rem; }
+.blog-settings .lede a { color: var(--pp-accent); word-break: break-all; }
+.blog-settings code { font-size: 0.85em; background: #f5f5f4; border-radius: 4px; padding: 1px 4px; }
+.blog-settings .notice { margin-top: 12px; }

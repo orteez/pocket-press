@@ -2,7 +2,7 @@
 
 | Command | What it runs | Time |
 | --- | --- | --- |
-| `pnpm test` | Vitest: schema rules, editor model and gestures, the post store, and the HTTP API in-process | about 1 s |
+| `pnpm test` | Vitest: schema rules, editor model and gestures, the renderer, the post store, and the HTTP API (with blog pages) in-process | about 2 s |
 | `pnpm test:e2e` | Playwright: builds the writer, then drives it on emulated phones against the real server | about 20 s |
 | `pnpm typecheck` | `tsc` for every package and the end-to-end tests | |
 | `pnpm test:all` | All three | |
@@ -21,7 +21,8 @@ Each test gets its own server (`e2e/server.ts`) on a free port with an empty in-
 Layout:
 
 - `e2e/posts.spec.ts`: posts list, titles, slugs, delete, offline list.
-- `e2e/editor.spec.ts`: swiping versions, alt phrases, the version cap, conflicts, preview.
+- `e2e/editor.spec.ts`: swiping versions, alt phrases, the version cap, conflicts, the themed preview.
+- `e2e/publishing.spec.ts`: setting up a blog, publishing, updating and unpublishing, what readers see, tags (syncing between phones, filtering the list, tag pages).
 - `e2e/sync.spec.ts`: two phones, offline edits that conflict, recovery after a server restart.
 - `e2e/offline.spec.ts`: posts readable offline without being opened, live refresh of the open post (another phone, an assistant), offline edits going up on reconnect, edits surviving the app being closed.
 - `e2e/inbox.spec.ts`: quick capture (shortcut URL, share-sheet URL), capture with the app started offline through the service worker, starting a post from fragments, fragments syncing and deleting between phones.
@@ -30,4 +31,4 @@ Layout:
 
 ## API tests
 
-`apps/api/test/http.test.ts` runs the real routes in memory with `HttpRouter.toWebHandler` and plain `fetch` `Request`s: no port, no network. Use it for status codes, validation and error shapes. Use `store.test.ts` for store behaviour, `accounts.test.ts` for sign-in links, sessions and rate limits, and `mcp.test.ts` for the MCP tools (a small JSON-RPC client over the same in-process handler).
+`apps/api/test/http.test.ts` runs the real routes in memory with `HttpRouter.toWebHandler` and plain `fetch` `Request`s: no port, no network. Use it for status codes, validation and error shapes. `publishing.test.ts` does the same with the public blog routes added: blog settings, publishing rules, the pages readers get (by path and by subdomain), caching and CSP headers. `packages/renderer/test` covers the HTML itself: escaping, links, themes, feeds and page size. Use `store.test.ts` for store behaviour, `accounts.test.ts` for sign-in links, sessions and rate limits, and `mcp.test.ts` for the MCP tools (a small JSON-RPC client over the same in-process handler).

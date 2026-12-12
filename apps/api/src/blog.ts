@@ -1,0 +1,206 @@
+import {
+  renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, themeCss, excerpt, type BlogInfo
+} from "@pocketpress/renderer"
+import { isValidHandle, tagSlug, type ThemeId } from "@pocketpress/schema"
+import { Config, Context, Effect, Layer, Option } from "effect"
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { createHash } from "node:crypto"
+import { originOf } from "./auth.ts"
+import { Publishing, type Published } from "./Publishing.ts"
+
+/**
+ * Where blogs live. With BLOG_DOMAIN (e.g. `pocketpress.blog`, or `http://lvh.me:8787` to try it
+ * locally) each blog is `https://<handle>.<BLOG_DOMAIN>`, which needs a wildcard DNS record and
+ * certificate pointing at this server. Without it, blogs are served from this server at
+ * `/@<handle>`, which needs nothing set up.
+ */
+export interface BlogAddressShape {
+  /** The blog's home URL, without a trailing slash. */
+  readonly urlFor: (handle: string, request: HttpServerRequest.HttpServerRequest) => string
+  /** The handle a request's Host names, when it's a blog subdomain. */
+  readonly handleFromHost: (host: string | undefined) => string | undefined
+  /** True when blogs have their own subdomains. */
+  readonly subdomains: boolean
+}
+
+export const parseBlogDomain = (raw: string): { protocol: string; host: string } | undefined => {
+  const value = raw.trim().replace(/\/+$/, "")
+  if (!value) return undefined
+  const url = URL.parse(value.includes("://") ? value : `https://${value}`)
+  return url ? { protocol: url.protocol, host: url.host.toLowerCase() } : undefined
+}
+
+export class BlogAddress extends Context.Service<BlogAddress, BlogAddressShape>()("pocketpress/BlogAddress") {
+  static readonly layer = Layer.effect(
+    BlogAddress,
+    Effect.gen(function* () {
+      const publicUrl = yield* Config.option(Config.String("PUBLIC_URL"))
+      const domain = parseBlogDomain(yield* Config.String("BLOG_DOMAIN").pipe(Config.withDefault("")))
+      const bare = (host: string) => host.replace(/:\d+$/, "")
+      return BlogAddress.of({
+        subdomains: domain !== undefined,
+        urlFor: (handle, request) =>
+          domain ? `${domain.protocol}//${handle}.${domain.host}` : `${originOf(request, publicUrl)}/@${handle}`,
+        handleFromHost: (raw) => {
+          if (!domain || !raw) return undefined
+          const host = raw.split(",")[0]!.trim().toLowerCase()
+          // Behind a proxy the port is usually gone; match with or without it.
+          const suffixes = [`.${domain.host}`, `.${bare(domain.host)}`]
+          for (const s of suffixes) {
+            const h = s.includes(":") ? host : bare(host)
+            if (!h.endsWith(s)) continue
+            const label = h.slice(0, -s.length)
+            return isValidHandle(label) ? label : undefined
+          }
+          return undefined
+        }
+      })
+    })
+  )
+}
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("base64")
+
+/**
+ * Public pages are cached briefly at the edge and revalidated by browsers (cheap 304s by ETag),
+ * so an update shows up within a minute without purging anything.
+ */
+const CACHE_CONTROL = "public, max-age=0, s-maxage=60, stale-while-revalidate=600"
+
+const respond = (
+  request: HttpServerRequest.HttpServerRequest,
+  body: string,
+  o: { contentType: string; status?: number; themeId?: ThemeId }
+): HttpServerResponse.HttpServerResponse => {
+  const etag = `W/"${createHash("sha1").update(body).digest("base64url")}"`
+  const headers: Record<string, string> = {
+    "cache-control": CACHE_CONTROL,
+    etag,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin"
+  }
+  if (o.themeId) {
+    // No scripts at all; only this page's own stylesheet.
+    headers["content-security-policy"] =
+      `default-src 'none'; style-src 'sha256-${sha256(themeCss(o.themeId))}'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  }
+  const status = o.status ?? 200
+  if (status === 200 && request.headers["if-none-match"]?.split(",").some((t) => t.trim() === etag)) {
+    return HttpServerResponse.empty({ status: 304, headers })
+  }
+  return HttpServerResponse.text(body, { status, contentType: o.contentType, headers })
+}
+
+const HTML = "text/html; charset=utf-8"
+const FEED_SIZE = 20
+
+const notFound = (request: HttpServerRequest.HttpServerRequest, message = "No blog here.") =>
+  HttpServerResponse.text(message, { status: 404, headers: { "cache-control": CACHE_CONTROL, "x-content-type-options": "nosniff" } })
+
+/** Render one blog request: `rest` is the path inside the blog ("/", "/slug", "/tags/x", "/feed.xml"). */
+export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const publishing = yield* Publishing
+  const address = yield* BlogAddress
+  const found = yield* publishing.blogByHandle(handle)
+  if (Option.isNone(found)) return notFound(request)
+  const { userId, blog: settings } = found.value
+  const blog: BlogInfo = { title: settings.title, description: settings.description, url: address.urlFor(handle, request) }
+  const theme = settings.themeId
+  const path = rest.replace(/\/+$/, "") || "/"
+
+  const live = yield* publishing.listLive(userId)
+  const entry = (p: Published) => ({
+    title: p.publication.title, slug: p.publication.slug, excerpt: excerpt(p.revision.blocks), publishedAt: p.publication.publishedAt
+  })
+  const page404 = () => respond(request, renderNotFoundPage({ themeId: theme, blog }), { contentType: HTML, status: 404, themeId: theme })
+
+  if (path === "/") return respond(request, renderIndexPage({ themeId: theme, blog, posts: live.map(entry) }), { contentType: HTML, themeId: theme })
+
+  if (path === "/feed.xml") {
+    const posts = live.slice(0, FEED_SIZE).map((p) => ({ ...p.publication, blocks: p.revision.blocks }))
+    const updatedAt = live.map((p) => p.publication.updatedAt).sort().at(-1)
+    return respond(request, renderFeed({ blog, posts, ...(updatedAt ? { updatedAt } : {}) }), { contentType: "application/rss+xml; charset=utf-8" })
+  }
+
+  const segments = path.slice(1).split("/").map((s) => {
+    try {
+      return decodeURIComponent(s)
+    } catch {
+      return ""
+    }
+  })
+
+  if (segments.length === 2 && segments[0] === "tags") {
+    const slug = tagSlug(segments[1]!)
+    const tagged = live.filter((p) => p.revision.tags.some((t) => tagSlug(t) === slug))
+    const name = tagged[0]?.revision.tags.find((t) => tagSlug(t) === slug)
+    if (!name) return page404()
+    return respond(request, renderIndexPage({ themeId: theme, blog, posts: tagged.map(entry), tag: name }), { contentType: HTML, themeId: theme })
+  }
+
+  if (segments.length === 1) {
+    const post = yield* publishing.liveBySlug(userId, segments[0]!)
+    if (Option.isNone(post)) return page404()
+    const { publication: pub, revision } = post.value
+    const themeId = pub.themeId ?? theme
+    const html = renderPostPage({
+      themeId, blog,
+      post: { title: pub.title, slug: pub.slug, tags: pub.tags, blocks: revision.blocks, publishedAt: pub.publishedAt, updatedAt: pub.updatedAt }
+    })
+    return respond(request, html, { contentType: HTML, themeId })
+  }
+
+  return page404()
+})
+
+/** `/@handle/...` on this server. With blog subdomains it redirects there instead. */
+const PathRoute = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const address = yield* BlogAddress
+  const pathname = URL.parse(request.url, "http://x")?.pathname ?? "/"
+  const m = /^\/@([^/]+)(\/.*)?$/.exec(pathname)
+  const handle = m?.[1]?.toLowerCase()
+  if (!handle || !isValidHandle(handle)) return notFound(request)
+  if (address.subdomains) {
+    return HttpServerResponse.redirect(`${address.urlFor(handle, request)}${m?.[2] ?? "/"}`, { status: 301 })
+  }
+  // `/@amy` and `/@amy/` are the same page; canonical links use the bare form for the home page.
+  return yield* serveBlog(handle, m?.[2] ?? "/")
+})
+
+/**
+ * Requests to a blog subdomain never reach the writer app or the API: everything on that host
+ * is the blog. (The session cookie is set without a Domain, so blogs never see it either.)
+ */
+const SubdomainMiddleware = HttpRouter.middleware(
+  Effect.gen(function* () {
+    const address = yield* BlogAddress
+    const context = yield* Effect.context<Publishing | BlogAddress>()
+    return (httpEffect) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest
+        const handle = address.handleFromHost(request.headers["x-forwarded-host"] ?? request.headers.host ?? URL.parse(request.originalUrl)?.host)
+        if (handle === undefined) return yield* httpEffect
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          return HttpServerResponse.text("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } })
+        }
+        const pathname = URL.parse(request.url, "http://x")?.pathname ?? "/"
+        return yield* serveBlog(handle, pathname).pipe(Effect.provideContext(context))
+      })
+  }),
+  { global: true }
+)
+
+/** Public blog pages. Needs Publishing and BlogAddress. */
+export const BlogRoutes = Layer.mergeAll(
+  HttpRouter.use(Effect.fnUntraced(function* (router) {
+    // Route handlers run per request; give them the services as they are now.
+    const context = yield* Effect.context<Publishing | BlogAddress>()
+    const handler = PathRoute.pipe(Effect.provideContext(context))
+    yield* router.add("GET", "/@:handle", handler)
+    yield* router.add("GET", "/@:handle/*", handler)
+  })),
+  SubdomainMiddleware
+)
+
