@@ -131,7 +131,7 @@ button, input { font-family: system-ui, -apple-system, sans-serif; }
 .dev-link { margin: 16px 0; padding: 12px 14px; border-radius: 12px; background: #fef3c7; border: 1px solid #fcd34d; }
 .dev-link p { color: #78350f; margin: 0 0 4px; font-size: 0.9rem; }
 .dev-link p strong { color: #78350f; }
-a.primary-btn { display: flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
+a.primary-btn { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
 .sign-in .primary-btn:disabled { opacity: .6; }
 .account { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line); }
 .account-email { font-size: 0.85rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

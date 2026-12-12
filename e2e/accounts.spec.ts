@@ -6,7 +6,7 @@ test("signing in shows the test-mode link and lands on the posts list", async ({
   await expect(a.getByRole("heading", { name: "Sign in" })).toBeVisible()
   await a.getByLabel("Email").fill("Me@Example.com")
   await a.getByRole("button", { name: "Send sign-in link" }).click()
-  await expect(a.getByRole("heading", { name: "Check your email" })).toBeVisible()
+  await expect(a.getByRole("heading", { name: "Your sign-in link" })).toBeVisible()
   await expect(a.getByRole("alert")).toContainText("Test mode: no email service")
   await a.getByRole("link", { name: "Open sign-in link" }).click()
   await expect(a.locator(".account-email")).toHaveText("Signed in as me@example.com")

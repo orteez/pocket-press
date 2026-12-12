@@ -33,16 +33,23 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
         {notice && <p className="notice" role="status">{notice}</p>}
         {phase.kind === "sent" ? (
           <>
-            <h1>Check your email</h1>
-            <p>We sent a sign-in link to <strong>{phase.email}</strong>. It works once, for 15 minutes.</p>
-            {phase.devLink && (
-              <div className="dev-link" role="alert">
-                <p>
-                  <strong>Test mode: no email service on this server.</strong> Here's the link instead.
-                  Anyone who can reach this server can sign in as any email, so don't use it for anything private.
-                </p>
-                <a className="primary-btn" href={phase.devLink}>Open sign-in link</a>
-              </div>
+            {phase.devLink ? (
+              <>
+                <h1>Your sign-in link</h1>
+                <p>For <strong>{phase.email}</strong>. It works once, for 15 minutes.</p>
+                <div className="dev-link" role="alert">
+                  <p>
+                    <strong>Test mode: no email service on this server.</strong> The link is shown here instead of
+                    emailed. Anyone who can reach this server can sign in as any email, so don't use it for anything private.
+                  </p>
+                  <a className="primary-btn" href={phase.devLink}>Open sign-in link</a>
+                </div>
+              </>
+            ) : (
+              <>
+                <h1>Check your email</h1>
+                <p>We sent a sign-in link to <strong>{phase.email}</strong>. It works once, for 15 minutes.</p>
+              </>
             )}
             <button type="button" className="link-btn" onClick={() => setPhase({ kind: "form" })}>Use a different email</button>
           </>
