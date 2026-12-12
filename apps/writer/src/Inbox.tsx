@@ -1,0 +1,147 @@
+import { useEffect, useState } from "react"
+import { useAccount, useEngineStatus } from "./account.tsx"
+import { ago } from "./ago.ts"
+import { fragmentUnsynced, type FragmentRecord } from "./local/store.ts"
+import { StatusBanner } from "./StatusBanner.tsx"
+
+/**
+ * Fragments waiting to be shaped into posts. Tap one to edit it; select some and "Start a post"
+ * puts them, oldest first, into a new draft and takes them out of the inbox.
+ */
+export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
+  onBack: () => void
+  onCapture: () => void
+  onEdit: (fragmentId: string) => void
+  onOpenPost: (postId: string) => void
+}) => {
+  const { store, engine } = useAccount()
+  const status = useEngineStatus()
+  const [fragments, setFragments] = useState<ReadonlyArray<FragmentRecord> | null>(null)
+  const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map())
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+
+  useEffect(() => {
+    const refresh = () => {
+      void store.fragments().then((all) => {
+        setFragments(all)
+        // Forget selections of fragments that went away (deleted or used on another phone).
+        setSelected((s) => new Set([...s].filter((id) => all.some((f) => f.fragmentId === id && f.usedIn === null))))
+      })
+      void store.list().then((posts) => setTitles(new Map(posts.map((p) => [p.postId, p.title || "Untitled"]))))
+    }
+    refresh()
+    const stopF = store.subscribeFragments(refresh)
+    const stopP = store.subscribe(refresh)
+    void engine.syncNow()
+    return () => {
+      stopF()
+      stopP()
+    }
+  }, [store, engine])
+
+  const waiting = fragments?.filter((f) => f.usedIn === null) ?? []
+  const used = fragments?.filter((f) => f.usedIn !== null) ?? []
+
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const next = new Set(s)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  const startPost = async () => {
+    const postId = await store.startPostFromFragments([...selected])
+    engine.kick()
+    onOpenPost(postId)
+  }
+
+  const removeSelected = async () => {
+    const n = selected.size
+    if (!confirm(`Delete ${n === 1 ? "this fragment" : `${n} fragments`}? This can't be undone.`)) return
+    for (const id of selected) await store.removeFragment(id)
+    setSelected(new Set())
+    engine.kick()
+  }
+
+  const removeOne = async (f: FragmentRecord) => {
+    if (!confirm("Delete this fragment? This can't be undone.")) return
+    await store.removeFragment(f.fragmentId)
+    engine.kick()
+  }
+
+  const meta = (f: FragmentRecord) => (
+    <span className="post-meta">
+      {ago(f.createdAt)}
+      {fragmentUnsynced(f) && <> · {status.connection === "online" ? "syncing" : "on this device only"}</>}
+    </span>
+  )
+
+  return (
+    <div className="app">
+      <div className="chrome">
+        <header className="topbar">
+          <button type="button" className="back-btn" onClick={onBack}>‹ Posts</button>
+          <div className="topbar-actions">
+            <span className={`sync-dot is-${status.connection}`} />
+          </div>
+        </header>
+        <StatusBanner status={status} />
+      </div>
+      <main className="page inbox">
+        <div className="posts-head">
+          <h1>Inbox</h1>
+          <button type="button" className="primary-btn new-post" onClick={onCapture}>+ Jot</button>
+        </div>
+        {fragments === null ? null : waiting.length === 0 ? (
+          <p className="posts-empty">Nothing waiting. Jot down a thought, then turn a few into a post.</p>
+        ) : (
+          <>
+            <p className="inbox-hint">Select fragments to start a post from them.</p>
+            <ul className="fragment-list">
+              {waiting.map((f) => (
+                <li key={f.fragmentId} className={selected.has(f.fragmentId) ? "is-selected" : ""}>
+                  <label className="fragment-pick">
+                    <input type="checkbox" checked={selected.has(f.fragmentId)} onChange={() => toggle(f.fragmentId)}
+                      aria-label={`Select “${f.text.slice(0, 40)}”`} />
+                  </label>
+                  <button type="button" className="fragment-open" onClick={() => onEdit(f.fragmentId)}>
+                    <span className="fragment-text">{f.text}</span>
+                    {meta(f)}
+                  </button>
+                  <button type="button" className="post-delete" aria-label={`Delete “${f.text.slice(0, 40)}”`} onClick={() => void removeOne(f)}>Delete</button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {used.length > 0 && (
+          <details className="used-fragments">
+            <summary>Used in posts ({used.length})</summary>
+            <ul className="fragment-list">
+              {used.map((f) => (
+                <li key={f.fragmentId}>
+                  <div className="fragment-open is-used">
+                    <span className="fragment-text">{f.text}</span>
+                    <span className="post-meta">
+                      In <button type="button" className="inline-link" onClick={() => onOpenPost(f.usedIn!)}>{titles.get(f.usedIn!) ?? "a deleted post"}</button>
+                    </span>
+                  </div>
+                  <button type="button" className="post-delete" aria-label={`Delete “${f.text.slice(0, 40)}”`} onClick={() => void removeOne(f)}>Delete</button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </main>
+      {selected.size > 0 && (
+        <div className="selection-bar">
+          <button type="button" className="secondary-btn" onClick={() => void removeSelected()}>Delete</button>
+          <button type="button" className="primary-btn" onClick={() => void startPost()}>
+            Start a post ({selected.size})
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

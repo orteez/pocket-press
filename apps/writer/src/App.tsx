@@ -2,7 +2,9 @@ import type { User } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { api, AuthProblem, SIGNED_OUT_EVENT } from "./api.ts"
 import { Assistants } from "./Assistants.tsx"
+import { Capture } from "./Capture.tsx"
 import { EditorScreen } from "./EditorScreen.tsx"
+import { Inbox } from "./Inbox.tsx"
 import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
 import { SignIn } from "./SignIn.tsx"
@@ -82,7 +84,7 @@ export const App = () => {
   const { user } = auth
 
   const signOut = async () => {
-    if (!confirm("Sign out? Your drafts will be removed from this device. Anything that hasn't synced yet will be lost.")) return
+    if (!confirm("Sign out? Your drafts and inbox will be removed from this device. Anything that hasn't synced yet will be lost.")) return
     await api.signOut().catch(() => {})
     localStorage.removeItem(ME)
     navigate({ kind: "list" })
@@ -93,15 +95,28 @@ export const App = () => {
   }
 
   const toList = () => navigate({ kind: "list" })
+  const toInbox = () => navigate({ kind: "inbox" })
   return (
     <AccountProvider key={user.email} email={user.email}>
       {route.kind === "post" ? (
         <EditorScreen key={route.postId} postId={route.postId} onBack={toList} />
       ) : route.kind === "assistants" ? (
         <Assistants onBack={toList} />
+      ) : route.kind === "inbox" ? (
+        <Inbox onBack={toList}
+          onCapture={() => navigate({ kind: "capture" })}
+          onEdit={(fragmentId) => navigate({ kind: "capture", fragmentId })}
+          onOpenPost={(postId) => navigate({ kind: "post", postId })} />
+      ) : route.kind === "capture" ? (
+        // Not keyed by fragment: the URL follows the fragment once it's saved, without a remount.
+        <Capture fragmentId={route.fragmentId} shared={route.shared}
+          onDone={toInbox}
+          onSaved={(fragmentId) => navigate({ kind: "capture", fragmentId }, { replace: true })}
+          onNew={() => navigate({ kind: "capture" }, { replace: true })} />
       ) : (
         <PostsList email={user.email}
           onOpen={(postId) => navigate({ kind: "post", postId })}
+          onInbox={toInbox}
           onAssistants={() => navigate({ kind: "assistants" })}
           onSignOut={() => void signOut()} />
       )}

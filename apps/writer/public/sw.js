@@ -1,0 +1,84 @@
+// PocketPress service worker: lets the app start with no connection, so a fragment can be
+// captured anywhere. It only caches the app itself (index.html and the fingerprinted files it
+// loads). Drafts live in IndexedDB, and /api and /mcp are never touched here.
+const CACHE = "pp-shell-v1"
+const STATIC = ["/manifest.webmanifest", "/icon.svg"]
+/** Give up on a slow network after this long and start from the cached app. */
+const NAVIGATION_TIMEOUT_MS = 3000
+
+const assetsIn = (html) => [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))]
+
+/** Store this index.html and everything it loads; forget files older versions needed. */
+const cacheShell = async (response) => {
+  const cache = await caches.open(CACHE)
+  const html = await response.clone().text()
+  const assets = assetsIn(html)
+  for (const path of assets) {
+    if (await cache.match(path)) continue
+    const r = await fetch(path)
+    if (r.ok) await cache.put(path, r)
+  }
+  // Only once the new files are in, switch index.html over to them.
+  await cache.put("/", response)
+  const keep = new Set(assets)
+  for (const request of await cache.keys()) {
+    const path = new URL(request.url).pathname
+    if (path.startsWith("/assets/") && !keep.has(path)) await cache.delete(request)
+  }
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE)
+    await cache.addAll(STATIC)
+    const index = await fetch("/", { cache: "no-cache" })
+    if (index.ok) await cacheShell(index)
+    await self.skipWaiting()
+  })())
+})
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    for (const name of await caches.keys()) if (name !== CACHE) await caches.delete(name)
+    await self.clients.claim()
+  })())
+})
+
+const isHtml = (r) => r.ok && (r.headers.get("content-type") ?? "").includes("text/html")
+
+/** Network first, so a new version shows up on the next start; the cached app when offline or slow. */
+const navigate = (event) => {
+  const network = fetch(event.request)
+  event.waitUntil(network.then((r) => (isHtml(r) ? cacheShell(r.clone()) : undefined)).catch(() => {}))
+  const cached = () => caches.match("/").then((r) => r ?? Response.error())
+  const timeout = new Promise((resolve) => setTimeout(resolve, NAVIGATION_TIMEOUT_MS)).then(cached)
+  return Promise.race([network.catch(cached), timeout])
+}
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event
+  if (request.method !== "GET") return
+  const url = new URL(request.url)
+  if (url.origin !== self.location.origin) return
+  if (url.pathname.startsWith("/api/") || url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) return
+
+  if (request.mode === "navigate") {
+    event.respondWith(navigate(event))
+    return
+  }
+  if (url.pathname.startsWith("/assets/")) {
+    // Fingerprinted: a cached copy is always right.
+    event.respondWith(
+      caches.match(request).then((hit) =>
+        hit ?? fetch(request).then(async (r) => {
+          if (r.ok) await (await caches.open(CACHE)).put(request, r.clone())
+          return r
+        })
+      )
+    )
+    return
+  }
+  if (STATIC.includes(url.pathname)) {
+    event.respondWith(fetch(request).catch(() => caches.match(request).then((r) => r ?? Response.error())))
+  }
+})

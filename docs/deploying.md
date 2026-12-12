@@ -11,6 +11,8 @@ docker run -p 8080:8080 pocketpress
 
 The root `Dockerfile` builds the writer app (`apps/writer`) and runs the API (`apps/api`, Node 22). The API serves `/api/*` and the writer's files from the same origin. Point your host's health check at `GET /api/status`.
 
+The writer installs a service worker (`/sw.js`) so it can start without a connection. If you put a CDN in front, let it cache `/assets/*` forever but pass `/`, `/sw.js` and `/manifest.webmanifest` through uncached (the server already sends `no-cache` for them); otherwise phones keep starting an old version. Serve the app over `https`: browsers only run service workers on secure origins (and `localhost`).
+
 ## Settings
 
 | Variable | Default | Meaning |
@@ -28,7 +30,7 @@ Without `DATABASE_URL` the server keeps drafts **in memory**. This is for testin
 - Every draft on the server is lost when the process restarts, redeploys, or is stopped for being idle.
 - The server logs a warning at startup, and `/api/status` reports `"storage": "memory"`.
 - The writer shows a yellow "Test mode, no database" banner the whole time.
-- Each device keeps its own copy in the browser and re-uploads it when it finds the server has lost the draft. That copy is per browser, so don't rely on it either.
+- Each device keeps its own copy of drafts and inbox fragments in the browser and re-uploads them when it finds the server has lost them. That copy is per browser, so don't rely on it either.
 - Run a single instance: two instances would each have their own memory.
 
 ## Accounts: sign-in links without email
