@@ -109,7 +109,15 @@ test("Enter starts a fresh block with one version", async ({ device }) => {
   await expect(fresh).toHaveAttribute("data-count", "1")
 })
 
-test("preview shows the chosen versions only", async ({ device }) => {
+/**
+ * The preview frame is sandboxed with no scripts. Reading inside it, Playwright tries to run its
+ * own helper there, and some Chromium builds log that being blocked as a console error. The page
+ * itself has no scripts (packages/renderer tests check that).
+ */
+const sandboxNoise = /Blocked script execution in 'about:srcdoc'/
+
+test("preview shows the chosen versions only", async ({ device, allowErrors }) => {
+  allowErrors(sandboxNoise)
   const page = await openDemo(device)
   await page.getByRole("button", { name: "Preview" }).tap()
   const frame = page.frameLocator(".preview-frame")
@@ -118,7 +126,8 @@ test("preview shows the chosen versions only", async ({ device }) => {
   await expect(frame.locator("article")).not.toContainText("For years my mornings")
 })
 
-test("preview switches between themes", async ({ device }) => {
+test("preview switches between themes", async ({ device, allowErrors }) => {
+  allowErrors(sandboxNoise)
   const page = await openDemo(device)
   await page.getByRole("button", { name: "Preview" }).tap()
   const frame = page.frameLocator(".preview-frame")
