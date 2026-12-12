@@ -2,6 +2,7 @@
   "name": "@pocketpress/editor",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "exports": { ".": "./src/index.ts", "./editor.css": "./src/editor.css" },
   "scripts": { "typecheck": "tsc -p tsconfig.json" },
