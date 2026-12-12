@@ -16,12 +16,12 @@ Each writer owns their space: a custom domain, full export, and their own subscr
 
 ```sh
 pnpm install
-pnpm dev        # writer app on http://localhost:5173, also exposed on your LAN
+pnpm dev        # writer on http://localhost:5173 (also on your LAN) + API on :8787
 pnpm test       # unit tests (schema + editor)
 pnpm typecheck
 ```
 
-Deploy: the root `Dockerfile` builds `apps/writer` and serves it as a static site with nginx on port 8080. See [`docs/deploying.md`](docs/deploying.md).
+Deploy: the root `Dockerfile` builds one image that runs the API and serves the writer on port 8080. Without `DATABASE_URL` it runs in **test mode** with an in-memory store that's wiped on restart, and the app shows a warning banner. See [`docs/deploying.md`](docs/deploying.md).
 
 License: [MIT](LICENSE).
 

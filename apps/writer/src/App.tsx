@@ -5,7 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AltSheet } from "./AltSheet.tsx"
 import { Preview } from "./Preview.tsx"
 import { Sheet } from "./Sheet.tsx"
-import { clearBlocks, loadBlocks, saveBlocks } from "./storage.ts"
+import { seedBlocks } from "./seed.ts"
+import { currentPostId, loadBlocks, saveBlocks, startNewPost } from "./storage.ts"
+import { Syncer, type SyncStatus } from "./sync.ts"
+import { StatusBanner } from "./StatusBanner.tsx"
 import { useKeyboardInset } from "./useKeyboardInset.ts"
 import { VariantSheet } from "./VariantSheet.tsx"
 
@@ -21,7 +24,11 @@ const typeGlyph: Record<TextBlockType, string> = { paragraph: "¶", heading: "H"
 export const App = () => {
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" })
   const [preview, setPreview] = useState(false)
-  const [saved, setSaved] = useState<ReadonlyArray<Block>>(() => loadBlocks())
+  const [postId] = useState(currentPostId)
+  const [local] = useState(() => loadBlocks(postId))
+  const [saved, setSaved] = useState<ReadonlyArray<Block>>(() => local ?? seedBlocks)
+  const [sync, setSync] = useState<SyncStatus>({ connection: "connecting", storage: null, pending: false })
+  const syncer = useRef<Syncer | null>(null)
   const saveTimer = useRef<number | undefined>(undefined)
   const inset = useKeyboardInset()
   const close = useCallback(() => setSheet({ kind: "none" }), [])
@@ -48,9 +55,10 @@ export const App = () => {
       window.clearTimeout(saveTimer.current)
       saveTimer.current = window.setTimeout(() => {
         const blocks = docToBlocks(editor.state.doc)
-        saveBlocks(blocks)
+        saveBlocks(postId, blocks)
         setSaved(blocks)
-      }, 400)
+        void syncer.current?.flush()
+      }, 600)
     }
   })
 
@@ -60,6 +68,16 @@ export const App = () => {
   }
 
   useEffect(() => () => window.clearTimeout(saveTimer.current), [])
+
+  useEffect(() => {
+    const s = new Syncer(postId, editor, setSync, local !== null)
+    syncer.current = s
+    void s.start().then(() => setSaved(docToBlocks(editor.state.doc)))
+    return () => {
+      s.dispose()
+      syncer.current = null
+    }
+  }, [postId, editor, local])
 
   const ui = useEditorState({
     editor,
@@ -80,12 +98,8 @@ export const App = () => {
   // Toolbar buttons must not steal focus, or iOS drops the keyboard.
   const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault()
 
-  const reset = () => {
-    if (!confirm("Reset the demo post? Your edits on this device will be lost.")) return
-    clearBlocks()
-    const blocks = loadBlocks()
-    editor.commands.setContent(blocksToDoc(blocks), { emitUpdate: false })
-    setSaved(blocks)
+  const newDraft = () => {
+    if (confirm("Start a new draft from the demo post? This one stays at its current link.")) startNewPost()
   }
 
   const togglePreview = () => {
@@ -95,13 +109,18 @@ export const App = () => {
 
   return (
     <div className="app">
+      <div className="chrome">
       <header className="topbar">
         <span className="brand">PocketPress <small>editor spike</small></span>
         <div className="topbar-actions">
+          <span className={`sync-dot is-${sync.connection}${sync.pending ? " is-pending" : ""}`}
+            title={sync.connection === "online" ? (sync.pending ? "Syncing…" : "Synced") : sync.connection === "offline" ? "Offline: saved on this device" : "Connecting…"} />
           <button type="button" onClick={togglePreview} aria-pressed={preview}>{preview ? "Edit" : "Preview"}</button>
-          <button type="button" onClick={reset}>Reset</button>
+          <button type="button" onClick={newDraft}>New</button>
         </div>
       </header>
+      <StatusBanner status={sync} />
+      </div>
 
       <main className="page">
         {preview ? <Preview blocks={saved} /> : <EditorContent editor={editor} className="pp-editor" />}

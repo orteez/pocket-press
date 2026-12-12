@@ -6,7 +6,8 @@
   "packageManager": "pnpm@10.34.10",
   "engines": { "node": ">=22" },
   "scripts": {
-    "dev": "pnpm --filter @pocketpress/writer dev",
+    "dev": "pnpm --parallel --filter @pocketpress/api --filter @pocketpress/writer dev",
+    "start": "pnpm --filter @pocketpress/api start",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run"

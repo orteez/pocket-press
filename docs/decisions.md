@@ -25,3 +25,11 @@ Short records of choices made while building, newest last. Open questions for th
 ## 2026-12-12: Backend runtime is Node
 - Owner's call: **Node** (not Bun) for `apps/api` and `apps/blog`, using Effect's Node platform (`@effect/platform-node`).
 - The repo pins Node 22+ via `engines` and `.nvmrc`.
+
+## 2026-12-12: In-memory store until Postgres
+- Owner's call: while the product is being dialed in, the API runs without a database. `PostStore` is a service interface with an in-memory implementation; the Postgres one replaces it later without touching handlers or the client.
+- `DATABASE_URL` unset: in-memory store, a startup warning, `/api/status` reports `storage: "memory"`, and the writer shows a persistent test-mode banner. `DATABASE_URL` set: the server refuses to start until the Postgres store exists, so a misconfigured deploy can't quietly lose data.
+- The API contract lives in `packages/schema/src/api.ts` (Effect `HttpApi`); the writer uses the generated typed client.
+- One process serves `/api` and the writer build (same origin, no CORS). This replaces nginx.
+- The API runs its TypeScript directly on Node 22 (type stripping), so `apps/api` has no build step and uses only erasable syntax (`erasableSyntaxOnly`).
+- Writer sync (spike-level, until step 3's IndexedDB queue): drafts are per post (`?post=<id>` in the URL, so a link opens the same draft on another device). Changed blocks are pushed about 0.6 s after typing stops, with the per-block conflict rule; a device without its own copy adopts the server's draft instead of pushing the demo seed.
