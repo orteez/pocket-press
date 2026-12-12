@@ -1,33 +1,63 @@
 import { useCallback, useEffect, useState } from "react"
 
 /**
- * `?post=<id>` opens that post in the editor; `?view=assistants` the assistants screen; no
- * param shows the posts list.
+ * `?post=<id>` opens that post in the editor; `?view=assistants` the assistants screen;
+ * `?view=inbox` the fragments inbox; `?view=capture` a new fragment (`&fragment=<id>` an existing
+ * one); no param shows the posts list. `/share?title=&text=&url=` is where the phone's share
+ * sheet sends things (see manifest.webmanifest): it captures them as a new fragment.
  */
-export type Route = { readonly kind: "list" } | { readonly kind: "post"; readonly postId: string } | { readonly kind: "assistants" }
+export type Route =
+  | { readonly kind: "list" }
+  | { readonly kind: "post"; readonly postId: string }
+  | { readonly kind: "assistants" }
+  | { readonly kind: "inbox" }
+  | { readonly kind: "capture"; readonly fragmentId?: string; readonly shared?: string }
+
+/** What the share sheet sent, as fragment text: text first, then the link if it isn't already in it. */
+export const sharedText = (params: URLSearchParams): string => {
+  const title = params.get("title")?.trim() ?? ""
+  const text = params.get("text")?.trim() ?? ""
+  const url = params.get("url")?.trim() ?? ""
+  const parts = [text || title]
+  if (url && !parts[0]!.includes(url)) parts.push(url)
+  return parts.filter(Boolean).join("\n")
+}
 
 const current = (): Route => {
-  const params = new URL(window.location.href).searchParams
+  const url = new URL(window.location.href)
+  const params = url.searchParams
+  if (url.pathname === "/share") return { kind: "capture", shared: sharedText(params) }
   const post = params.get("post")
   if (post) return { kind: "post", postId: post }
-  if (params.get("view") === "assistants") return { kind: "assistants" }
+  const view = params.get("view")
+  if (view === "assistants") return { kind: "assistants" }
+  if (view === "inbox") return { kind: "inbox" }
+  if (view === "capture") {
+    const fragmentId = params.get("fragment")
+    return fragmentId ? { kind: "capture", fragmentId } : { kind: "capture" }
+  }
   return { kind: "list" }
 }
 
-export const useRoute = (): [Route, (next: Route) => void] => {
+const urlFor = (route: Route): URL => {
+  const url = new URL("/", window.location.href)
+  if (route.kind === "post") url.searchParams.set("post", route.postId)
+  if (route.kind === "assistants" || route.kind === "inbox" || route.kind === "capture") url.searchParams.set("view", route.kind)
+  if (route.kind === "capture" && route.fragmentId) url.searchParams.set("fragment", route.fragmentId)
+  return url
+}
+
+export const useRoute = (): [Route, (next: Route, options?: { replace?: boolean }) => void] => {
   const [route, setRoute] = useState(current)
   useEffect(() => {
     const onPop = () => setRoute(current())
     window.addEventListener("popstate", onPop)
     return () => window.removeEventListener("popstate", onPop)
   }, [])
-  const navigate = useCallback((next: Route) => {
-    const url = new URL(window.location.href)
-    url.searchParams.delete("post")
-    url.searchParams.delete("view")
-    if (next.kind === "post") url.searchParams.set("post", next.postId)
-    if (next.kind === "assistants") url.searchParams.set("view", "assistants")
-    history.pushState(null, "", url)
+  const navigate = useCallback((next: Route, options: { replace?: boolean } = {}) => {
+    const url = urlFor(next)
+    if (options.replace) history.replaceState(null, "", url)
+    else history.pushState(null, "", url)
     setRoute(next)
     window.scrollTo(0, 0)
   }, [])

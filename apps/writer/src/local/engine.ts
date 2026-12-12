@@ -1,9 +1,12 @@
 import { newId, nowIso } from "@pocketpress/editor"
 import {
-  mergeBlocks, type Block, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
+  mergeBlocks, type Block, type Fragment, type FragmentPayload, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
   type SyncResponse
 } from "@pocketpress/schema"
-import { canonical, fromServer, hasUnsyncedChanges, neverSynced, type LocalStore, type PostRecord, type Synced } from "./store.ts"
+import {
+  canonical, fragmentFromServer, fragmentUnsynced, fromServer, hasUnsyncedChanges, neverSynced,
+  type LocalStore, type PostRecord, type Synced
+} from "./store.ts"
 
 /** The parts of the API the engine needs; tests pass a fake. */
 export interface SyncApi {
@@ -12,6 +15,9 @@ export interface SyncApi {
   getPost(postId: string): Promise<PostDraft | null>
   sync(postId: string, payload: SyncRequest): Promise<SyncResponse>
   removePost(postId: string): Promise<void>
+  listFragments(): Promise<ReadonlyArray<Fragment>>
+  saveFragment(fragmentId: string, payload: FragmentPayload): Promise<Fragment>
+  removeFragment(fragmentId: string): Promise<void>
 }
 
 export type Connection = "connecting" | "online" | "offline"
@@ -132,6 +138,54 @@ export class SyncEngine {
     // server lost or deleted are sorted out before anything is pushed to them.
     await this.pull(epoch, status.storage)
     for (const record of await this.store.all()) await this.push(record.postId, epoch)
+    await this.pullFragments(epoch, status.storage)
+    await this.pushFragments(epoch)
+  }
+
+  /**
+   * Fragments: the whole inbox comes down each time (it's small). The later edit wins; one
+   * edited here and not yet sent stays until it is.
+   */
+  private async pullFragments(epoch: string, storage: StorageKind) {
+    const remote = await this.api.listFragments()
+    const onServer = new Set(remote.map((f) => f.fragmentId))
+    for (const f of remote) {
+      await this.store.updateFragment(f.fragmentId, (cur) => {
+        if (cur?.deleted) return undefined
+        if (!cur || !fragmentUnsynced(cur) || f.updatedAt > cur.updatedAt) return fragmentFromServer(f, epoch)
+        if (cur.synced.serverEpoch === epoch && cur.synced.updatedAt === f.updatedAt) return undefined
+        return { ...cur, synced: { updatedAt: f.updatedAt, serverEpoch: epoch } }
+      })
+    }
+    for (const local of await this.store.allFragments()) {
+      if (onServer.has(local.fragmentId) || local.synced.serverEpoch === null) continue
+      const wiped = storage === "memory" && local.synced.serverEpoch !== epoch
+      await this.store.updateFragment(local.fragmentId, (cur) => {
+        if (!cur) return undefined
+        // A delete that already happened on the server: nothing left to do.
+        if (cur.deleted) return null
+        // Wiped test server, or edited here since: send it again. Otherwise deleted elsewhere.
+        return wiped || fragmentUnsynced(cur) ? { ...cur, synced: { updatedAt: null, serverEpoch: null } } : null
+      })
+    }
+  }
+
+  private async pushFragments(epoch: string) {
+    for (const f of await this.store.allFragments()) {
+      if (!fragmentUnsynced(f)) continue
+      if (f.deleted) {
+        await this.api.removeFragment(f.fragmentId)
+        await this.store.updateFragment(f.fragmentId, (cur) => (cur?.deleted ? null : undefined))
+        continue
+      }
+      const stored = await this.api.saveFragment(f.fragmentId, { text: f.text, createdAt: f.createdAt, updatedAt: f.updatedAt, usedIn: f.usedIn })
+      await this.store.updateFragment(f.fragmentId, (cur) => {
+        if (!cur || cur.deleted) return undefined
+        // Typed into again while sending: keep that, it goes next time.
+        if (cur.updatedAt !== f.updatedAt && cur.updatedAt > stored.updatedAt) return { ...cur, synced: { updatedAt: stored.updatedAt, serverEpoch: epoch } }
+        return fragmentFromServer(stored, epoch)
+      })
+    }
   }
 
   /** Send one post's unconfirmed changes. */

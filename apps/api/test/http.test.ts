@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { Accounts } from "../src/Accounts.ts"
 import { ApiRoutes } from "../src/handlers.ts"
 import { Mailer } from "../src/Mailer.ts"
+import { FragmentStore } from "../src/FragmentStore.ts"
 import { PostStore } from "../src/PostStore.ts"
 
 /** The real routes, in-process, against fresh in-memory stores, over plain fetch Requests. */
@@ -15,7 +16,7 @@ afterEach(async () => {
 const makeApp = (env: Record<string, string> = {}) => {
   const app = HttpRouter.toWebHandler(
     ApiRoutes.pipe(Layer.provide([
-      PostStore.layerMemory, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
+      PostStore.layerMemory, FragmentStore.layerMemory, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
     ])),
     { disableLogger: true }
@@ -183,5 +184,61 @@ describe("posts", () => {
       cookie, body: { order: ["b1"], ops: [{ opId: "o1", blockId: "b1", baseRev: 0, block: { ...b, variants, activeId: "v0" } }] }
     })
     expect(res.status).toBe(400)
+  })
+})
+
+describe("fragments", () => {
+  const frag = (text: string, updatedAt = t, usedIn: string | null = null) => ({ text, createdAt: t, updatedAt, usedIn })
+
+  it("need a session", async () => {
+    const { call } = makeApp()
+    expect((await call("GET", "/api/fragments")).status).toBe(401)
+    expect((await call("PUT", "/api/fragments/f1", { body: frag("x") })).status).toBe(401)
+  })
+
+  it("save, list, update, delete", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("a@b.co")
+    const saved = await call("PUT", "/api/fragments/f1", { cookie, body: frag("first thought") })
+    expect(await saved.json()).toEqual({ fragmentId: "f1", ...frag("first thought") })
+    // Saving twice is harmless: the device picks the id.
+    await call("PUT", "/api/fragments/f1", { cookie, body: frag("first thought") })
+    await call("PUT", "/api/fragments/f2", { cookie, body: { ...frag("second"), createdAt: "2026-01-02T00:00:00.000Z" } })
+    const list = (await (await call("GET", "/api/fragments", { cookie })).json()) as Array<{ fragmentId: string }>
+    expect(list.map((f) => f.fragmentId)).toEqual(["f2", "f1"])
+
+    const later = "2026-01-03T00:00:00.000Z"
+    const updated = await call("PUT", "/api/fragments/f1", { cookie, body: frag("first thought, used", later, "p1") })
+    expect(await updated.json()).toMatchObject({ text: "first thought, used", usedIn: "p1", createdAt: t })
+
+    expect((await call("DELETE", "/api/fragments/f1", { cookie })).status).toBe(204)
+    const after = (await (await call("GET", "/api/fragments", { cookie })).json()) as Array<{ fragmentId: string }>
+    expect(after.map((f) => f.fragmentId)).toEqual(["f2"])
+  })
+
+  it("keep the later edit when an older one arrives late", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("a@b.co")
+    await call("PUT", "/api/fragments/f1", { cookie, body: frag("newer", "2026-01-05T00:00:00.000Z") })
+    const stale = await call("PUT", "/api/fragments/f1", { cookie, body: frag("older", "2026-01-04T00:00:00.000Z") })
+    expect(await stale.json()).toMatchObject({ text: "newer" })
+  })
+
+  it("are private to their writer", async () => {
+    const { call, signIn } = makeApp()
+    const alice = await signIn("alice@b.co")
+    const bob = await signIn("bob@b.co")
+    await call("PUT", "/api/fragments/f1", { cookie: alice, body: frag("alice's note") })
+    expect(await (await call("GET", "/api/fragments", { cookie: bob })).json()).toEqual([])
+    await call("PUT", "/api/fragments/f1", { cookie: bob, body: frag("bob overwrites", "2027-01-01T00:00:00.000Z") })
+    await call("DELETE", "/api/fragments/f1", { cookie: bob })
+    expect(await (await call("GET", "/api/fragments", { cookie: alice })).json()).toMatchObject([{ text: "alice's note" }])
+    expect(await (await call("GET", "/api/fragments", { cookie: bob })).json()).toEqual([])
+  })
+
+  it("refuse oversized text", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("a@b.co")
+    expect((await call("PUT", "/api/fragments/f1", { cookie, body: frag("x".repeat(10_001)) })).status).toBe(400)
   })
 })

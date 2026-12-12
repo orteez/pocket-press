@@ -2,6 +2,7 @@ import "fake-indexeddb/auto"
 import { PostNotFound, type Block, type PostDraft } from "@pocketpress/schema"
 import { Effect, Layer, ManagedRuntime, Option } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
+import { FragmentStore } from "../../api/src/FragmentStore.ts"
 import { PostStore } from "../../api/src/PostStore.ts"
 import { SyncEngine, type SyncApi } from "../src/local/engine.ts"
 import { canonical, hasUnsyncedChanges, LocalStore } from "../src/local/store.ts"
@@ -16,7 +17,7 @@ const texts = (blocks: ReadonlyArray<Block>) => blocks.map((b) => b.variants.map
 
 /** The real in-memory server store behind a SyncApi, with an off switch and a restart. */
 class FakeServer {
-  private runtime = ManagedRuntime.make(PostStore.layerMemory)
+  private runtime = ManagedRuntime.make(Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory))
   epoch = "e1"
   offline = false
   calls: Array<string> = []
@@ -24,9 +25,23 @@ class FakeServer {
     if (this.offline) return Promise.reject(new TypeError("Failed to fetch"))
     return this.runtime.runPromise(Effect.flatMap(Effect.gen(function* () { return yield* PostStore }), f))
   }
+  private runF<A>(f: (s: typeof FragmentStore.Service) => Effect.Effect<A>): Promise<A> {
+    if (this.offline) return Promise.reject(new TypeError("Failed to fetch"))
+    return this.runtime.runPromise(Effect.flatMap(Effect.gen(function* () { return yield* FragmentStore }), f))
+  }
+  fragments(owner = "u1") {
+    return this.runF((s) => s.list(owner))
+  }
+  /** Another device saves a fragment straight to the server. */
+  writeFragment(id: string, text: string, updatedAt: string, usedIn: string | null = null) {
+    return this.runF((s) => s.save("u1", id, { text, createdAt: t, updatedAt, usedIn }))
+  }
+  removeFragment(id: string) {
+    return this.runF((s) => s.remove("u1", id))
+  }
   restart() {
     void this.runtime.dispose()
-    this.runtime = ManagedRuntime.make(PostStore.layerMemory)
+    this.runtime = ManagedRuntime.make(Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory))
     this.epoch = `e${Number(this.epoch.slice(1)) + 1}`
   }
   api(owner = "u1"): SyncApi {
@@ -35,7 +50,10 @@ class FakeServer {
       listPosts: () => (this.calls.push("list"), this.run((s) => s.list(owner))),
       getPost: (id) => (this.calls.push(`get ${id}`), this.run((s) => Effect.map(s.get(owner, id), Option.getOrNull))),
       sync: (id, req) => (this.calls.push(`sync ${id}`), this.run((s) => s.sync(owner, id, req))),
-      removePost: (id) => (this.calls.push(`remove ${id}`), this.run((s) => s.remove(owner, id)))
+      removePost: (id) => (this.calls.push(`remove ${id}`), this.run((s) => s.remove(owner, id))),
+      listFragments: () => this.runF((s) => s.list(owner)),
+      saveFragment: (id, payload) => (this.calls.push(`save fragment ${id}`), this.runF((s) => s.save(owner, id, payload))),
+      removeFragment: (id) => this.runF((s) => s.remove(owner, id))
     }
   }
   get(id: string, owner = "u1"): Promise<PostDraft | null> {
@@ -247,5 +265,88 @@ describe("SyncEngine", () => {
     const { engine } = await device(server)
     expect((await engine.ensurePost("p9"))?.title).toBe("Linked")
     expect(await engine.ensurePost("nope")).toBeUndefined()
+  })
+})
+
+describe("SyncEngine: fragments", () => {
+  it("uploads a captured fragment and downloads others", async () => {
+    const server = new FakeServer()
+    await server.writeFragment("f_laptop", "from the laptop", t)
+    const { store, engine } = await device(server)
+    await store.saveFragment("f_phone", "on the bus")
+    await engine.syncNow()
+    expect((await server.fragments()).map((f) => f.text).sort()).toEqual(["from the laptop", "on the bus"])
+    expect((await store.fragments()).map((f) => f.text).sort()).toEqual(["from the laptop", "on the bus"])
+    // Nothing left to send.
+    server.calls.length = 0
+    await engine.syncNow()
+    expect(server.calls.filter((c) => c.startsWith("save fragment"))).toEqual([])
+  })
+
+  it("captures offline and sends on reconnect", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    server.offline = true
+    await store.saveFragment("f1", "idea")
+    await store.saveFragment("f1", "idea, refined")
+    await engine.syncNow()
+    expect(engine.status.connection).toBe("offline")
+    server.offline = false
+    await engine.syncNow()
+    expect((await server.fragments()).map((f) => f.text)).toEqual(["idea, refined"])
+  })
+
+  it("the later edit wins, from either side", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    await store.saveFragment("f1", "mine")
+    await engine.syncNow()
+    await server.writeFragment("f1", "edited on the laptop", "2999-01-01T00:00:00.000Z")
+    await engine.syncNow()
+    expect((await store.getFragment("f1"))?.text).toBe("edited on the laptop")
+  })
+
+  it("deletes go both ways", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    await store.saveFragment("f1", "keep")
+    await store.saveFragment("f2", "delete here")
+    await store.saveFragment("f3", "delete there")
+    await engine.syncNow()
+    await store.removeFragment("f2")
+    await server.removeFragment("f3")
+    await engine.syncNow()
+    expect((await server.fragments()).map((f) => f.fragmentId)).toEqual(["f1"])
+    expect((await store.fragments()).map((f) => f.fragmentId)).toEqual(["f1"])
+    expect((await store.allFragments()).map((f) => f.fragmentId)).toEqual(["f1"])
+  })
+
+  it("re-uploads after a test-mode server restart", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    await store.saveFragment("f1", "survives")
+    await engine.syncNow()
+    server.restart()
+    await engine.syncNow()
+    expect((await server.fragments()).map((f) => f.text)).toEqual(["survives"])
+  })
+
+  it("starting a post from fragments puts them in order and takes them out of the inbox everywhere", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    await store.saveFragment("f1", "first line\n\nsecond line")
+    await new Promise((r) => setTimeout(r, 5))
+    await store.saveFragment("f2", "later thought")
+    await store.saveFragment("f3", "not picked")
+    const postId = await store.startPostFromFragments(["f2", "f1"])
+    expect(texts((await store.get(postId))!.blocks)).toEqual(["first line", "second line", "later thought"])
+    await engine.syncNow()
+    expect(texts((await server.get(postId))!.blocks)).toEqual(["first line", "second line", "later thought"])
+    const used = Object.fromEntries((await server.fragments()).map((f) => [f.fragmentId, f.usedIn]))
+    expect(used).toEqual({ f1: postId, f2: postId, f3: null })
+
+    const other = await device(server) // another phone: its own storage, same writer
+    await other.engine.syncNow()
+    expect((await other.store.fragments()).filter((f) => f.usedIn === null).map((f) => f.fragmentId)).toEqual(["f3"])
   })
 })

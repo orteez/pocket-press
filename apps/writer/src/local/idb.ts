@@ -13,10 +13,10 @@ export const done = (tx: IDBTransaction): Promise<void> =>
     tx.onabort = () => reject(tx.error ?? new Error("transaction aborted"))
   })
 
-export const openDb = (name: string, version: number, upgrade: (db: IDBDatabase) => void): Promise<IDBDatabase> =>
+export const openDb = (name: string, version: number, upgrade: (db: IDBDatabase, oldVersion: number) => void): Promise<IDBDatabase> =>
   new Promise((resolve, reject) => {
     const r = indexedDB.open(name, version)
-    r.onupgradeneeded = () => upgrade(r.result)
+    r.onupgradeneeded = (e) => upgrade(r.result, e.oldVersion)
     r.onsuccess = () => resolve(r.result)
     r.onerror = () => reject(r.error)
     r.onblocked = () => reject(new Error(`IndexedDB ${name} is blocked by another tab`))

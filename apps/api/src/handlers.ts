@@ -3,6 +3,7 @@ import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
 import { AuthenticationLive, AuthHandlers } from "./auth.ts"
+import { FragmentStore } from "./FragmentStore.ts"
 import { PostStore } from "./PostStore.ts"
 
 const startedAt = new Date().toISOString()
@@ -39,6 +40,20 @@ const PostsHandlers = HttpApiBuilder.group(
   })
 )
 
+const FragmentsHandlers = HttpApiBuilder.group(
+  PocketPressApi,
+  "fragments",
+  Effect.fn(function* (handlers) {
+    const store = yield* FragmentStore
+    const owner = Effect.gen(function* () { return (yield* CurrentUser).userId })
+    return handlers.handleAll({
+      list: () => Effect.flatMap(owner, store.list),
+      save: ({ params, payload }) => Effect.flatMap(owner, (o) => store.save(o, params.fragmentId, payload)),
+      remove: ({ params }) => Effect.flatMap(owner, (o) => store.remove(o, params.fragmentId))
+    })
+  })
+)
+
 const TokensHandlers = HttpApiBuilder.group(
   PocketPressApi,
   "tokens",
@@ -53,9 +68,9 @@ const TokensHandlers = HttpApiBuilder.group(
   })
 )
 
-/** All API routes. Needs a PostStore, Accounts and a Mailer. */
+/** All API routes. Needs a PostStore, FragmentStore, Accounts and a Mailer. */
 export const ApiRoutes = HttpApiBuilder.layer(PocketPressApi).pipe(
-  Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, PostsHandlers]),
+  Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, PostsHandlers, FragmentsHandlers]),
   Layer.provide(AuthenticationLive)
 )
 

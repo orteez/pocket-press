@@ -152,3 +152,37 @@ a.primary-btn { font-family: system-ui, -apple-system, sans-serif; display: flex
 .token-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .token-list li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .token-name { font-weight: 600; }
+
+/* Inbox and capture */
+.inbox-btn { display: inline-flex; align-items: center; gap: 6px; }
+.inbox-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--pp-accent); color: #fff; font-size: 0.7rem; line-height: 18px; text-align: center; }
+.inbox h1 { margin: 0; font-size: 1.6rem; }
+.inbox-hint { color: var(--muted); font: 0.85rem system-ui, -apple-system, sans-serif; margin: 0 0 6px; }
+.fragment-list { list-style: none; margin: 0; padding: 0; }
+.fragment-list li { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+.fragment-list li.is-selected { background: rgba(194,65,12,.06); }
+.fragment-pick { display: flex; align-items: center; padding: 0 10px 0 2px; }
+.fragment-pick input { width: 22px; height: 22px; accent-color: var(--pp-accent); }
+.fragment-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-align: left; border: 0; background: none; padding: 14px 0; color: var(--fg); font: inherit; }
+.fragment-text { font-family: ui-serif, Georgia, serif; font-size: 1rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.fragment-open.is-used .fragment-text { color: var(--muted); }
+.used-fragments { margin-top: 24px; }
+.used-fragments summary { color: var(--muted); font-size: 0.9rem; padding: 8px 0; cursor: pointer; }
+.inline-link { border: 0; background: none; padding: 0; color: var(--pp-accent); font: inherit; text-decoration: underline; }
+.selection-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; gap: 10px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line);
+}
+.selection-bar .primary-btn { flex: 1; margin: 0; }
+.secondary-btn { min-height: 44px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--fg); font-size: 0.95rem; }
+.secondary-btn:disabled { opacity: .4; }
+.capture-state { align-self: center; color: var(--muted); font: 0.8rem system-ui, -apple-system, sans-serif; padding-right: 4px; }
+/* Buttons sit right under the text, so they stay above the on-screen keyboard. */
+.page.capture { display: flex; flex-direction: column; gap: 12px; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+.capture-box {
+  min-height: 9em; field-sizing: content; width: 100%; resize: none; border: 0; outline: none; background: transparent;
+  font: 1.125rem/1.55 ui-serif, Georgia, serif; color: var(--fg);
+}
+.capture-box::placeholder { color: #c7c2bd; }
+.capture-actions { display: flex; gap: 10px; }
+.capture-actions .primary-btn { flex: 1; margin: 0; }

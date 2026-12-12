@@ -6,6 +6,7 @@ import { Accounts } from "../src/Accounts.ts"
 import { ApiRoutes } from "../src/handlers.ts"
 import { Mailer } from "../src/Mailer.ts"
 import { markAlternatives, McpRoutes } from "../src/mcp.ts"
+import { FragmentStore } from "../src/FragmentStore.ts"
 import { PostStore } from "../src/PostStore.ts"
 
 const apps: Array<{ dispose: () => Promise<void> }> = []
@@ -16,7 +17,7 @@ afterEach(async () => {
 const makeApp = () => {
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, McpRoutes).pipe(Layer.provide([
-      PostStore.layerMemory, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
+      PostStore.layerMemory, FragmentStore.layerMemory, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))
     ])),
     { disableLogger: true }
@@ -103,9 +104,9 @@ describe("MCP access", () => {
   it("lists the tools, with read-only hints on the readers", async () => {
     const { writer, mcp } = makeApp()
     const { tools } = await (await mcp((await writer("a@b.co")).token)).rpc("tools/list")
-    expect(tools.map((x: { name: string }) => x.name).sort()).toEqual(["add_alternatives", "add_version", "create_draft", "list_posts", "read_post"])
+    expect(tools.map((x: { name: string }) => x.name).sort()).toEqual(["add_alternatives", "add_version", "create_draft", "list_fragments", "list_posts", "read_post"])
     const hints = Object.fromEntries(tools.map((x: any) => [x.name, x.annotations.readOnlyHint]))
-    expect(hints).toMatchObject({ list_posts: true, read_post: true, create_draft: false, add_version: false })
+    expect(hints).toMatchObject({ list_posts: true, list_fragments: true, read_post: true, create_draft: false, add_version: false })
   })
 
   it("stops working once the token is revoked, and never lists the secret", async () => {
@@ -142,6 +143,22 @@ describe("MCP tools", () => {
     const peek = await b.tool("read_post", { postId: "p1" })
     expect(peek.isError).toBe(true)
     expect(peek.text).toContain("No post p1")
+  })
+
+  it("list_fragments reads the inbox, oldest first, without used ones unless asked", async () => {
+    const { writer, mcp } = makeApp()
+    const w = await writer("w@b.co")
+    const f = (text: string, createdAt: string, usedIn: string | null = null) => ({ text, createdAt, updatedAt: createdAt, usedIn })
+    await w.api("PUT", "/fragments/f1", f("first", "2026-01-01T00:00:00.000Z"))
+    await w.api("PUT", "/fragments/f2", f("second", "2026-01-02T00:00:00.000Z"))
+    await w.api("PUT", "/fragments/f3", f("used", "2026-01-03T00:00:00.000Z", "p1"))
+    const m = await mcp(w.token)
+    expect(((await m.tool("list_fragments")).data as Array<{ text: string }>).map((x) => x.text)).toEqual(["first", "second"])
+    const all = (await m.tool("list_fragments", { includeUsed: true })).data as Array<{ text: string; usedIn: string | null }>
+    expect(all.map((x) => [x.text, x.usedIn])).toEqual([["first", null], ["second", null], ["used", "p1"]])
+
+    const other = await writer("other@b.co")
+    expect((await (await mcp(other.token)).tool("list_fragments")).data).toEqual([])
   })
 
   it("create_draft makes a new post marked as AI", async () => {

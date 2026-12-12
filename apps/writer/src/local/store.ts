@@ -1,5 +1,5 @@
 import { newId, nowIso } from "@pocketpress/editor"
-import { blockKey, excerptOf, mergeBlocks, type Block, type PostDraft } from "@pocketpress/schema"
+import { blockKey, excerptOf, mergeBlocks, type Block, type Fragment, type PostDraft } from "@pocketpress/schema"
 import { deleteDb, done, openDb, request } from "./idb.ts"
 
 /** What this device last confirmed with the server for one post. */
@@ -76,9 +76,32 @@ export interface ListEntry {
   readonly local: boolean
 }
 
+/** One inbox fragment on this device. */
+export interface FragmentRecord extends Fragment {
+  /** The `updatedAt` the server last confirmed, and which server process confirmed it. */
+  readonly synced: { readonly updatedAt: string | null; readonly serverEpoch: string | null }
+  /** Deleted here; the server delete hasn't gone through yet. */
+  readonly deleted?: true
+}
+
+export const fragmentUnsynced = (f: FragmentRecord): boolean =>
+  f.deleted === true || f.synced.serverEpoch === null || f.synced.updatedAt !== f.updatedAt
+
+export const fragmentFromServer = (f: Fragment, serverEpoch: string): FragmentRecord => ({
+  ...f, synced: { updatedAt: f.updatedAt, serverEpoch }
+})
+
+/** A paragraph block per non-empty line of a fragment. */
+export const paragraphsOf = (text: string): Array<Block> =>
+  text.split(/\n+/).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const vid = newId("v_")
+    return { id: newId("b_"), type: "paragraph", variants: [{ id: vid, content: [{ text: line }], source: "human", createdAt: nowIso() }], activeId: vid, rev: 0 }
+  })
+
 const dbName = (account: string) => `pocketpress:${account}`
 const POSTS = "posts"
 const META = "meta"
+const FRAGMENTS = "fragments"
 
 /**
  * This account's drafts on this device, in IndexedDB. Survives closing the app; the sync
@@ -87,12 +110,16 @@ const META = "meta"
  */
 export class LocalStore {
   private listeners = new Set<(postIds: ReadonlyArray<string>) => void>()
+  private fragmentListeners = new Set<() => void>()
   private constructor(private readonly db: IDBDatabase, readonly account: string) {}
 
   static async open(account: string): Promise<LocalStore> {
-    const db = await openDb(dbName(account), 1, (db) => {
-      db.createObjectStore(POSTS, { keyPath: "postId" })
-      db.createObjectStore(META)
+    const db = await openDb(dbName(account), 2, (db, from) => {
+      if (from < 1) {
+        db.createObjectStore(POSTS, { keyPath: "postId" })
+        db.createObjectStore(META)
+      }
+      if (from < 2) db.createObjectStore(FRAGMENTS, { keyPath: "fragmentId" })
     })
     return new LocalStore(db, account)
   }
@@ -113,6 +140,14 @@ export class LocalStore {
   }
   private emit(postIds: ReadonlyArray<string>) {
     if (postIds.length > 0) for (const f of this.listeners) f(postIds)
+  }
+  /** Called whenever any fragment changed. */
+  subscribeFragments(f: () => void): () => void {
+    this.fragmentListeners.add(f)
+    return () => this.fragmentListeners.delete(f)
+  }
+  private emitFragments() {
+    for (const f of this.fragmentListeners) f()
   }
 
   async get(postId: string): Promise<PostRecord | undefined> {
@@ -205,5 +240,76 @@ export class LocalStore {
     const tx = this.db.transaction(META, "readwrite")
     tx.objectStore(META).put(value, key)
     await done(tx)
+  }
+
+  // ---- Fragments (the inbox) ----
+
+  /** Every fragment record, tombstones included. For the sync engine. */
+  async allFragments(): Promise<Array<FragmentRecord>> {
+    return (await request(this.db.transaction(FRAGMENTS).objectStore(FRAGMENTS).getAll())) as Array<FragmentRecord>
+  }
+
+  /** The fragments the writer sees, newest first. */
+  async fragments(): Promise<Array<FragmentRecord>> {
+    return (await this.allFragments()).filter((f) => !f.deleted).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }
+
+  async getFragment(fragmentId: string): Promise<FragmentRecord | undefined> {
+    const r = (await request(this.db.transaction(FRAGMENTS).objectStore(FRAGMENTS).get(fragmentId))) as FragmentRecord | undefined
+    return r?.deleted ? undefined : r
+  }
+
+  /** Atomically change one fragment, like `update` for posts. */
+  async updateFragment(
+    fragmentId: string,
+    f: (r: FragmentRecord | undefined) => FragmentRecord | null | undefined
+  ): Promise<FragmentRecord | null | undefined> {
+    const tx = this.db.transaction(FRAGMENTS, "readwrite")
+    const store = tx.objectStore(FRAGMENTS)
+    const next = f((await request(store.get(fragmentId))) as FragmentRecord | undefined)
+    if (next === null) store.delete(fragmentId)
+    else if (next !== undefined) store.put(next)
+    await done(tx)
+    if (next !== undefined) this.emitFragments()
+    return next
+  }
+
+  /** The writer typed into a fragment: create it on the first keystroke, update it after. */
+  async saveFragment(fragmentId: string, text: string): Promise<void> {
+    const now = nowIso()
+    await this.updateFragment(fragmentId, (r) => {
+      if (!r) return { fragmentId, text, createdAt: now, updatedAt: now, usedIn: null, synced: { updatedAt: null, serverEpoch: null } }
+      if (r.deleted || r.text === text) return undefined
+      return { ...r, text, updatedAt: now }
+    })
+  }
+
+  /** Delete on this device; leaves a tombstone until the server confirms. */
+  async removeFragment(fragmentId: string): Promise<void> {
+    await this.updateFragment(fragmentId, (r) => (!r ? undefined : r.synced.serverEpoch === null ? null : { ...r, deleted: true }))
+  }
+
+  /**
+   * Start a post from fragments, oldest first, one paragraph per line, and mark them used so
+   * they leave the inbox. One transaction: either both happen or neither.
+   */
+  async startPostFromFragments(fragmentIds: ReadonlyArray<string>): Promise<string> {
+    const postId = newId("p_")
+    const now = nowIso()
+    const tx = this.db.transaction([POSTS, FRAGMENTS], "readwrite")
+    const store = tx.objectStore(FRAGMENTS)
+    const picked: Array<FragmentRecord> = []
+    for (const id of fragmentIds) {
+      const f = (await request(store.get(id))) as FragmentRecord | undefined
+      if (f && !f.deleted) picked.push(f)
+    }
+    picked.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    const blocks = picked.flatMap((f) => paragraphsOf(f.text))
+    tx.objectStore(POSTS).put({ postId, title: "", blocks: blocks.length > 0 ? blocks : [emptyParagraph()], updatedAt: now, synced: neverSynced } satisfies PostRecord)
+    for (const f of picked) store.put({ ...f, usedIn: postId, updatedAt: now })
+    await done(tx)
+    this.emit([postId])
+    this.emitFragments()
+    return postId
   }
 }

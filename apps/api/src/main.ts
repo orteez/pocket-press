@@ -7,6 +7,7 @@ import { ApiRoutes } from "./handlers.ts"
 import { Accounts } from "./Accounts.ts"
 import { Mailer } from "./Mailer.ts"
 import { McpRoutes } from "./mcp.ts"
+import { FragmentStore } from "./FragmentStore.ts"
 import { PostStore } from "./PostStore.ts"
 
 /**
@@ -36,7 +37,7 @@ const port = Config.Port("PORT").pipe(Config.withDefault(8787))
 const Server = Layer.unwrap(
   Effect.map(port, (port) =>
     HttpRouter.serve(Layer.mergeAll(ApiRoutes, McpRoutes, StaticRoutes)).pipe(
-      Layer.provide([PostStore.layerFromEnv, Accounts.layerMemory, Mailer.layerFromEnv]),
+      Layer.provide([PostStore.layerFromEnv, FragmentStore.layerMemory, Accounts.layerMemory, Mailer.layerFromEnv]),
       Layer.provide(NodeHttpServer.layer(createServer, { port, host: "0.0.0.0" })),
       Layer.provide(NodeServices.layer)
     )

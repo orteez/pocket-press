@@ -7,6 +7,7 @@ import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { randomBytes } from "node:crypto"
 import { Accounts } from "./Accounts.ts"
+import { FragmentStore } from "./FragmentStore.ts"
 import { PostStore } from "./PostStore.ts"
 
 /**
@@ -48,6 +49,10 @@ const SummaryOut = Schema.Struct({
   postId: Schema.String, title: Schema.String, excerpt: Schema.String, updatedAt: Schema.String
 })
 
+const FragmentOut = Schema.Struct({
+  fragmentId: Schema.String, text: Schema.String, createdAt: Schema.String, usedIn: Schema.NullOr(Schema.String)
+})
+
 const NewBlock = Schema.Struct({
   type: Schema.Literals(["paragraph", "heading", "quote"]),
   text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(10_000))
@@ -56,6 +61,15 @@ const NewBlock = Schema.Struct({
 const ListPosts = Tool.make("list_posts", {
   description: "List the writer's posts, most recently edited first.",
   success: Schema.Array(SummaryOut),
+  failure: ToolError,
+  dependencies: [CurrentUser]
+}).annotate(Tool.Readonly, true).annotate(Tool.OpenWorld, false)
+
+const ListFragments = Tool.make("list_fragments", {
+  description:
+    "List the notes in the writer's inbox: quick fragments captured on the go, oldest first, to be shaped into posts. Pass includeUsed to also get fragments already used in a post (usedIn is that post's id). To shape fragments into a draft, call create_draft; the fragments stay in the writer's inbox for them to clear.",
+  parameters: Schema.Struct({ includeUsed: Schema.optional(Schema.Boolean) }),
+  success: Schema.Array(FragmentOut),
   failure: ToolError,
   dependencies: [CurrentUser]
 }).annotate(Tool.Readonly, true).annotate(Tool.OpenWorld, false)
@@ -109,7 +123,7 @@ const AddAlternatives = Tool.make("add_alternatives", {
   dependencies: [CurrentUser]
 }).annotate(Tool.Destructive, false).annotate(Tool.OpenWorld, false)
 
-export const PocketPressTools = Toolkit.make(ListPosts, ReadPost, CreateDraft, AddVersion, AddAlternatives)
+export const PocketPressTools = Toolkit.make(ListPosts, ListFragments, ReadPost, CreateDraft, AddVersion, AddAlternatives)
 
 const blockOut = (b: Block) => {
   const active = activeVariant(b)
@@ -154,6 +168,7 @@ export const markAlternatives = (content: ReadonlyArray<TextRun>, phrase: string
 const ToolHandlers = PocketPressTools.toLayer(
   Effect.gen(function* () {
     const store = yield* PostStore
+    const fragments = yield* FragmentStore
     const owner = Effect.gen(function* () { return (yield* CurrentUser).userId })
 
     const loadPost = Effect.fnUntraced(function* (postId: string) {
@@ -179,6 +194,14 @@ const ToolHandlers = PocketPressTools.toLayer(
       list_posts: () =>
         Effect.flatMap(owner, store.list).pipe(
           Effect.map((posts) => posts.map(({ postId, title, excerpt, updatedAt }) => ({ postId, title, excerpt, updatedAt })))
+        ),
+
+      list_fragments: ({ includeUsed }) =>
+        Effect.flatMap(owner, fragments.list).pipe(
+          Effect.map((all) =>
+            all.filter((f) => includeUsed || f.usedIn === null).reverse()
+              .map(({ fragmentId, text, createdAt, usedIn }) => ({ fragmentId, text, createdAt, usedIn }))
+          )
         ),
 
       read_post: ({ postId }) =>
@@ -260,12 +283,12 @@ const McpAuth = HttpRouter.middleware<{ provides: CurrentUser }>()(
 
 export const MCP_PATH = "/mcp"
 
-/** The MCP endpoint, as HTTP routes. Needs PostStore and Accounts. */
+/** The MCP endpoint, as HTTP routes. Needs PostStore, FragmentStore and Accounts. */
 export const McpRoutes = McpServer.layerHttp({
   name: "pocketpress",
   version: "0.1.0",
   instructions:
-    "PocketPress is a writing app. You can read the writer's posts, start drafts, and suggest versions of blocks or alternative wordings for phrases. You can't change or delete what the writer wrote: suggestions sit next to their text until they pick one.",
+    "PocketPress is a writing app. You can read the writer's posts and inbox fragments, start drafts (for example from fragments), and suggest versions of blocks or alternative wordings for phrases. You can't change or delete what the writer wrote: suggestions sit next to their text until they pick one.",
   path: MCP_PATH,
   protocols: [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26],
   registrations: McpServer.toolkit(PocketPressTools).pipe(Layer.provide(ToolHandlers))

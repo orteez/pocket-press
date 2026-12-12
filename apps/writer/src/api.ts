@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type AccessToken, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -67,5 +67,10 @@ export const api = {
   getPost: (postId: string): Promise<PostDraft | null> =>
     run((c) => c.posts.get({ params: { postId } }).pipe(Effect.catchTag("PostNotFound", () => Effect.succeed(null)))),
   sync: (postId: string, payload: SyncRequest): Promise<SyncResponse> =>
-    run((c) => c.posts.sync({ params: { postId }, payload }))
+    run((c) => c.posts.sync({ params: { postId }, payload })),
+
+  listFragments: (): Promise<ReadonlyArray<Fragment>> => run((c) => c.fragments.list()),
+  saveFragment: (fragmentId: string, payload: FragmentPayload): Promise<Fragment> =>
+    run((c) => c.fragments.save({ params: { fragmentId }, payload })),
+  removeFragment: (fragmentId: string): Promise<void> => run((c) => c.fragments.remove({ params: { fragmentId } }))
 }
