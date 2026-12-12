@@ -1,4 +1,5 @@
-# Fly.io config for the writer app (apps/writer), built by the root Dockerfile.
+# Fly.io config for the official instance of the writer app (apps/writer), built by the
+# root Dockerfile. Running your own? Use your own app name: see docs/deploying.md.
 app = "pocketpress"
 
 [build]
