@@ -1,6 +1,7 @@
 import type { User } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { api, AuthProblem, SIGNED_OUT_EVENT } from "./api.ts"
+import { Assistants } from "./Assistants.tsx"
 import { EditorScreen } from "./EditorScreen.tsx"
 import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
@@ -57,7 +58,7 @@ const start = async (): Promise<Auth> => {
 
 export const App = () => {
   const [auth, setAuth] = useState<Auth>({ state: "loading" })
-  const [postId, navigate] = useRoute()
+  const [route, navigate] = useRoute()
 
   useEffect(() => {
     void start().then((a) => {
@@ -85,11 +86,22 @@ export const App = () => {
     await api.signOut().catch(() => {})
     clearAccountStorage(user.email)
     localStorage.removeItem(ME)
-    navigate(null)
+    navigate({ kind: "list" })
     setAuth({ state: "signedOut" })
   }
 
-  return postId
-    ? <EditorScreen key={`${user.email}/${postId}`} postId={postId} onBack={() => navigate(null)} />
-    : <PostsList key={user.email} email={user.email} onOpen={navigate} onSignOut={() => void signOut()} />
+  const toList = () => navigate({ kind: "list" })
+  switch (route.kind) {
+    case "post":
+      return <EditorScreen key={`${user.email}/${route.postId}`} postId={route.postId} onBack={toList} />
+    case "assistants":
+      return <Assistants onBack={toList} />
+    case "list":
+      return (
+        <PostsList key={user.email} email={user.email}
+          onOpen={(postId) => navigate({ kind: "post", postId })}
+          onAssistants={() => navigate({ kind: "assistants" })}
+          onSignOut={() => void signOut()} />
+      )
+  }
 }

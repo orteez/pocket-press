@@ -40,8 +40,9 @@ const seedIfEmpty = async (serverCount: number): Promise<boolean> => {
   return true
 }
 
-export const PostsList = ({ onOpen, email, onSignOut }: {
+export const PostsList = ({ onOpen, onAssistants, email, onSignOut }: {
   onOpen: (postId: string) => void
+  onAssistants: () => void
   email: string
   onSignOut: () => void
 }) => {
@@ -118,7 +119,10 @@ export const PostsList = ({ onOpen, email, onSignOut }: {
         )}
         <footer className="account">
           <span className="account-email">Signed in as {email}</span>
-          <button type="button" className="link-btn" onClick={onSignOut}>Sign out</button>
+          <div className="account-actions">
+            <button type="button" className="link-btn" onClick={onAssistants}>Assistants</button>
+            <button type="button" className="link-btn" onClick={onSignOut}>Sign out</button>
+          </div>
         </footer>
       </main>
     </div>

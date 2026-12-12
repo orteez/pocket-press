@@ -42,6 +42,10 @@ People sign in with a one-time link (no passwords). No email service is wired up
 
 An email provider (Postmark or SES) plugs in behind the `Mailer` service in `apps/api/src/Mailer.ts`; once one is configured, links are only emailed.
 
+## MCP
+
+Assistants connect at `/mcp` with an access token made in the app; see [`mcp.md`](mcp.md). It's served by the same process, so nothing extra to deploy. Behind a proxy, make sure it passes the `Authorization` and `Mcp-Session-Id` headers through, and run one instance (MCP sessions are in memory).
+
 ## Secrets
 
 Keep host credentials and deploy tokens in your host or CI secret store, never in the repo. Runtime secrets (`DATABASE_URL`, later email and AI provider keys) go in as host secrets or environment variables, not into the image.

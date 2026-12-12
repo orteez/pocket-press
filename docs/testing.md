@@ -23,7 +23,9 @@ Layout:
 - `e2e/posts.spec.ts`: posts list, titles, slugs, delete, offline list.
 - `e2e/editor.spec.ts`: swiping versions, alt phrases, the version cap, conflicts, preview.
 - `e2e/sync.spec.ts`: two phones, offline edits that conflict, recovery after a server restart.
+- `e2e/accounts.spec.ts`: sign-in links, privacy between writers, sign out, opening offline.
+- `e2e/assistants.spec.ts`: tokens made in the app, an assistant (`e2e/mcp.ts`) adding versions, alternatives and drafts over MCP, revoking.
 
 ## API tests
 
-`apps/api/test/http.test.ts` runs the real routes in memory with `HttpRouter.toWebHandler` and plain `fetch` `Request`s: no port, no network. Use it for status codes, validation and error shapes. Use `store.test.ts` for store behaviour.
+`apps/api/test/http.test.ts` runs the real routes in memory with `HttpRouter.toWebHandler` and plain `fetch` `Request`s: no port, no network. Use it for status codes, validation and error shapes. Use `store.test.ts` for store behaviour, `accounts.test.ts` for sign-in links, sessions and rate limits, and `mcp.test.ts` for the MCP tools (a small JSON-RPC client over the same in-process handler).

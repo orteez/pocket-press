@@ -60,3 +60,10 @@ Short records of choices made while building, newest last. Open questions for th
 - `Accounts` is in memory like posts, until Postgres. A restart signs everyone out; the writer keeps drafts on the device, keyed by email (which survives a restart, unlike the user id), and re-uploads them after the same email signs back in.
 - The writer keeps each account's drafts under its own `localStorage` prefix, so two people on one phone don't see each other's drafts. Signing out removes that account's drafts from the device, after a warning. Being signed out by the server (expired session, restart) keeps them.
 - The last signed-in user is remembered on the device so the app opens offline.
+
+## 2026-12-12: MCP for assistants
+- Owner's call: assistants get versions only. They can list and read posts, create drafts, add AI versions to blocks and add alternative wordings to phrases. They can't edit or delete the writer's text, change the chosen version, or remove versions. This keeps README §1's "AI is an editor, not a ghostwriter": everything an assistant adds is marked `ai` and is one swipe away, never the default (a draft the assistant created is AI-written by definition, and labelled so).
+- Effect's `McpServer.layerHttp` serves Streamable HTTP at `/mcp` in the same process. Auth is a personal access token (`ppat_…`, stored hashed) in `Authorization: Bearer`, checked by router middleware before any MCP processing; a bad token gets a plain 401. Tokens are created and revoked in the app (Assistants screen, `/api/tokens`). OAuth for MCP can come later; tokens work with every client today.
+- Assistant writes go through `applyBlockOp` with the block's current rev, like a device sync, and never send a block order, so they can't delete a block a phone just added. A race with a phone editing the same block ends in the usual conflict with both texts kept.
+- At the 5-version cap `add_version` refuses rather than evicting an older AI version: the writer decides what goes.
+- Browser `Origin` headers are refused on `/mcp` (no `allowedOrigins`), so a web page can't drive it with a stolen token.

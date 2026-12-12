@@ -4,6 +4,16 @@ import {
 } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 
+/**
+ * A device sync (title, full order, changed blocks), or a narrower server-side update: without
+ * `order`, block order is left alone and the ops may only touch existing or appended blocks.
+ */
+export interface StoreUpdate {
+  readonly title?: string | undefined
+  readonly order?: ReadonlyArray<string> | undefined
+  readonly ops: SyncRequest["ops"]
+}
+
 export interface PostStoreShape {
   readonly kind: StorageKind
   /** The owner's posts, most recently updated first. */
@@ -18,7 +28,7 @@ export interface PostStoreShape {
   readonly sync: (
     ownerId: string,
     postId: string,
-    request: SyncRequest
+    request: StoreUpdate
   ) => Effect.Effect<{ results: ReadonlyArray<OpResult>; post: PostSummary }, PostNotFound>
   /** Delete one of the owner's posts. Deleting a missing post (or someone else's) is a no-op. */
   readonly remove: (ownerId: string, postId: string) => Effect.Effect<void>
@@ -107,10 +117,12 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
             e.seen.set(op.opId, result)
             results.push(result)
           }
-          // The client's order is authoritative; blocks it no longer lists are deleted.
-          const keep = new Set(request.order)
+          // A device's order is authoritative; blocks it no longer lists are deleted.
+          // Without an order (server-side updates), new blocks go at the end.
+          const requested = request.order ?? [...e.order, ...request.ops.map((o) => o.blockId).filter((id) => !e!.order.includes(id))]
+          const keep = new Set(requested)
           for (const id of e.blocks.keys()) if (!keep.has(id)) e.blocks.delete(id)
-          const order = request.order.filter((id) => e.blocks.has(id))
+          const order = requested.filter((id) => e!.blocks.has(id))
           if (order.join("\n") !== e.order.join("\n")) changed = true
           e.order = order
           if (changed) e.updatedAt = now

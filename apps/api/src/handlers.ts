@@ -1,6 +1,7 @@
 import { CurrentUser, PocketPressApi, PostNotFound } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
+import { Accounts } from "./Accounts.ts"
 import { AuthenticationLive, AuthHandlers } from "./auth.ts"
 import { PostStore } from "./PostStore.ts"
 
@@ -38,9 +39,23 @@ const PostsHandlers = HttpApiBuilder.group(
   })
 )
 
+const TokensHandlers = HttpApiBuilder.group(
+  PocketPressApi,
+  "tokens",
+  Effect.fn(function* (handlers) {
+    const accounts = yield* Accounts
+    const user = Effect.gen(function* () { return yield* CurrentUser })
+    return handlers.handleAll({
+      list: () => Effect.flatMap(user, accounts.listAccessTokens),
+      create: ({ payload }) => Effect.flatMap(user, (u) => accounts.createAccessToken(u, payload.name)),
+      revoke: ({ params }) => Effect.flatMap(user, (u) => accounts.revokeAccessToken(u, params.tokenId))
+    })
+  })
+)
+
 /** All API routes. Needs a PostStore, Accounts and a Mailer. */
 export const ApiRoutes = HttpApiBuilder.layer(PocketPressApi).pipe(
-  Layer.provide([SystemHandlers, AuthHandlers, PostsHandlers]),
+  Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, PostsHandlers]),
   Layer.provide(AuthenticationLive)
 )
 

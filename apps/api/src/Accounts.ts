@@ -1,4 +1,7 @@
-import { InvalidSignInLink, RateLimited, SIGN_IN_LINK_MINUTES, type User } from "@pocketpress/schema"
+import {
+  ACCESS_TOKEN_PREFIX, InvalidSignInLink, MAX_ACCESS_TOKENS, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  type AccessToken, type NewAccessToken, type User
+} from "@pocketpress/schema"
 import { Context, Effect, Layer, Option } from "effect"
 import { createHash, randomBytes } from "node:crypto"
 
@@ -17,6 +20,12 @@ export interface AccountsShape {
   /** The user behind a session token, if the session is live. */
   readonly session: (session: string) => Effect.Effect<Option.Option<User>>
   readonly endSession: (session: string) => Effect.Effect<void>
+  readonly createAccessToken: (user: User, name: string) => Effect.Effect<NewAccessToken, TooManyAccessTokens>
+  readonly listAccessTokens: (user: User) => Effect.Effect<ReadonlyArray<AccessToken>>
+  /** Revoking a token that isn't the user's (or doesn't exist) is a no-op. */
+  readonly revokeAccessToken: (user: User, tokenId: string) => Effect.Effect<void>
+  /** The user behind an access token; records its use. */
+  readonly accessTokenUser: (token: string) => Effect.Effect<Option.Option<User>>
 }
 
 /** Tokens are stored hashed, so a leaked store (or log of it) can't be replayed. */
@@ -34,6 +43,10 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     const links = new Map<string, { email: string; expiresAt: number }>()
     const sessions = new Map<string, { user: User; expiresAt: number }>()
     const requests: Array<{ email: string; at: number }> = []
+    /** hash -> token; tokenId is public, the hash is the lookup key. */
+    const accessTokens = new Map<string, { -readonly [K in keyof AccessToken]: AccessToken[K] } & { userId: string; user: User }>()
+    const publicToken = ({ tokenId, name, createdAt, lastUsedAt }: AccessToken): AccessToken =>
+      lastUsedAt ? { tokenId, name, createdAt, lastUsedAt } : { tokenId, name, createdAt }
 
     const sweep = (now: number) => {
       for (const [k, v] of links) if (v.expiresAt <= now) links.delete(k)
@@ -82,7 +95,32 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           const s = sessions.get(hash(session))
           return s && s.expiresAt > Date.now() ? Option.some(s.user) : Option.none()
         }),
-      endSession: (session) => Effect.sync(() => void sessions.delete(hash(session)))
+      endSession: (session) => Effect.sync(() => void sessions.delete(hash(session))),
+      createAccessToken: (user, name) =>
+        Effect.suspend(() => {
+          const mine = [...accessTokens.values()].filter((t) => t.userId === user.userId)
+          if (mine.length >= MAX_ACCESS_TOKENS) return Effect.fail(new TooManyAccessTokens({ max: MAX_ACCESS_TOKENS }))
+          const token = ACCESS_TOKEN_PREFIX + newToken()
+          const entry = { tokenId: `tok_${newToken().slice(0, 12)}`, name: name.trim(), createdAt: new Date().toISOString(), userId: user.userId, user }
+          accessTokens.set(hash(token), entry)
+          return Effect.succeed({ ...publicToken(entry), token })
+        }),
+      listAccessTokens: (user) =>
+        Effect.sync(() =>
+          [...accessTokens.values()].filter((t) => t.userId === user.userId).map(publicToken).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        ),
+      revokeAccessToken: (user, tokenId) =>
+        Effect.sync(() => {
+          for (const [k, t] of accessTokens) if (t.tokenId === tokenId && t.userId === user.userId) accessTokens.delete(k)
+        }),
+      accessTokenUser: (token) =>
+        Effect.sync(() => {
+          if (!token.startsWith(ACCESS_TOKEN_PREFIX)) return Option.none()
+          const t = accessTokens.get(hash(token))
+          if (!t) return Option.none()
+          t.lastUsedAt = new Date().toISOString()
+          return Option.some(t.user)
+        })
     })
   })
 }

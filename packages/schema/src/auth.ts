@@ -82,3 +82,49 @@ export class AuthApi extends HttpApiGroup.make("auth")
   )
   .prefix("/auth")
 {}
+
+/**
+ * Personal access tokens let assistants (over MCP) act for a writer. They can read posts,
+ * create drafts and add versions; they never overwrite what the writer wrote.
+ */
+export const AccessToken = Schema.Struct({
+  tokenId: Schema.String,
+  name: Schema.String,
+  createdAt: Schema.String,
+  lastUsedAt: Schema.optional(Schema.String)
+})
+export type AccessToken = typeof AccessToken.Type
+
+export const NewAccessToken = Schema.Struct({
+  ...AccessToken.fields,
+  /** The secret. Shown once; the server keeps only a hash. */
+  token: Schema.String
+})
+export type NewAccessToken = typeof NewAccessToken.Type
+
+/** Prefix of every access token, so leaked tokens are easy to spot and scan for. */
+export const ACCESS_TOKEN_PREFIX = "ppat_"
+export const MAX_ACCESS_TOKENS = 20
+
+export class TooManyAccessTokens extends Schema.TaggedError<TooManyAccessTokens>()(
+  "TooManyAccessTokens",
+  { max: Schema.Number },
+  { httpApiStatus: 409 }
+) {}
+
+export class TokensApi extends HttpApiGroup.make("tokens")
+  .add(
+    HttpApiEndpoint.get("list", "/", { success: Schema.Array(AccessToken) }),
+    HttpApiEndpoint.post("create", "/", {
+      payload: Schema.Struct({ name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60)) }),
+      success: NewAccessToken,
+      error: TooManyAccessTokens
+    }),
+    HttpApiEndpoint.delete("revoke", "/:tokenId", {
+      params: { tokenId: Schema.String },
+      success: HttpApiSchema.NoContent
+    })
+  )
+  .middleware(Authentication)
+  .prefix("/tokens")
+{}

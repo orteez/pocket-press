@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -51,6 +51,15 @@ export const api = {
   me: (): Promise<User | null> =>
     Effect.runPromise(Effect.flatMap(client, (c) => c.auth.me().pipe(Effect.catchTag("Unauthorized", () => Effect.succeed(null))))),
   signOut: (): Promise<void> => run((c) => c.auth.signOut()),
+
+  listTokens: (): Promise<ReadonlyArray<AccessToken>> => run((c) => c.tokens.list()),
+  createToken: (name: string): Promise<NewAccessToken> =>
+    run((c) =>
+      c.tokens.create({ payload: { name } }).pipe(
+        Effect.catchTag("TooManyAccessTokens", (e) => Effect.fail(new AuthProblem(`You can have up to ${e.max} tokens. Revoke one first.`)))
+      )
+    ),
+  revokeToken: (tokenId: string): Promise<void> => run((c) => c.tokens.revoke({ params: { tokenId } })),
 
   listPosts: (): Promise<ReadonlyArray<PostSummary>> => run((c) => c.posts.list()),
   removePost: (postId: string): Promise<void> => run((c) => c.posts.remove({ params: { postId } })),
