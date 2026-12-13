@@ -233,8 +233,14 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   useLayoutEffect(() => {
     const el = titleEl.current
     if (!el) return
-    el.style.height = "auto"
-    el.style.height = `${el.scrollHeight}px`
+    const fit = () => {
+      el.style.height = "auto"
+      el.style.height = `${el.scrollHeight}px`
+    }
+    fit()
+    // Rotating the phone or resizing the window changes where the title wraps.
+    window.addEventListener("resize", fit)
+    return () => window.removeEventListener("resize", fit)
   }, [title, preview])
 
   const back = async () => {
@@ -301,7 +307,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         ) : (
           <>
             <textarea ref={titleEl} className="title-input" rows={1} placeholder="Title" value={title}
-              aria-label="Post title" enterKeyHint="next" autoCapitalize="words"
+              aria-label="Post title" tabIndex={-1} enterKeyHint="next" autoCapitalize="words"
               onChange={(e) => { setTitle(e.target.value.replace(/\n/g, " ")); scheduleSave() }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
