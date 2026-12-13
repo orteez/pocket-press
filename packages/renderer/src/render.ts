@@ -113,9 +113,28 @@ export interface PostInfo {
   readonly updatedAt?: string
 }
 
+/** Where a post sits in its series, for the note above it and the previous/next links below. */
+export interface SeriesPlace {
+  readonly title: string
+  readonly slug: string
+  /** 1-based. */
+  readonly number: number
+  readonly total: number
+  readonly previous?: { readonly title: string; readonly slug: string }
+  readonly next?: { readonly title: string; readonly slug: string }
+}
+
+export interface SeriesEntry {
+  readonly title: string
+  readonly slug: string
+  readonly description: string
+  readonly postCount: number
+}
+
 export const links = (blog: Pick<BlogInfo, "url">) => ({
   home: `${blog.url}/`,
   post: (slug: string) => `${blog.url}/${encodeURIComponent(slug)}`,
+  series: (slug: string) => `${blog.url}/series/${encodeURIComponent(slug)}`,
   tag: (tag: string) => `${blog.url}/tags/${encodeURIComponent(tagSlug(tag))}`,
   feed: `${blog.url}/feed.xml`
 })
@@ -154,9 +173,20 @@ const tagList = (blog: BlogInfo, tags: ReadonlyArray<string>) =>
     ? ""
     : `<ul class="tags">${tags.map((t) => `<li><a href="${escapeHtml(links(blog).tag(t))}">#${escapeHtml(t)}</a></li>`).join("")}</ul>`
 
-export const renderPostPage = (o: { themeId: ThemeId; blog: BlogInfo; post: PostInfo }): string => {
-  const { blog, post } = o
-  const url = links(blog).post(post.slug)
+export const renderPostPage = (o: { themeId: ThemeId; blog: BlogInfo; post: PostInfo; series?: SeriesPlace }): string => {
+  const { blog, post, series } = o
+  const l = links(blog)
+  const url = l.post(post.slug)
+  const seriesNote = series
+    ? `<p class="series-note">Part ${series.number} of ${series.total} in <a href="${escapeHtml(l.series(series.slug))}">${escapeHtml(series.title)}</a></p>\n`
+    : ""
+  const seriesNav = series && (series.previous || series.next)
+    ? `<nav class="series-nav" aria-label="${escapeHtml(series.title)}">${
+      series.previous ? `<a class="prev" href="${escapeHtml(l.post(series.previous.slug))}"><small>Previous</small>${escapeHtml(series.previous.title)}</a>` : ""
+    }${
+      series.next ? `<a class="next" href="${escapeHtml(l.post(series.next.slug))}"><small>Next</small>${escapeHtml(series.next.title)}</a>` : ""
+    }</nav>\n`
+    : ""
   const updated = post.updatedAt && formatDate(post.updatedAt) !== formatDate(post.publishedAt)
     ? ` · updated <time datetime="${escapeHtml(post.updatedAt)}">${formatDate(post.updatedAt)}</time>`
     : ""
@@ -168,11 +198,11 @@ export const renderPostPage = (o: { themeId: ThemeId; blog: BlogInfo; post: Post
     canonical: url,
     body: `<main>
 <article>
-<h1>${escapeHtml(post.title)}</h1>
+${seriesNote}<h1>${escapeHtml(post.title)}</h1>
 <p class="meta"><time datetime="${escapeHtml(post.publishedAt)}">${formatDate(post.publishedAt)}</time>${updated}</p>
 ${blocksHtml(post.blocks)}
 ${tagList(blog, post.tags)}
-</article>
+${seriesNav}</article>
 </main>`
   })
 }
@@ -190,6 +220,8 @@ export const renderIndexPage = (o: {
   blog: BlogInfo
   posts: ReadonlyArray<IndexEntry>
   tag?: string
+  /** The blog's series, shown above the posts on the home page. */
+  series?: ReadonlyArray<SeriesEntry>
 }): string => {
   const { blog } = o
   const l = links(blog)
@@ -201,13 +233,40 @@ export const renderIndexPage = (o: {
     : `<ul class="posts">${o.posts.map((p) =>
       `<li><a class="post-link" href="${escapeHtml(l.post(p.slug))}">${escapeHtml(p.title)}</a><time datetime="${escapeHtml(p.publishedAt)}">${formatDate(p.publishedAt)}</time>${p.excerpt ? `<p>${escapeHtml(p.excerpt)}</p>` : ""}</li>`
     ).join("\n")}</ul>`
+  const seriesList = o.tag === undefined && o.series && o.series.length > 0
+    ? `<h2 class="section">Series</h2>\n<ul class="series-list">${o.series.map((s) =>
+      `<li><a href="${escapeHtml(l.series(s.slug))}">${escapeHtml(s.title)}</a><span>${s.postCount} ${s.postCount === 1 ? "part" : "parts"}${s.description ? ` · ${escapeHtml(s.description)}` : ""}</span></li>`
+    ).join("\n")}</ul>\n${o.posts.length > 0 ? `<h2 class="section">All posts</h2>\n` : ""}`
+    : ""
   return page({
     themeId: o.themeId,
     blog,
     title: o.tag === undefined ? blog.title : `#${o.tag} · ${blog.title}`,
     description: o.tag === undefined ? blog.description : "",
     canonical: o.tag === undefined ? l.home : l.tag(o.tag),
-    body: `<main class="index">\n${heading}\n${list}\n</main>`
+    body: `<main class="index">\n${heading}\n${seriesList}${list}\n</main>`
+  })
+}
+
+/** A series' page: its description and its posts in reading order (oldest first). */
+export const renderSeriesPage = (o: {
+  themeId: ThemeId
+  blog: BlogInfo
+  series: { readonly title: string; readonly slug: string; readonly description: string }
+  posts: ReadonlyArray<IndexEntry>
+}): string => {
+  const { blog, series } = o
+  const l = links(blog)
+  const list = `<ol class="posts">${o.posts.map((p) =>
+    `<li><a class="post-link" href="${escapeHtml(l.post(p.slug))}">${escapeHtml(p.title)}</a><time datetime="${escapeHtml(p.publishedAt)}">${formatDate(p.publishedAt)}</time>${p.excerpt ? `<p>${escapeHtml(p.excerpt)}</p>` : ""}</li>`
+  ).join("\n")}</ol>`
+  return page({
+    themeId: o.themeId,
+    blog,
+    title: `${series.title} · ${blog.title}`,
+    description: series.description,
+    canonical: l.series(series.slug),
+    body: `<main class="index">\n<p class="series-note">A series on <a href="${escapeHtml(l.home)}">${escapeHtml(blog.title)}</a></p>\n<h1>${escapeHtml(series.title)}</h1>${series.description ? `<p class="lede">${escapeHtml(series.description)}</p>` : ""}\n${list}\n</main>`
   })
 }
 

@@ -251,6 +251,136 @@ describe("publishing", () => {
   })
 })
 
+describe("series", () => {
+  type App = Awaited<ReturnType<typeof setUp>>
+  const json = async <T>(res: Response) => (await res.json()) as T
+  interface SeriesOut { seriesId: string; slug: string; title: string; description: string; url: string; postCount: number }
+
+  const createSeries = async (app: App, title: string, description = "") =>
+    json<SeriesOut>(await app.call("POST", "/api/series", { cookie: app.cookie, body: { title, description } }))
+
+  /** Another synced post, ready to publish. */
+  const addPost = async (app: App, id: string, title: string) => {
+    const res = await app.call("POST", `/api/posts/${id}/sync`, {
+      cookie: app.cookie,
+      body: { title, order: ["b1"], ops: [{ opId: `o_${id}`, blockId: "b1", baseRev: 0, block: block("b1", `Words of ${title}`) }] }
+    })
+    return (await json<{ post: { version: number } }>(res)).post.version
+  }
+  const publishPost = (app: App, id: string, version: number, seriesId?: string | null) =>
+    app.call("POST", `/api/posts/${id}/publish`, {
+      cookie: app.cookie,
+      body: { expectedVersion: version, themeId: null, ...(seriesId === undefined ? {} : { seriesId }) }
+    })
+
+  /** Three posts published into one series, in order. */
+  const withSeries = async () => {
+    const app = await setUp()
+    const series = await createSeries(app, "Slow Mornings", "A month of mornings")
+    expect((await publish(app, { seriesId: series.seriesId })).status).toBe(200) // p1: Kettle time
+    for (const [id, title] of [["p2", "Second cup"], ["p3", "Third cup"]] as const) {
+      expect((await publishPost(app, id, await addPost(app, id, title), series.seriesId)).status).toBe(200)
+    }
+    return { app, series }
+  }
+
+  it("needs a blog, and a blog's series are created, renamed and listed", async () => {
+    const bare = makeApp()
+    const cookie = await bare.signIn("bob@example.com")
+    expect((await bare.call("POST", "/api/series", { cookie, body: { title: "X", description: "" } })).status).toBe(409)
+
+    const app = await setUp()
+    const made = await createSeries(app, "  Slow Mornings ", "A month of mornings")
+    expect(made).toMatchObject({ title: "Slow Mornings", slug: "slow-mornings", postCount: 0, url: "http://pp.test/@amy/series/slow-mornings" })
+    const again = await createSeries(app, "Slow Mornings")
+    expect(again.slug).toBe("slow-mornings-2")
+
+    const renamed = await json<SeriesOut>(await app.call("PUT", `/api/series/${made.seriesId}`, { cookie: app.cookie, body: { title: "Quiet Mornings", description: "" } }))
+    expect(renamed).toMatchObject({ title: "Quiet Mornings", slug: "slow-mornings" }) // the address stays
+    expect((await app.call("PUT", "/api/series/nope", { cookie: app.cookie, body: { title: "x", description: "" } })).status).toBe(404)
+    expect((await json<Array<SeriesOut>>(await app.call("GET", "/api/series", { cookie: app.cookie }))).map((x) => x.title)).toEqual(["Quiet Mornings", "Slow Mornings"])
+  })
+
+  it("keeps series to the writer who made them", async () => {
+    const app = await setUp()
+    const made = await createSeries(app, "Mine")
+    const other = await app.signIn("bob@example.com")
+    expect(await json<Array<unknown>>(await app.call("GET", "/api/series", { cookie: other }))).toEqual([])
+    expect((await app.call("PUT", `/api/series/${made.seriesId}`, { cookie: other, body: { title: "Stolen", description: "" } })).status).toBe(404)
+  })
+
+  it("refuses publishing into a series that doesn't exist", async () => {
+    const app = await setUp()
+    expect((await publish(app, { seriesId: "ser_nope" })).status).toBe(404)
+  })
+
+  it("numbers posts oldest first and links previous and next", async () => {
+    const { app } = await withSeries()
+    const first = await (await app.call("GET", "/@amy/kettle-time")).text()
+    expect(first).toContain(`Part 1 of 3 in <a href="http://pp.test/@amy/series/slow-mornings">Slow Mornings</a>`)
+    expect(first).not.toContain("Previous")
+    expect(first).toContain(`<a class="next" href="http://pp.test/@amy/second-cup"><small>Next</small>Second cup</a>`)
+
+    const middle = await (await app.call("GET", "/@amy/second-cup")).text()
+    expect(middle).toContain("Part 2 of 3")
+    expect(middle).toContain(`<a class="prev" href="http://pp.test/@amy/kettle-time"><small>Previous</small>Kettle time</a>`)
+    expect(middle).toContain(`<a class="next" href="http://pp.test/@amy/third-cup">`)
+
+    const last = await (await app.call("GET", "/@amy/third-cup")).text()
+    expect(last).toContain("Part 3 of 3")
+    expect(last).not.toContain("Next</small>")
+  })
+
+  it("has a series page in reading order, and lists series on the home page", async () => {
+    const { app, series } = await withSeries()
+    const page = await app.call("GET", "/@amy/series/slow-mornings")
+    expect(page.status).toBe(200)
+    const html = await page.text()
+    expect(html).toContain("<h1>Slow Mornings</h1>")
+    expect(html).toContain(`<p class="lede">A month of mornings</p>`)
+    expect([...html.matchAll(/class="post-link"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["Kettle time", "Second cup", "Third cup"])
+
+    const home = await (await app.call("GET", "/@amy")).text()
+    expect(home).toContain(`<a href="http://pp.test/@amy/series/slow-mornings">Slow Mornings</a><span>3 parts · A month of mornings</span>`)
+    expect((await json<Array<SeriesOut>>(await app.call("GET", "/api/series", { cookie: app.cookie })))[0]!.postCount).toBe(3)
+    expect(series.slug).toBe("slow-mornings")
+  })
+
+  it("hides a series with nothing live, and renumbers when a post comes down", async () => {
+    const app = await setUp()
+    const empty = await createSeries(app, "Not yet")
+    expect((await app.call("GET", `/@amy/series/${empty.slug}`)).status).toBe(404)
+    expect(await (await app.call("GET", "/@amy")).text()).not.toContain("Not yet")
+
+    const { app: full } = await withSeries()
+    await full.call("DELETE", "/api/posts/p2/publish", { cookie: full.cookie })
+    const last = await (await full.call("GET", "/@amy/third-cup")).text()
+    expect(last).toContain("Part 2 of 2")
+    expect(last).toContain(`href="http://pp.test/@amy/kettle-time"><small>Previous`)
+  })
+
+  it("keeps the series on republish unless told otherwise, and null takes the post out", async () => {
+    const { app } = await withSeries()
+    const v = (await json<{ version: number }>(await app.call("GET", "/api/posts/p2", { cookie: app.cookie }))).version
+    expect((await publishPost(app, "p2", v)).status).toBe(200)
+    expect(await (await app.call("GET", "/@amy/second-cup")).text()).toContain("Part 2 of 3")
+    expect((await publishPost(app, "p2", v, null)).status).toBe(200)
+    const out = await (await app.call("GET", "/@amy/second-cup")).text()
+    expect(out).not.toContain(`<p class="series-note">`)
+    expect(await (await app.call("GET", "/@amy/third-cup")).text()).toContain("Part 2 of 2")
+  })
+
+  it("deleting a series leaves its posts live, outside any series", async () => {
+    const { app, series } = await withSeries()
+    expect((await app.call("DELETE", `/api/series/${series.seriesId}`, { cookie: app.cookie })).status).toBe(204)
+    expect((await app.call("GET", "/@amy/series/slow-mornings")).status).toBe(404)
+    const post = await app.call("GET", "/@amy/second-cup")
+    expect(post.status).toBe(200)
+    expect(await post.text()).not.toContain(`<p class="series-note">`)
+    expect(await (await app.call("GET", "/@amy")).text()).not.toContain("Slow Mornings")
+  })
+})
+
 describe("public pages", () => {
   it("allow no scripts and revalidate by ETag", async () => {
     const app = await setUp()

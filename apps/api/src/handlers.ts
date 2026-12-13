@@ -7,7 +7,7 @@ import { HttpServerRequest } from "effect/http"
 import { AuthenticationLive, AuthHandlers } from "./auth.ts"
 import { FragmentStore } from "./FragmentStore.ts"
 import { PostStore } from "./PostStore.ts"
-import { Publishing, type PublicationRecord } from "./Publishing.ts"
+import { Publishing, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
 
 const startedAt = new Date().toISOString()
 
@@ -91,6 +91,13 @@ const PublishingHandlers = HttpApiBuilder.group(
       const base = Option.match(blog, { onNone: () => "", onSome: (b) => address.urlFor(b.handle, request) })
       return { ...p, url: `${base}/${encodeURIComponent(p.slug)}` }
     })
+    const withSeriesInfo = Effect.fnUntraced(function* (userId: string, s: SeriesRecord) {
+      const blog = yield* publishing.getBlog(userId)
+      const request = yield* HttpServerRequest.HttpServerRequest
+      const base = Option.match(blog, { onNone: () => "", onSome: (b) => address.urlFor(b.handle, request) })
+      const live = yield* publishing.listLive(userId)
+      return { ...s, url: `${base}/series/${encodeURIComponent(s.slug)}`, postCount: live.filter((p) => p.publication.seriesId === s.seriesId).length }
+    })
     return handlers.handleAll({
       getBlog: () =>
         Effect.gen(function* () {
@@ -112,6 +119,22 @@ const PublishingHandlers = HttpApiBuilder.group(
           const published = yield* publishing.publish(o, draft.value, payload)
           return yield* publicationUrl(o, published)
         }),
+      listSeries: () =>
+        Effect.gen(function* () {
+          const o = yield* owner
+          return yield* Effect.forEach(yield* publishing.listSeries(o), (s) => withSeriesInfo(o, s))
+        }),
+      createSeries: ({ payload }) =>
+        Effect.gen(function* () {
+          const o = yield* owner
+          return yield* withSeriesInfo(o, yield* publishing.createSeries(o, payload))
+        }),
+      saveSeries: ({ params, payload }) =>
+        Effect.gen(function* () {
+          const o = yield* owner
+          return yield* withSeriesInfo(o, yield* publishing.saveSeries(o, params.seriesId, payload))
+        }),
+      deleteSeries: ({ params }) => Effect.flatMap(owner, (o) => publishing.deleteSeries(o, params.seriesId)),
       unpublish: ({ params }) => Effect.flatMap(owner, (o) => publishing.unpublish(o, params.postId))
     })
   })

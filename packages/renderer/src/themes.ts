@@ -102,6 +102,17 @@ figcaption{font-size:.85rem;color:var(--c-muted)}
 .posts p{margin:.3rem 0 0;color:var(--c-muted)}
 .posts time{display:block;font-size:.8rem;color:var(--c-muted);font-family:var(--f-heading)}
 .lede{color:var(--c-muted);margin:-1.5rem 0 2.5rem}
+.series-note{margin:0 0 1.25rem;font:.85rem var(--f-heading);color:var(--c-muted)}
+.series-note a{color:var(--c-accent)}
+.series-nav{display:flex;justify-content:space-between;gap:1rem;margin:2.5rem 0 0;padding:1rem 0 0;border-top:1px solid var(--c-line);font:.9rem var(--f-heading)}
+.series-nav a{text-decoration:none;display:block}
+.series-nav small{display:block;color:var(--c-muted);font-size:.75rem}
+.series-nav .next{margin-left:auto;text-align:right}
+.series-list{list-style:none;padding:0;margin:0 0 2.5rem}
+.series-list li{margin:0 0 1rem}
+.series-list a{font-family:var(--f-heading);font-weight:650;color:var(--c-fg);text-decoration:none}
+.series-list span{display:block;font-size:.85rem;color:var(--c-muted)}
+h2.section{font-size:var(--h3);margin:2rem 0 1rem}
 .empty{color:var(--c-muted)}
 .foot{margin-top:4rem;padding-top:1rem;border-top:1px solid var(--c-line);font:.8rem var(--f-heading);color:var(--c-muted)}
 .foot a{color:inherit}

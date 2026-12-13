@@ -217,3 +217,8 @@ a.primary-btn { font-family: system-ui, -apple-system, sans-serif; display: flex
 .blog-settings code { font-size: 0.85em; background: #f5f5f4; border-radius: 4px; padding: 1px 4px; }
 .blog-settings .notice { margin-top: 12px; }
 .word-count { margin: 12px 0 0; color: var(--muted); font: 0.8rem system-ui, -apple-system, sans-serif; }
+
+.series-new, .series-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.series-new input, .series-row input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border: 1px solid var(--line, #d8d4cc); border-radius: 8px; background: transparent; color: inherit; }
+.series-count { font-size: 0.85em; opacity: 0.7; white-space: nowrap; }
+.series-manager { margin-top: 32px; }

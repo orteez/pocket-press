@@ -179,3 +179,22 @@ test("a list publishes as a list", async ({ device, server }) => {
   await reader.goto(`${server.url}/@amy/welcome-to-pocketpress`)
   await expect(reader.locator("article ol li")).toHaveText(["first", "second"])
 })
+
+test("posts publish into a series that readers can follow", async ({ device, server }) => {
+  const a = await device()
+  await publishDemo(a)
+  await sheet(a).getByLabel("New series title").fill("Slow mornings")
+  await sheet(a).getByRole("button", { name: "Add" }).tap()
+  await expect(sheet(a).getByRole("radio", { name: "Slow mornings" })).toHaveAttribute("aria-checked", "true")
+  await sheet(a).getByRole("button", { name: "Publish changes" }).tap()
+  await expect(sheet(a).locator(".publish-status")).toContainText("Readers see the latest version")
+
+  const reader = await device(null)
+  await reader.goto(`${server.url}/@amy/welcome-to-pocketpress`)
+  await expect(reader.locator(".series-note")).toContainText("Part 1 of 1 in Slow mornings")
+  await reader.goto(`${server.url}/@amy/series/slow-mornings`)
+  await expect(reader.locator("h1")).toHaveText("Slow mornings")
+  await expect(reader.locator(".post-link")).toHaveText(["Welcome to PocketPress"])
+  await reader.goto(`${server.url}/@amy`)
+  await expect(reader.locator(".series-list")).toContainText("Slow mornings")
+})

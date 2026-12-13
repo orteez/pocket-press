@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type AccessToken, type Blog, type BlogSettings, type Publication, type PublishRequest, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type Blog, type BlogSettings, type Publication, type PublishRequest, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -94,11 +94,34 @@ export const api = {
           BlogNotSetUp: (e) => Effect.fail(new PublishProblem(e.message, "noBlog")),
           DraftChanged: () => Effect.fail(new PublishProblem("This post just changed on another device. Check it, then publish again.", "changed")),
           NothingToPublish: (e) => Effect.fail(new PublishProblem(e.message, "empty")),
-          PostNotFound: () => Effect.fail(new PublishProblem("This post isn't on the server yet. Connect and try again.", "missing"))
+          PostNotFound: () => Effect.fail(new PublishProblem("This post isn't on the server yet. Connect and try again.", "missing")),
+          SeriesNotFound: () => Effect.fail(new PublishProblem("That series was deleted. Pick another.", "missing"))
         })
       )
     ),
   unpublish: (postId: string): Promise<void> => run((c) => c.publishing.unpublish({ params: { postId } })),
+
+  listSeries: (): Promise<ReadonlyArray<Series>> => run((c) => c.publishing.listSeries()),
+  createSeries: (payload: SeriesSettings): Promise<Series> =>
+    run((c) =>
+      c.publishing.createSeries({ payload }).pipe(
+        Effect.catchTags({
+          BlogNotSetUp: (e) => Effect.fail(new PublishProblem(e.message, "noBlog")),
+          TooManySeries: (e) => Effect.fail(new PublishProblem(e.message, "invalid")),
+          SchemaError: () => Effect.fail(new PublishProblem("Give the series a title of up to 80 characters.", "invalid"))
+        })
+      )
+    ),
+  saveSeries: (seriesId: string, payload: SeriesSettings): Promise<Series> =>
+    run((c) =>
+      c.publishing.saveSeries({ params: { seriesId }, payload }).pipe(
+        Effect.catchTags({
+          SeriesNotFound: () => Effect.fail(new PublishProblem("That series no longer exists.", "missing")),
+          SchemaError: () => Effect.fail(new PublishProblem("Give the series a title of up to 80 characters.", "invalid"))
+        })
+      )
+    ),
+  deleteSeries: (seriesId: string): Promise<void> => run((c) => c.publishing.deleteSeries({ params: { seriesId } })),
 
   listFragments: (): Promise<ReadonlyArray<Fragment>> => run((c) => c.fragments.list()),
   saveFragment: (fragmentId: string, payload: FragmentPayload): Promise<Fragment> =>

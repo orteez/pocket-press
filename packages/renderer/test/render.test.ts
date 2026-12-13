@@ -1,7 +1,7 @@
 import { DEFAULT_THEME, type ResolvedBlock } from "@pocketpress/schema"
 import { describe, expect, it } from "vitest"
 import {
-  blockHtml, excerpt, renderFeed, renderIndexPage, renderPostPage, safeHref, THEME_LIST, themeCss
+  blockHtml, excerpt, renderFeed, renderIndexPage, renderPostPage, renderSeriesPage, safeHref, THEME_LIST, themeCss
 } from "../src/index.ts"
 
 const p = (id: string, text: string, extra: Partial<ResolvedBlock> = {}): ResolvedBlock => ({ id, type: "paragraph", content: [{ text }], ...extra })
@@ -98,5 +98,38 @@ describe("lists", () => {
   })
   it("renders nothing for an empty list", () => {
     expect(blockHtml(list([{ text: "\n" }]))).toBe("")
+  })
+})
+
+describe("series", () => {
+  const blog = { title: "Slow Notes", description: "", url: "https://amy.example" }
+  const post = { title: "Second cup", slug: "second-cup", tags: [], blocks: [], publishedAt: "2026-01-02T00:00:00.000Z" }
+  it("puts a note above the post and previous/next links below, escaped", () => {
+    const html = renderPostPage({
+      themeId: DEFAULT_THEME, blog, post,
+      series: { title: "A <b>series</b>", slug: "a-series", number: 2, total: 3, previous: { title: "One", slug: "one" }, next: { title: "Three & more", slug: "three" } }
+    })
+    expect(html).toContain(`Part 2 of 3 in <a href="https://amy.example/series/a-series">A &lt;b&gt;series&lt;/b&gt;</a>`)
+    expect(html).toContain(`<a class="prev" href="https://amy.example/one"><small>Previous</small>One</a>`)
+    expect(html).toContain(`<small>Next</small>Three &amp; more</a>`)
+  })
+  it("adds nothing for a post outside a series, or a series of one", () => {
+    expect(renderPostPage({ themeId: DEFAULT_THEME, blog, post })).not.toContain(`<p class="series-note">`)
+    const html = renderPostPage({ themeId: DEFAULT_THEME, blog, post, series: { title: "S", slug: "s", number: 1, total: 1 } })
+    expect(html).toContain("Part 1 of 1")
+    expect(html).not.toContain(`<nav class="series-nav"`)
+  })
+  it("renders a series page with its posts in the order given", () => {
+    const entry = (title: string, slug: string) => ({ title, slug, excerpt: "", publishedAt: "2026-01-01T00:00:00.000Z" })
+    const html = renderSeriesPage({ themeId: DEFAULT_THEME, blog, series: { title: "S", slug: "s", description: "About it" }, posts: [entry("A", "a"), entry("B", "b")] })
+    expect(html).toContain("<h1>S</h1>")
+    expect(html.indexOf(">A<")).toBeLessThan(html.indexOf(">B<"))
+    expect(html).toContain(`<link rel="canonical" href="https://amy.example/series/s">`)
+  })
+  it("lists series on the home page only when there are some", () => {
+    const home = (series?: Array<{ title: string; slug: string; description: string; postCount: number }>) =>
+      renderIndexPage({ themeId: DEFAULT_THEME, blog, posts: [], ...(series ? { series } : {}) })
+    expect(home()).not.toContain(`<ul class="series-list">`)
+    expect(home([{ title: "S", slug: "s", description: "", postCount: 1 }])).toContain("1 part</span>")
   })
 })

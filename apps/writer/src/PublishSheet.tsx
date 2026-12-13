@@ -1,5 +1,5 @@
 import { THEMES, THEME_LIST } from "@pocketpress/renderer"
-import type { Blog, Publication, ThemeId } from "@pocketpress/schema"
+import type { Blog, Publication, Series, ThemeId } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { useConfirm } from "./Confirm.tsx"
 import { api, PublishProblem } from "./api.ts"
@@ -11,7 +11,7 @@ type State =
   | { kind: "offline" }
   | { kind: "missing" }
   | { kind: "setup" }
-  | { kind: "ready"; blog: Blog; publication: Publication | null; version: number }
+  | { kind: "ready"; blog: Blog; publication: Publication | null; version: number; series: ReadonlyArray<Series> }
 
 /**
  * Publish, update or take down one post. Publishing snapshots what the server has, so the sheet
@@ -28,6 +28,8 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
   const [ask, confirmSheet] = useConfirm()
   const [state, setState] = useState<State>({ kind: "loading" })
   const [themeId, setThemeId] = useState<ThemeId | null>(null)
+  const [seriesId, setSeriesId] = useState<string | null>(null)
+  const [newTitle, setNewTitle] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -40,8 +42,10 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
       if (!draft) return setState({ kind: "missing" })
       if (!blog) return setState({ kind: "setup" })
       const publication = published.find((p) => p.postId === postId) ?? null
+      const series = await api.listSeries()
       setThemeId(publication?.themeId ?? null)
-      setState({ kind: "ready", blog, publication, version: draft.version })
+      setSeriesId(publication?.seriesId ?? null)
+      setState({ kind: "ready", blog, publication, version: draft.version, series })
     } catch {
       setState({ kind: "offline" })
     }
@@ -70,8 +74,9 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
     )
   }
 
-  const { blog, publication, version } = state
-  const upToDate = publication !== null && publication.draftVersion === version && publication.themeId === themeId
+  const { blog, publication, version, series } = state
+  const upToDate = publication !== null && publication.draftVersion === version && publication.themeId === themeId &&
+    publication.seriesId === seriesId
   const run = async (f: () => Promise<void>) => {
     setBusy(true)
     setError(null)
@@ -90,9 +95,16 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
   }
   const publish = () =>
     run(async () => {
-      const p = await api.publish(postId, { expectedVersion: version, themeId })
+      const p = await api.publish(postId, { expectedVersion: version, themeId, seriesId })
       setState({ ...state, publication: p })
       onPublished(p, blog)
+    })
+  const addSeries = () =>
+    run(async () => {
+      const created = await api.createSeries({ title: newTitle.trim(), description: "" })
+      setState({ ...state, series: [...series, created] })
+      setSeriesId(created.seriesId)
+      setNewTitle("")
     })
   const unpublish = async () => {
     if (!(await ask({ title: "Take this post off your blog?", message: "You can publish it again at the same address.", action: "Take down" }))) return
@@ -126,6 +138,25 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
             </span>
           ))}
         </div>
+      </div>
+      <div className="field" role="radiogroup" aria-label="Series">
+        Series
+        <div className="chips theme-chips">
+          {[null, ...series.map((x) => x.seriesId)].map((id) => (
+            <span key={id ?? "none"} className={`chip${id === seriesId ? " is-active" : ""}`}>
+              <button type="button" className="chip-main" role="radio" aria-checked={id === seriesId} onClick={() => setSeriesId(id)}>
+                {id === null ? "None" : series.find((x) => x.seriesId === id)?.title}
+              </button>
+            </span>
+          ))}
+        </div>
+        <form className="series-new" onSubmit={(e) => {
+          e.preventDefault()
+          if (newTitle.trim() && !busy) void addSeries()
+        }}>
+          <input aria-label="New series title" placeholder="New series…" maxLength={80} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
+          <button type="submit" className="secondary-btn" disabled={busy || !newTitle.trim()}>Add</button>
+        </form>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       <button type="button" className="primary-btn" disabled={busy || upToDate} onClick={() => void publish()}>
