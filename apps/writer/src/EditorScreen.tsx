@@ -13,7 +13,7 @@ import { PublishSheet } from "./PublishSheet.tsx"
 import { TagsField } from "./TagsField.tsx"
 import { Sheet } from "./Sheet.tsx"
 import { StatusBanner } from "./StatusBanner.tsx"
-import { useKeyboardInset } from "./useKeyboardInset.ts"
+import { useVisibleBottom } from "./useKeyboardInset.ts"
 import { VariantSheet } from "./VariantSheet.tsx"
 
 type SheetState =
@@ -100,7 +100,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   const saveTimer = useRef<number | undefined>(undefined)
   /** Edits not yet written to the store. */
   const dirty = useRef(false)
-  const inset = useKeyboardInset()
+  const viewport = useVisibleBottom()
   const close = useCallback(() => setSheet({ kind: "none" }), [])
 
   // Callbacks from inside ProseMirror plugins are wired once; route them through a ref.
@@ -317,7 +317,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
       </main>
 
       {!preview && (
-        <nav className="toolbar" style={{ bottom: inset }} onPointerDown={keep} onMouseDown={keep} aria-label="Formatting">
+        <nav className={`toolbar${viewport.keyboard ? " is-docked" : ""}`} style={viewport.bottom === null ? undefined : { transform: `translateY(calc(${viewport.bottom}px - 100%))` }} onPointerDown={keep} onMouseDown={keep} aria-label="Formatting">
           <button type="button" className={ui.bold ? "is-on" : ""} onClick={() => editor.chain().focus().toggleBold().run()} aria-label="Bold"><b>B</b></button>
           <button type="button" className={ui.italic ? "is-on" : ""} onClick={() => editor.chain().focus().toggleItalic().run()} aria-label="Italic"><i>I</i></button>
           <button type="button" onClick={() => setKind(editor, nextKind[ui.kind])} aria-label="Change block type">

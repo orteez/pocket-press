@@ -1,10 +1,10 @@
-import { THEMES, THEME_LIST } from "@pocketpress/renderer"
 import type { Blog, Publication, Series, ThemeId } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { useConfirm } from "./Confirm.tsx"
 import { api, PublishProblem } from "./api.ts"
 import { ago } from "./ago.ts"
 import { BlogForm } from "./BlogForm.tsx"
+import { ThemePicker } from "./ThemePicker.tsx"
 
 type State =
   | { kind: "loading" }
@@ -127,18 +127,7 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
       {publication && (
         <a className="publish-link" href={publication.url} target="_blank" rel="noopener">{publication.url.replace(/^https?:\/\//, "")} ↗</a>
       )}
-      <div className="field" role="radiogroup" aria-label="Theme for this post">
-        Theme
-        <div className="chips theme-chips">
-          {[null, ...THEME_LIST.map((t) => t.id)].map((id) => (
-            <span key={id ?? "blog"} className={`chip${id === themeId ? " is-active" : ""}`}>
-              <button type="button" className="chip-main" role="radio" aria-checked={id === themeId} onClick={() => setThemeId(id)}>
-                {id === null ? `Blog's (${THEMES[blog.themeId].name})` : THEMES[id].name}
-              </button>
-            </span>
-          ))}
-        </div>
-      </div>
+      <ThemePicker label="Theme for this post" value={themeId} onChange={setThemeId} inherit={blog.themeId} blogTitle={blog.title} blogDescription={blog.description} />
       <div className="field" role="radiogroup" aria-label="Series">
         Series
         <div className="chips theme-chips">

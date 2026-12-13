@@ -118,3 +118,9 @@ Short records of choices made while building, newest last. Open questions for th
 - Readers get a "Part N of M" note and previous/next links on each post, a series page at `/@handle/series/<slug>`, and a Series list on the blog home. Parts run oldest first by first-publish date, so a later edit doesn't reorder a series.
 - Only live posts count. A series with none is hidden (404) and numbers close up when a part is taken down.
 - Rename and delete live on the blog screen. Deleting a series keeps its posts published; they just lose the series. Limit: 50 per blog.
+
+## 2026-12-13: Mobile polish
+- Theme choices are live previews: each card is the blog's home page rendered by the same code that serves it (sandboxed frame, phone width, shrunk), using the blog's own name and about line. Used on the blog screen and, with a "Blog's (Name)" choice, in the publish sheet. Rendering them also showed the blog title overlapping its about line in smaller-heading themes (a negative margin tuned for the big one); fixed in the shared stylesheet, so published blogs get the fix too.
+- The formatting toolbar is placed from the visual viewport's bottom edge (`offsetTop + height`) rather than `innerHeight` minus its height, which on iOS also counts Safari's own bottom bar and left the toolbar floating above the keyboard. It drops the home-indicator padding while the keyboard is up.
+- Blog address: the suggestion from an email never lands on a reserved word (`test@` suggests `test-blog`), and the field says why when an address is reserved or malformed instead of only turning red.
+- The posts-list footer stacks (email in full, actions below) and the test-mode banner is one short sentence.

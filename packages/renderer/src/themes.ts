@@ -101,7 +101,7 @@ figcaption{font-size:.85rem;color:var(--c-muted)}
 .post-link{font-family:var(--f-heading);font-weight:650;font-size:var(--h3);color:var(--c-fg);text-decoration:none}
 .posts p{margin:.3rem 0 0;color:var(--c-muted)}
 .posts time{display:block;font-size:.8rem;color:var(--c-muted);font-family:var(--f-heading)}
-.lede{color:var(--c-muted);margin:-1.5rem 0 2.5rem}
+.lede{color:var(--c-muted);margin:0 0 2.5rem}
 .series-note{margin:0 0 1.25rem;font:.85rem var(--f-heading);color:var(--c-muted)}
 .series-note a{color:var(--c-accent)}
 .series-nav{display:flex;justify-content:space-between;gap:1rem;margin:2.5rem 0 0;padding:1rem 0 0;border-top:1px solid var(--c-line);font:.9rem var(--f-heading)}
