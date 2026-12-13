@@ -7,9 +7,10 @@ export interface Device extends Page {}
 
 /**
  * Errors the browser logs for requests the app expects to fail: not signed in yet (401),
- * missing posts (404) and dropped connections in offline tests.
+ * missing posts (404) and dropped connections in offline tests. The theme and preview frames are
+ * sandboxed on purpose, and some browser versions log it when the test runner probes them.
  */
-const expectedNoise = /status of 40[14]|Failed to fetch|ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_CONNECTION_REFUSED|net::/
+const expectedNoise = /status of 40[14]|Failed to fetch|ERR_INTERNET_DISCONNECTED|ERR_FAILED|ERR_CONNECTION_REFUSED|net::|Blocked script execution in 'about:srcdoc'/
 
 const allowed: Array<RegExp> = []
 
