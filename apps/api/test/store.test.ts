@@ -132,3 +132,20 @@ describe("PostStore.layerFromEnv", () => {
     expect(Exit.isFailure(await build({ DATABASE_URL: "postgres://localhost/db" }))).toBe(true)
   })
 })
+
+describe("PostStore.updateBlocks", () => {
+  it("writes when the base rev matches and refuses a stale one without a conflict version", async () => {
+    const out = await run((s) => Effect.gen(function* () {
+      yield* s.sync(U, "p", { order: ["b1"], ops: [op("o1", block("b1", "human"), 0)] })
+      const ok = yield* s.updateBlocks(U, "p", [op("m1", block("b1", "ai", 1), 1)])
+      const stale = yield* Effect.exit(s.updateBlocks(U, "p", [op("m2", block("b1", "late"), 1)]))
+      const post = yield* s.get(U, "p")
+      return { ok, stale, post }
+    }))
+    expect(out.ok.results[0]!.status).toBe("Accepted")
+    expect(Exit.isFailure(out.stale)).toBe(true)
+    const stored = Option.getOrThrow(out.post).blocks[0]!
+    expect(stored.conflict).toBeFalsy()
+    expect(stored.variants.map((v) => v.content[0]!.text)).toEqual(["ai"])
+  })
+})

@@ -1,5 +1,5 @@
 import { MAX_VARIANTS, type Block, type Variant } from "./content.ts"
-import { activeVariant, plainText } from "./variants.ts"
+import { activeVariant } from "./variants.ts"
 
 export interface BlockOp {
   /** Client-generated id; makes the op idempotent. */
@@ -31,8 +31,11 @@ export const applyBlockOp = (server: Block | undefined, op: BlockOp, now: string
     return { _tag: "Accepted", block: { ...op.block, rev: server.rev + 1 } }
   }
 
+  // Already there, formatting and links included: nothing to add. Same words with different
+  // formatting count as a different version, so bold or a link added on one device survives.
   const incoming = activeVariant(op.block)
-  if (server.variants.some((v) => plainText(v.content) === plainText(incoming.content))) {
+  const incomingKey = stableJson(incoming.content)
+  if (server.variants.some((v) => stableJson(v.content) === incomingKey)) {
     return { _tag: "Unchanged", block: server }
   }
 

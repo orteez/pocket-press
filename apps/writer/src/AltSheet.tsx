@@ -1,11 +1,13 @@
 import type { Editor } from "@tiptap/core"
 import { findAlt } from "@pocketpress/editor"
+import { useEditorState } from "@tiptap/react"
 import { useState } from "react"
 
 /** Chip picker for an inline `alt` span. */
 export const AltSheet = ({ editor, altId, onDone }: { editor: Editor; altId: string; onDone: () => void }) => {
   const [draft, setDraft] = useState("")
-  const info = findAlt(editor.state.doc, altId)
+  // Follow the document, so a removed option disappears at once.
+  const info = useEditorState({ editor, selector: ({ editor: e }) => findAlt(e.state.doc, altId) })
   if (!info) return <p className="sheet-empty">This phrase no longer has alternatives.</p>
 
   const choose = (i: number) => {

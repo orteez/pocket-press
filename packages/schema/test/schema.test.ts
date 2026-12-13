@@ -87,6 +87,13 @@ describe("applyBlockOp (per-block conflict rule)", () => {
     expect(r._tag).toBe("Unchanged")
   })
 
+  it("keeps a version whose words match but whose formatting differs", () => {
+    const bold: Variant = { id: "z", content: [{ text: "server text", marks: [{ type: "bold" }] }], source: "human", createdAt: t }
+    const r = applyBlockOp(server, { opId: "o1", blockId: "b1", baseRev: 1, block: block([bold]) }, t)
+    expect(r._tag).toBe("Conflict")
+    expect(r.block.variants.at(-1)!.content).toEqual(bold.content)
+  })
+
   it("makes room at the cap by evicting a non-active AI variant first", () => {
     const full = block([v("a", "1"), v("b", "2"), v("c", "3", "ai"), v("d", "4"), v("e", "5")])
     const r = applyBlockOp(full, { opId: "o", blockId: "b1", baseRev: 0, block: block([v("x", "new")]) }, t)

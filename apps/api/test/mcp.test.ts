@@ -1,5 +1,5 @@
 import { Option } from "effect"
-import { ConfigProvider, Layer } from "effect"
+import { ConfigProvider, Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { afterEach, describe, expect, it } from "vitest"
 import { Accounts } from "../src/Accounts.ts"
@@ -16,10 +16,18 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.dispose()))
 })
 
-const makeApp = () => {
+type Store = typeof PostStore.Service
+/** The in-memory store, with `beforeUpdate` run just before each assistant write lands. */
+const storeWith = (beforeUpdate: (s: Store, ownerId: string, postId: string) => Effect.Effect<void>) =>
+  Layer.effect(PostStore, Effect.gen(function* () {
+    const s = yield* PostStore
+    return { ...s, updateBlocks: (o, p, ops) => Effect.andThen(beforeUpdate(s, o, p), s.updateBlocks(o, p, ops)) } satisfies Store
+  })).pipe(Layer.provide(PostStore.layerMemory))
+
+const makeApp = (posts: Layer.Layer<PostStore> = PostStore.layerMemory) => {
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, McpRoutes).pipe(Layer.provide([
-      PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
+      posts, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))
     ])),
     { disableLogger: true }
@@ -216,6 +224,37 @@ describe("MCP tools", () => {
     expect(res.results[0]!.status).toBe("Conflict")
     const texts = (await w.api<Draft>("GET", "/posts/p1")).blocks[0]!.variants.map((v) => v.content[0]!.text)
     expect(texts).toEqual(["I like slow mornings by the window.", "AI take", "I like slow, quiet mornings."])
+  })
+
+  it("an assistant write racing the writer's edit retries on the new text, and never makes a conflict", async () => {
+    // The writer's phone saves b1 between the assistant reading it and writing back.
+    let raced = false
+    const { writer, mcp } = makeApp(storeWith((s, ownerId, postId) => {
+      if (raced) return Effect.void
+      raced = true
+      return s.get(ownerId, postId).pipe(
+        Effect.flatMap((post) => {
+          const b1 = post.pipe(Option.getOrThrow).blocks[0]!
+          return s.sync(ownerId, postId, {
+            order: ["b1", "b2"],
+            ops: [{ opId: "phone", blockId: "b1", baseRev: b1.rev, block: { ...block("b1", "I like slow, quiet mornings."), rev: b1.rev } as never }]
+          })
+        }),
+        Effect.orDie,
+        Effect.asVoid
+      )
+    }))
+    const w = await writer("a@b.co")
+    await seedPost(w.api)
+    const r = await (await mcp(w.token)).tool("add_alternatives", { postId: "p1", blockId: "b1", phrase: "slow", options: ["unhurried"] })
+    expect(r.isError).toBe(false)
+    expect(raced).toBe(true)
+    const b1 = (await w.api<Draft>("GET", "/posts/p1")).blocks[0]!
+    expect(b1.conflict).toBeFalsy()
+    expect(b1.variants).toHaveLength(1)
+    // The writer's words, with the assistant's alternatives on top.
+    expect(b1.variants[0]!.content.map((c) => c.text).join("")).toBe("I like slow, quiet mornings.")
+    expect(b1.variants[0]!.content.some((c) => c.marks?.some((m) => m.type === "alt"))).toBe(true)
   })
 
   it("add_alternatives marks a phrase without changing the text", async () => {
