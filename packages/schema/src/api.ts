@@ -44,23 +44,44 @@ export const PostDraft = Schema.Struct({
 })
 export type PostDraft = typeof PostDraft.Type
 
+/**
+ * Size limits on one sync request. Generous for a person writing a blog post; they stop a
+ * client (or a stray assistant) from filling the server with one request.
+ */
+export const MAX_TITLE_LENGTH = 300
+export const MAX_POST_BLOCKS = 2000
+export const MAX_OPS_PER_SYNC = 500
+export const MAX_ID_LENGTH = 128
+/** Characters of text across all of one block's versions. */
+export const MAX_BLOCK_CHARS = 100_000
+
+const Id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_ID_LENGTH))
+
+const blockProblem = (op: { blockId: string; block: Block }): string | undefined => {
+  if (op.block.id !== op.blockId) return "The block's id doesn't match the op's blockId"
+  if (!op.block.variants.some((v) => v.id === op.block.activeId)) return "The active version isn't one of the block's versions"
+  let chars = 0
+  for (const v of op.block.variants) for (const run of v.content) chars += run.text.length
+  return chars > MAX_BLOCK_CHARS ? `A block holds at most ${MAX_BLOCK_CHARS} characters` : undefined
+}
+
 /** One changed block. Mirrors `BlockOp` in sync.ts; `baseRev` is the server rev the client last saw. */
 export const BlockOpPayload = Schema.Struct({
-  opId: Schema.String,
-  blockId: Schema.String,
-  baseRev: Schema.Number,
+  opId: Id,
+  blockId: Id,
+  baseRev: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
   block: Block
-})
+}).check(Schema.makeFilter(blockProblem))
 
 export const SyncRequest = Schema.Struct({
   /** New title, when it changed. Last write wins: titles are short and rarely edited on two devices at once. */
-  title: Schema.optional(Schema.String),
+  title: Schema.optional(Schema.String.check(Schema.isMaxLength(MAX_TITLE_LENGTH))),
   /** New tags, when they changed. Last write wins, like the title. The server normalizes them. */
   tags: Schema.optional(Tags),
   /** Every block id in document order; blocks missing from it are deleted. */
-  order: Schema.Array(Schema.String),
+  order: Schema.Array(Id).check(Schema.isMaxLength(MAX_POST_BLOCKS)),
   /** Changed blocks only. */
-  ops: Schema.Array(BlockOpPayload)
+  ops: Schema.Array(BlockOpPayload).check(Schema.isMaxLength(MAX_OPS_PER_SYNC))
 })
 export type SyncRequest = typeof SyncRequest.Type
 

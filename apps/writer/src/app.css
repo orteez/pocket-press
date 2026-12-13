@@ -65,6 +65,10 @@ button, input { font-family: system-ui, -apple-system, sans-serif; }
 }
 .add-row button:disabled { opacity: .4; }
 .primary-btn { width: 100%; margin-top: 12px; min-height: 44px; }
+.confirm-actions { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.confirm-actions .link-btn { text-align: center; padding: 12px 0; font-size: 1rem; }
+.confirm-actions .primary-btn { margin-top: 4px; }
+.primary-btn.danger-btn { background: #b3261e; border-color: #b3261e; color: #fff; }
 .link-btn { border: 0; background: none; color: var(--muted); padding: 8px 0; font-size: 0.85rem; text-align: left; }
 
 .variant-sheet ul { list-style: none; margin: 0; padding: 0; }

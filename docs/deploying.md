@@ -20,7 +20,7 @@ The writer installs a service worker (`/sw.js`) so it can start without a connec
 | `PORT` | `8080` in the image (`8787` in dev) | Port the server listens on |
 | `DATABASE_URL` | unset | Postgres connection string. **The Postgres store isn't implemented yet:** setting this stops the server at startup rather than silently using memory. |
 | `WRITER_DIST` | `apps/writer/dist` | Where the built writer app is. Without it, only the API is served. |
-| `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment, and before email is added it becomes required. |
+| `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment. With an email service configured it is required: the server refuses to start without it, because a link built from a forged `Host` header could send someone's sign-in token to another site. |
 | `BLOG_DOMAIN` | unset | Gives every blog its own subdomain: `amy.<BLOG_DOMAIN>`. Needs a wildcard DNS record (`*.<BLOG_DOMAIN>`) and a wildcard certificate pointing at this server. Include a scheme and port to try it locally, e.g. `http://lvh.me:8787`. Unset: blogs are served from this server at `/@<handle>`. See "Blogs" below. |
 | `SIGN_IN_ALLOWLIST` | unset (anyone) | Comma-separated emails and `@domain` entries allowed to sign in, e.g. `me@example.com,@myteam.org`. |
 

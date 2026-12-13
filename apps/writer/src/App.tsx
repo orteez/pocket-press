@@ -1,5 +1,6 @@
 import type { User } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
+import { useConfirm } from "./Confirm.tsx"
 import { api, AuthProblem, SIGNED_OUT_EVENT } from "./api.ts"
 import { Assistants } from "./Assistants.tsx"
 import { BlogScreen } from "./BlogScreen.tsx"
@@ -63,6 +64,7 @@ const start = async (): Promise<Auth> => {
 export const App = () => {
   const [auth, setAuth] = useState<Auth>({ state: "loading" })
   const [route, navigate] = useRoute()
+  const [ask, confirmSheet] = useConfirm()
 
   useEffect(() => {
     void start().then((a) => {
@@ -85,7 +87,7 @@ export const App = () => {
   const { user } = auth
 
   const signOut = async () => {
-    if (!confirm("Sign out? Your drafts and inbox will be removed from this device. Anything that hasn't synced yet will be lost.")) return
+    if (!(await ask({ title: "Sign out?", message: "Your drafts and inbox will be removed from this device. Anything that hasn't synced yet will be lost.", action: "Sign out" }))) return
     await api.signOut().catch(() => {})
     localStorage.removeItem(ME)
     navigate({ kind: "list" })
@@ -124,6 +126,7 @@ export const App = () => {
           onBlog={() => navigate({ kind: "blog" })}
           onSignOut={() => void signOut()} />
       )}
+      {confirmSheet}
     </AccountProvider>
   )
 }

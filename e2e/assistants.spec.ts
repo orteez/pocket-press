@@ -1,4 +1,4 @@
-import { block, expect, openList, openPost, swipe, test } from "./fixtures.ts"
+import { block, expect, openList, openPost, swipe, test, confirmSheet } from "./fixtures.ts"
 import { connectMcp } from "./mcp.ts"
 
 const createToken = async (page: import("@playwright/test").Page, name: string) => {
@@ -55,8 +55,8 @@ test("revoking a token cuts the assistant off", async ({ device, server }) => {
   expect((await connectMcp(server.url, token)).status).toBe(200)
   await a.getByRole("button", { name: "Done" }).click()
   await expect(a.locator(".token-name")).toHaveText(["Old laptop"])
-  a.once("dialog", (d) => void d.accept())
   await a.getByRole("button", { name: "Revoke Old laptop" }).click()
+  await confirmSheet(a, "Revoke")
   await expect(a.locator(".posts-empty")).toHaveText("No assistants connected.")
   expect((await connectMcp(server.url, token)).status).toBe(401)
 })
