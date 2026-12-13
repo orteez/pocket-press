@@ -7,6 +7,7 @@ WORKDIR /repo
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/schema/package.json packages/schema/
+COPY packages/renderer/package.json packages/renderer/
 COPY packages/editor/package.json packages/editor/
 COPY apps/writer/package.json apps/writer/
 COPY apps/api/package.json apps/api/
@@ -27,9 +28,12 @@ ENV NODE_ENV=production PORT=8080
 COPY --from=api-deps /repo/node_modules ./node_modules
 COPY --from=api-deps /repo/apps/api/node_modules ./apps/api/node_modules
 COPY --from=api-deps /repo/packages/schema/node_modules ./packages/schema/node_modules
+COPY --from=api-deps /repo/packages/renderer/node_modules ./packages/renderer/node_modules
 COPY package.json ./
 COPY packages/schema/package.json packages/schema/
 COPY packages/schema/src packages/schema/src
+COPY packages/renderer/package.json packages/renderer/
+COPY packages/renderer/src packages/renderer/src
 COPY apps/api/package.json apps/api/
 COPY apps/api/src apps/api/src
 COPY --from=writer /repo/apps/writer/dist apps/writer/dist

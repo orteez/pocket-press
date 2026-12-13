@@ -59,4 +59,5 @@ jobs:
           for i in $(seq 1 30); do curl -fs localhost:8080/api/status && break; sleep 1; done
           curl -fs localhost:8080/api/status | grep -q '"storage":"memory"'
           curl -fs localhost:8080/ | grep -q '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/@nobody)" = 404
           docker logs pp

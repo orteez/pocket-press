@@ -1,12 +1,15 @@
 import { docToBlocks, blocksToDoc, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
-import { excerptOf, type Block } from "@pocketpress/schema"
+import { DEFAULT_THEME, excerptOf, sameTags, type Block, type ThemeId } from "@pocketpress/schema"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { AltSheet } from "./AltSheet.tsx"
 import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
-import { sameBlocks, type PostRecord } from "./local/store.ts"
+import { api } from "./api.ts"
+import { hasUnsyncedChanges, sameBlocks, type PostRecord } from "./local/store.ts"
 import { Preview } from "./Preview.tsx"
+import { PublishSheet } from "./PublishSheet.tsx"
+import { TagsField } from "./TagsField.tsx"
 import { Sheet } from "./Sheet.tsx"
 import { StatusBanner } from "./StatusBanner.tsx"
 import { useKeyboardInset } from "./useKeyboardInset.ts"
@@ -16,6 +19,7 @@ type SheetState =
   | { kind: "none" }
   | { kind: "alt"; altId: string }
   | { kind: "variants"; blockId: string; limit: boolean }
+  | { kind: "publish" }
 
 const haptic = () => navigator.vibrate?.(8)
 const nextType: Record<TextBlockType, TextBlockType> = { paragraph: "heading", heading: "quote", quote: "paragraph" }
@@ -61,12 +65,21 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
 
 const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void }) => {
   const { postId } = record
-  const { store, engine } = useAccount()
+  const { store, engine, email } = useAccount()
   const sync = useEngineStatus()
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" })
   const [preview, setPreview] = useState(false)
   const [saved, setSaved] = useState<ReadonlyArray<Block>>(record.blocks)
   const [title, setTitleState] = useState(record.title)
+  const [tags, setTagsRaw] = useState<ReadonlyArray<string>>(record.tags ?? [])
+  const tagsRef = useRef(tags)
+  const setTagsState = (t: ReadonlyArray<string>) => {
+    tagsRef.current = t
+    setTagsRaw(t)
+  }
+  /** Theme the preview shows: the post's own, else the blog's, once known. */
+  const [theme, setTheme] = useState<{ id: ThemeId; chosen: boolean }>({ id: DEFAULT_THEME, chosen: false })
+  const [blogTitle, setBlogTitle] = useState("Your blog")
   const titleRef = useRef(title)
   const titleEl = useRef<HTMLTextAreaElement>(null)
   const setTitle = (t: string) => {
@@ -105,10 +118,11 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   })
 
   /** Show what's in the store, if it differs from the editor (a sync landed, or a merge). */
-  const show = (r: { title: string; blocks: ReadonlyArray<Block> }) => {
+  const show = (r: { title: string; tags?: ReadonlyArray<string> | undefined; blocks: ReadonlyArray<Block> }) => {
     base.current = { title: r.title, blocks: r.blocks }
     applyBlocks(editor, r.blocks)
     if (r.title !== titleRef.current) setTitle(r.title)
+    setTagsState(r.tags ?? [])
     setSaved(r.blocks)
   }
 
@@ -141,7 +155,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         if (!ids.includes(postId)) return
         void store.get(postId).then((r) => {
           if (!r || dirty.current) return // the pending save will merge with it
-          if (r.title === base.current.title && sameBlocks(r.blocks, base.current.blocks)) return
+          if (r.title === base.current.title && sameBlocks(r.blocks, base.current.blocks) && sameTags(r.tags, tagsRef.current)) return
           show(r)
         })
       }),
@@ -202,9 +216,35 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     onBack()
   }
 
+  const changeTags = (next: ReadonlyArray<string>) => {
+    setTagsState(next)
+    void store.saveTags(postId, next).then(() => engine.kick())
+  }
+
+  /** Best effort: show the preview in the theme this post would publish with. */
+  const loadTheme = async () => {
+    try {
+      const [blog, published] = await Promise.all([api.getBlog(), api.listPublished()])
+      if (blog) setBlogTitle(blog.title)
+      const own = published.find((p) => p.postId === postId)?.themeId ?? null
+      setTheme((t) => (t.chosen ? t : { id: own ?? blog?.themeId ?? DEFAULT_THEME, chosen: false }))
+    } catch {
+      // Offline: the default theme will do.
+    }
+  }
+
   const togglePreview = () => {
     setSaved(docToBlocks(editor.state.doc))
+    if (!preview) void loadTheme()
     setPreview((p) => !p)
+  }
+
+  /** Before publishing: this post's edits must be on the server. */
+  const prepare = async () => {
+    if (dirty.current) await saveNow()
+    await engine.syncNow()
+    const r = await store.get(postId)
+    return engine.status.connection === "online" && r !== undefined && !hasUnsyncedChanges(r)
   }
 
   return (
@@ -216,13 +256,17 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
           <span className={`sync-dot is-${sync.connection}${sync.syncing ? " is-pending" : ""}`}
             title={sync.connection === "online" ? (sync.syncing ? "Syncing…" : "Synced") : sync.connection === "offline" ? "Offline: saved on this device" : "Connecting…"} />
           <button type="button" onClick={togglePreview} aria-pressed={preview}>{preview ? "Edit" : "Preview"}</button>
+          <button type="button" onClick={() => setSheet({ kind: "publish" })}>Publish</button>
         </div>
       </header>
       <StatusBanner status={sync} />
       </div>
 
       <main className="page">
-        {preview ? <Preview title={title} blocks={saved} /> : (
+        {preview ? (
+          <Preview title={title} tags={tags} blocks={saved} themeId={theme.id} blogTitle={blogTitle}
+            onTheme={(id) => setTheme({ id, chosen: true })} />
+        ) : (
           <>
             <textarea ref={titleEl} className="title-input" rows={1} placeholder="Title" value={title}
               aria-label="Post title" enterKeyHint="next" autoCapitalize="words"
@@ -233,6 +277,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
                   editor.commands.focus("start")
                 }
               }} />
+            <TagsField tags={tags} onChange={changeTags} />
             <EditorContent editor={editor} className="pp-editor" />
           </>
         )}
@@ -256,6 +301,15 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
 
       <Sheet open={sheet.kind === "alt"} onClose={close} title="Pick a phrase">
         {sheet.kind === "alt" && <AltSheet editor={editor} altId={sheet.altId} onDone={close} />}
+      </Sheet>
+      <Sheet open={sheet.kind === "publish"} onClose={close} title="Publish">
+        {sheet.kind === "publish" && (
+          <PublishSheet postId={postId} email={email} prepare={prepare}
+            onPublished={(p, blog) => {
+              setBlogTitle(blog.title)
+              if (p) setTheme({ id: p.themeId ?? blog.themeId, chosen: false })
+            }} />
+        )}
       </Sheet>
       <Sheet open={sheet.kind === "variants"} onClose={close} title={sheet.kind === "variants" && sheet.limit ? "Too many versions" : "Versions"}>
         {sheet.kind === "variants" && <VariantSheet editor={editor} blockId={sheet.blockId} limit={sheet.limit} onDone={close} />}

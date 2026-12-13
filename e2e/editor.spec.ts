@@ -109,10 +109,35 @@ test("Enter starts a fresh block with one version", async ({ device }) => {
   await expect(fresh).toHaveAttribute("data-count", "1")
 })
 
-test("preview shows the chosen versions only", async ({ device }) => {
+/**
+ * The preview frame is sandboxed with no scripts. Reading inside it, Playwright tries to run its
+ * own helper there, and some Chromium builds log that being blocked as a console error. The page
+ * itself has no scripts (packages/renderer tests check that).
+ */
+const sandboxNoise = /Blocked script execution in 'about:srcdoc'/
+
+test("preview shows the chosen versions only", async ({ device, allowErrors }) => {
+  allowErrors(sandboxNoise)
   const page = await openDemo(device)
   await page.getByRole("button", { name: "Preview" }).tap()
-  await expect(page.locator(".preview h1")).toHaveText("Welcome to PocketPress")
-  await expect(page.locator(".preview")).toContainText("I used to treat mornings as a race.")
-  await expect(page.locator(".preview")).not.toContainText("For years my mornings")
+  const frame = page.frameLocator(".preview-frame")
+  await expect(frame.locator("h1")).toHaveText("Welcome to PocketPress")
+  await expect(frame.locator("article")).toContainText("I used to treat mornings as a race.")
+  await expect(frame.locator("article")).not.toContainText("For years my mornings")
+})
+
+test("preview switches between themes", async ({ device, allowErrors }) => {
+  allowErrors(sandboxNoise)
+  const page = await openDemo(device)
+  await page.getByRole("button", { name: "Preview" }).tap()
+  const frame = page.frameLocator(".preview-frame")
+  await expect(frame.locator("h1")).toHaveText("Welcome to PocketPress")
+  await expect(page.getByRole("radio", { name: "Paper" })).toHaveAttribute("aria-checked", "true")
+  const bg = () => frame.locator("body").evaluate((b) => getComputedStyle(b).backgroundColor)
+  const paper = await bg()
+  await page.getByRole("radio", { name: "Night" }).tap()
+  await expect(page.getByRole("radio", { name: "Night" })).toHaveAttribute("aria-checked", "true")
+  await expect.poll(bg).not.toBe(paper)
+  // The preview runs no scripts and can't reach the app.
+  await expect(page.locator(".preview-frame")).toHaveAttribute("sandbox", "")
 })

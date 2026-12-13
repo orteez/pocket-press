@@ -1,5 +1,5 @@
 import {
-  applyBlockOp, excerptOf, slugify, uniqueSlug,
+  applyBlockOp, excerptOf, normalizeTags, sameTags, slugify, uniqueSlug,
   PostNotFound, type Block, type OpResult, type PostDraft, type PostSummary, type StorageKind, type SyncRequest
 } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
@@ -10,6 +10,7 @@ import { Config, Context, Effect, Layer, Option } from "effect"
  */
 export interface StoreUpdate {
   readonly title?: string | undefined
+  readonly tags?: ReadonlyArray<string> | undefined
   readonly order?: ReadonlyArray<string> | undefined
   readonly ops: SyncRequest["ops"]
 }
@@ -47,6 +48,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
     interface Entry {
       ownerId: string
       title: string
+      tags: ReadonlyArray<string>
       slug: string
       createdAt: string
       updatedAt: string
@@ -64,7 +66,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
         return b ? [b] : []
       })
     const summary = (postId: string, e: Entry): PostSummary => ({
-      postId, title: e.title, slug: e.slug, excerpt: excerptOf(blocksOf(e)), createdAt: e.createdAt, updatedAt: e.updatedAt, version: e.version
+      postId, title: e.title, slug: e.slug, excerpt: excerptOf(blocksOf(e)), tags: e.tags, createdAt: e.createdAt, updatedAt: e.updatedAt, version: e.version
     })
     const draft = (postId: string, e: Entry): PostDraft => ({ ...summary(postId, e), blocks: blocksOf(e) })
     /** Slugs are unique per owner: each writer has their own blog. */
@@ -94,15 +96,22 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
           if (e && e.ownerId !== ownerId) return Effect.fail(new PostNotFound({ postId }))
           if (!e) {
             const title = request.title ?? ""
-            e = { ownerId, title, slug: slugFor(ownerId, postId, title), createdAt: now, updatedAt: now, version: 0, blocks: new Map(), order: [], seen: new Map() }
+            e = { ownerId, title, tags: [], slug: slugFor(ownerId, postId, title), createdAt: now, updatedAt: now, version: 0, blocks: new Map(), order: [], seen: new Map() }
             posts.set(postId, e)
           }
           let changed = false
           if (request.title !== undefined && request.title !== e.title) {
             e.title = request.title
-            // Until publishing exists the slug simply follows the title.
+            // The draft slug follows the title; a published post keeps the address it went out under (see Publishing).
             e.slug = slugFor(ownerId, postId, request.title)
             changed = true
+          }
+          if (request.tags !== undefined) {
+            const tags = normalizeTags(request.tags)
+            if (!sameTags(tags, e.tags)) {
+              e.tags = tags
+              changed = true
+            }
           }
           const results: Array<OpResult> = []
           for (const op of request.ops) {

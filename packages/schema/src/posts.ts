@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 import type { Block } from "./content.ts"
 import { activeVariant, plainText } from "./variants.ts"
 
@@ -32,3 +33,9 @@ export const excerptOf = (blocks: ReadonlyArray<Block>, max = 140): string => {
   const cut = text.slice(0, max)
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 20)).trimEnd()}…`
 }
+
+export class PostNotFound extends Schema.TaggedError<PostNotFound>()(
+  "PostNotFound",
+  { postId: Schema.String },
+  { httpApiStatus: 404 }
+) {}

@@ -2,7 +2,10 @@ import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { AuthApi, Authentication, TokensApi } from "./auth.ts"
 import { Block } from "./content.ts"
+import { PostNotFound } from "./posts.ts"
 import { FragmentsApi } from "./fragments.ts"
+import { PublishingApi } from "./publishing.ts"
+import { Tags } from "./tags.ts"
 
 /**
  * Which store the server is using. "memory" is for testing only: everything is lost when
@@ -25,6 +28,8 @@ export const PostSummary = Schema.Struct({
   slug: Schema.String,
   /** First words of the post, for the list. */
   excerpt: Schema.String,
+  /** Normalized (see tags.ts), in the writer's order. */
+  tags: Tags,
   createdAt: Schema.String,
   updatedAt: Schema.String,
   /** Goes up by one on every change: how devices tell whether they have the latest. */
@@ -50,6 +55,8 @@ export const BlockOpPayload = Schema.Struct({
 export const SyncRequest = Schema.Struct({
   /** New title, when it changed. Last write wins: titles are short and rarely edited on two devices at once. */
   title: Schema.optional(Schema.String),
+  /** New tags, when they changed. Last write wins, like the title. The server normalizes them. */
+  tags: Schema.optional(Tags),
   /** Every block id in document order; blocks missing from it are deleted. */
   order: Schema.Array(Schema.String),
   /** Changed blocks only. */
@@ -68,11 +75,6 @@ export type OpResult = typeof OpResult.Type
 export const SyncResponse = Schema.Struct({ results: Schema.Array(OpResult), post: PostSummary })
 export type SyncResponse = typeof SyncResponse.Type
 
-export class PostNotFound extends Schema.TaggedError<PostNotFound>()(
-  "PostNotFound",
-  { postId: Schema.String },
-  { httpApiStatus: 404 }
-) {}
 
 export class SystemApi extends HttpApiGroup.make("system", { topLevel: true }).add(
   HttpApiEndpoint.get("status", "/status", { success: ServerStatus })
@@ -105,4 +107,4 @@ export class PostsApi extends HttpApiGroup.make("posts")
 {}
 
 /** The writer <-> API contract, shared by server handlers and the typed client. */
-export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(PostsApi).add(FragmentsApi).prefix("/api") {}
+export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).prefix("/api") {}

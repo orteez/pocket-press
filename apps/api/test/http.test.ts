@@ -6,6 +6,8 @@ import { ApiRoutes } from "../src/handlers.ts"
 import { Mailer } from "../src/Mailer.ts"
 import { FragmentStore } from "../src/FragmentStore.ts"
 import { PostStore } from "../src/PostStore.ts"
+import { Publishing } from "../src/Publishing.ts"
+import { BlogAddress } from "../src/blog.ts"
 
 /** The real routes, in-process, against fresh in-memory stores, over plain fetch Requests. */
 const apps: Array<{ dispose: () => Promise<void> }> = []
@@ -16,7 +18,7 @@ afterEach(async () => {
 const makeApp = (env: Record<string, string> = {}) => {
   const app = HttpRouter.toWebHandler(
     ApiRoutes.pipe(Layer.provide([
-      PostStore.layerMemory, FragmentStore.layerMemory, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
+      PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
     ])),
     { disableLogger: true }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 
 /**
- * `?post=<id>` opens that post in the editor; `?view=assistants` the assistants screen;
+ * `?post=<id>` opens that post in the editor; `?view=assistants` the assistants screen; `?view=blog` the blog settings;
  * `?view=inbox` the fragments inbox; `?view=capture` a new fragment (`&fragment=<id>` an existing
  * one); no param shows the posts list. `/share?title=&text=&url=` is where the phone's share
  * sheet sends things (see manifest.webmanifest): it captures them as a new fragment.
@@ -10,6 +10,7 @@ export type Route =
   | { readonly kind: "list" }
   | { readonly kind: "post"; readonly postId: string }
   | { readonly kind: "assistants" }
+  | { readonly kind: "blog" }
   | { readonly kind: "inbox" }
   | { readonly kind: "capture"; readonly fragmentId?: string; readonly shared?: string }
 
@@ -31,6 +32,7 @@ const current = (): Route => {
   if (post) return { kind: "post", postId: post }
   const view = params.get("view")
   if (view === "assistants") return { kind: "assistants" }
+  if (view === "blog") return { kind: "blog" }
   if (view === "inbox") return { kind: "inbox" }
   if (view === "capture") {
     const fragmentId = params.get("fragment")
@@ -42,7 +44,7 @@ const current = (): Route => {
 const urlFor = (route: Route): URL => {
   const url = new URL("/", window.location.href)
   if (route.kind === "post") url.searchParams.set("post", route.postId)
-  if (route.kind === "assistants" || route.kind === "inbox" || route.kind === "capture") url.searchParams.set("view", route.kind)
+  if (route.kind === "assistants" || route.kind === "blog" || route.kind === "inbox" || route.kind === "capture") url.searchParams.set("view", route.kind)
   if (route.kind === "capture" && route.fragmentId) url.searchParams.set("fragment", route.fragmentId)
   return url
 }

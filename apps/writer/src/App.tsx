@@ -2,6 +2,7 @@ import type { User } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { api, AuthProblem, SIGNED_OUT_EVENT } from "./api.ts"
 import { Assistants } from "./Assistants.tsx"
+import { BlogScreen } from "./BlogScreen.tsx"
 import { Capture } from "./Capture.tsx"
 import { EditorScreen } from "./EditorScreen.tsx"
 import { Inbox } from "./Inbox.tsx"
@@ -102,6 +103,8 @@ export const App = () => {
         <EditorScreen key={route.postId} postId={route.postId} onBack={toList} />
       ) : route.kind === "assistants" ? (
         <Assistants onBack={toList} />
+      ) : route.kind === "blog" ? (
+        <BlogScreen onBack={toList} />
       ) : route.kind === "inbox" ? (
         <Inbox onBack={toList}
           onCapture={() => navigate({ kind: "capture" })}
@@ -118,6 +121,7 @@ export const App = () => {
           onOpen={(postId) => navigate({ kind: "post", postId })}
           onInbox={toInbox}
           onAssistants={() => navigate({ kind: "assistants" })}
+          onBlog={() => navigate({ kind: "blog" })}
           onSignOut={() => void signOut()} />
       )}
     </AccountProvider>

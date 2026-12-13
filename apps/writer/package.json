@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@pocketpress/editor": "workspace:*",
+    "@pocketpress/renderer": "workspace:*",
     "@pocketpress/schema": "workspace:*",
     "@tiptap/core": "^3.35.2",
     "@tiptap/react": "^3.35.2",

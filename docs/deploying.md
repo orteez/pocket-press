@@ -21,6 +21,7 @@ The writer installs a service worker (`/sw.js`) so it can start without a connec
 | `DATABASE_URL` | unset | Postgres connection string. **The Postgres store isn't implemented yet:** setting this stops the server at startup rather than silently using memory. |
 | `WRITER_DIST` | `apps/writer/dist` | Where the built writer app is. Without it, only the API is served. |
 | `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment, and before email is added it becomes required. |
+| `BLOG_DOMAIN` | unset | Gives every blog its own subdomain: `amy.<BLOG_DOMAIN>`. Needs a wildcard DNS record (`*.<BLOG_DOMAIN>`) and a wildcard certificate pointing at this server. Include a scheme and port to try it locally, e.g. `http://lvh.me:8787`. Unset: blogs are served from this server at `/@<handle>`. See "Blogs" below. |
 | `SIGN_IN_ALLOWLIST` | unset (anyone) | Comma-separated emails and `@domain` entries allowed to sign in, e.g. `me@example.com,@myteam.org`. |
 
 ## Test mode: no database
@@ -43,6 +44,16 @@ People sign in with a one-time link (no passwords). No email service is wired up
 - Link requests are rate-limited (5 per email and 200 in total per 15 minutes). Links last 15 minutes and work once. Sessions last 30 days in an httpOnly, SameSite=Lax cookie.
 
 An email provider (Postmark or SES) plugs in behind the `Mailer` service in `apps/api/src/Mailer.ts`; once one is configured, links are only emailed.
+
+## Blogs
+
+Published posts are server-rendered HTML with an inline stylesheet and no JavaScript, about 10 KB a page.
+
+- **Without `BLOG_DOMAIN`**, a blog lives at `https://<your server>/@<handle>`, with posts at `/@<handle>/<slug>`, tag pages at `/@<handle>/tags/<tag>` and an RSS feed at `/@<handle>/feed.xml`. Nothing to set up.
+- **With `BLOG_DOMAIN`**, the same pages are at `https://<handle>.<BLOG_DOMAIN>/`, `/<slug>`, `/tags/<tag>` and `/feed.xml`, and the `/@<handle>` addresses redirect there (301). Requests to a blog subdomain only ever get blog pages: the writer app and `/api` aren't reachable there, and the session cookie (set without a `Domain`) is never sent to blogs. Use a domain separate from the writer's, or at least don't set cookies on the parent domain.
+- Pages send `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=600` and an `ETag`: a CDN in front may cache each page for a minute, browsers revalidate with cheap `304`s, and a republished post shows within about a minute without purging anything. Cache by host and path.
+- Pages send a strict `Content-Security-Policy` (no scripts; only the page's own stylesheet, by hash) and `X-Content-Type-Options: nosniff`.
+- In test mode blogs are in memory too: a restart takes every blog offline until its writer sets it up and publishes again.
 
 ## MCP
 

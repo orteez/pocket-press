@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type AccessToken, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type Blog, type BlogSettings, type Publication, type PublishRequest, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -25,6 +25,13 @@ const run = <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknow
 
 /** A failure the user should read, as opposed to the network being down. */
 export class AuthProblem extends Error {}
+
+/** Publishing was refused for a reason the writer can act on. */
+export class PublishProblem extends Error {
+  constructor(message: string, readonly kind: "noBlog" | "changed" | "empty" | "missing" | "handleTaken" | "invalid") {
+    super(message)
+  }
+}
 
 const minutes = (s: number) => Math.max(1, Math.ceil(s / 60))
 
@@ -68,6 +75,30 @@ export const api = {
     run((c) => c.posts.get({ params: { postId } }).pipe(Effect.catchTag("PostNotFound", () => Effect.succeed(null)))),
   sync: (postId: string, payload: SyncRequest): Promise<SyncResponse> =>
     run((c) => c.posts.sync({ params: { postId }, payload })),
+
+  getBlog: (): Promise<Blog | null> => run((c) => c.publishing.getBlog()),
+  saveBlog: (settings: BlogSettings): Promise<Blog> =>
+    run((c) =>
+      c.publishing.saveBlog({ payload: settings }).pipe(
+        Effect.catchTags({
+          HandleTaken: (e) => Effect.fail(new PublishProblem(`“${e.handle}” is taken. Try another address.`, "handleTaken")),
+          SchemaError: () => Effect.fail(new PublishProblem("Check the address: 3 to 30 lowercase letters, digits or dashes, and not a reserved word like “www”.", "invalid"))
+        })
+      )
+    ),
+  listPublished: (): Promise<ReadonlyArray<Publication>> => run((c) => c.publishing.listPublished()),
+  publish: (postId: string, payload: PublishRequest): Promise<Publication> =>
+    run((c) =>
+      c.publishing.publish({ params: { postId }, payload }).pipe(
+        Effect.catchTags({
+          BlogNotSetUp: (e) => Effect.fail(new PublishProblem(e.message, "noBlog")),
+          DraftChanged: () => Effect.fail(new PublishProblem("This post just changed on another device. Check it, then publish again.", "changed")),
+          NothingToPublish: (e) => Effect.fail(new PublishProblem(e.message, "empty")),
+          PostNotFound: () => Effect.fail(new PublishProblem("This post isn't on the server yet. Connect and try again.", "missing"))
+        })
+      )
+    ),
+  unpublish: (postId: string): Promise<void> => run((c) => c.publishing.unpublish({ params: { postId } })),
 
   listFragments: (): Promise<ReadonlyArray<Fragment>> => run((c) => c.fragments.list()),
   saveFragment: (fragmentId: string, payload: FragmentPayload): Promise<Fragment> =>

@@ -1,0 +1,135 @@
+import { THEMES, THEME_LIST } from "@pocketpress/renderer"
+import type { Blog, Publication, ThemeId } from "@pocketpress/schema"
+import { useEffect, useState } from "react"
+import { api, PublishProblem } from "./api.ts"
+import { ago } from "./ago.ts"
+import { BlogForm } from "./BlogForm.tsx"
+
+type State =
+  | { kind: "loading" }
+  | { kind: "offline" }
+  | { kind: "missing" }
+  | { kind: "setup" }
+  | { kind: "ready"; blog: Blog; publication: Publication | null; version: number }
+
+/**
+ * Publish, update or take down one post. Publishing snapshots what the server has, so the sheet
+ * first makes sure this device's edits are there (`prepare`), then publishes exactly the version
+ * it looked at: if another device changed the post meanwhile, the server says so instead.
+ */
+export const PublishSheet = ({ postId, email, prepare, onPublished }: {
+  postId: string
+  email: string
+  /** Save and sync this post. False when it couldn't reach the server. */
+  prepare: () => Promise<boolean>
+  onPublished: (p: Publication | null, blog: Blog) => void
+}) => {
+  const [state, setState] = useState<State>({ kind: "loading" })
+  const [themeId, setThemeId] = useState<ThemeId | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = async () => {
+    setState({ kind: "loading" })
+    setError(null)
+    if (!(await prepare())) return setState({ kind: "offline" })
+    try {
+      const [blog, published, draft] = await Promise.all([api.getBlog(), api.listPublished(), api.getPost(postId)])
+      if (!draft) return setState({ kind: "missing" })
+      if (!blog) return setState({ kind: "setup" })
+      const publication = published.find((p) => p.postId === postId) ?? null
+      setThemeId(publication?.themeId ?? null)
+      setState({ kind: "ready", blog, publication, version: draft.version })
+    } catch {
+      setState({ kind: "offline" })
+    }
+  }
+
+  useEffect(() => {
+    void load()
+  }, [postId])
+
+  if (state.kind === "loading") return <p className="sheet-note">Syncing…</p>
+  if (state.kind === "offline") {
+    return (
+      <>
+        <p className="sheet-note">You're offline. Publishing needs a connection; your post is saved on this device.</p>
+        <button type="button" className="primary-btn" onClick={() => void load()}>Try again</button>
+      </>
+    )
+  }
+  if (state.kind === "missing") return <p className="sheet-note">This post hasn't reached the server yet. Give it a moment, then try again.</p>
+  if (state.kind === "setup") {
+    return (
+      <>
+        <p className="sheet-note">First, name your blog and pick its address. You can change these later.</p>
+        <BlogForm blog={null} email={email} compact onSaved={() => void load()} />
+      </>
+    )
+  }
+
+  const { blog, publication, version } = state
+  const upToDate = publication !== null && publication.draftVersion === version && publication.themeId === themeId
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await f()
+    } catch (err) {
+      if (err instanceof PublishProblem && err.kind === "changed") {
+        await load()
+        setError(err.message)
+      } else {
+        setError(err instanceof PublishProblem ? err.message : "Couldn't reach the server. Try again.")
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+  const publish = () =>
+    run(async () => {
+      const p = await api.publish(postId, { expectedVersion: version, themeId })
+      setState({ ...state, publication: p })
+      onPublished(p, blog)
+    })
+  const unpublish = () => {
+    if (!confirm("Take this post off your blog? You can publish it again at the same address.")) return
+    void run(async () => {
+      await api.unpublish(postId)
+      setState({ ...state, publication: null })
+      onPublished(null, blog)
+    })
+  }
+
+  return (
+    <div className="publish-sheet">
+      <p className="sheet-note publish-status">
+        {publication === null
+          ? <>Not published. It will appear on <strong>{blog.title}</strong>.</>
+          : upToDate
+          ? <>Published {ago(publication.publishedAt)}. Readers see the latest version.</>
+          : <>Published {ago(publication.publishedAt)}. You have changes readers don't see yet.</>}
+      </p>
+      {publication && (
+        <a className="publish-link" href={publication.url} target="_blank" rel="noopener">{publication.url.replace(/^https?:\/\//, "")} ↗</a>
+      )}
+      <div className="field" role="radiogroup" aria-label="Theme for this post">
+        Theme
+        <div className="chips theme-chips">
+          {[null, ...THEME_LIST.map((t) => t.id)].map((id) => (
+            <span key={id ?? "blog"} className={`chip${id === themeId ? " is-active" : ""}`}>
+              <button type="button" className="chip-main" role="radio" aria-checked={id === themeId} onClick={() => setThemeId(id)}>
+                {id === null ? `Blog's (${THEMES[blog.themeId].name})` : THEMES[id].name}
+              </button>
+            </span>
+          ))}
+        </div>
+      </div>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <button type="button" className="primary-btn" disabled={busy || upToDate} onClick={() => void publish()}>
+        {busy ? "Working…" : publication === null ? "Publish" : upToDate ? "Up to date" : "Publish changes"}
+      </button>
+      {publication && <button type="button" className="link-btn unpublish-btn" disabled={busy} onClick={unpublish}>Unpublish</button>}
+    </div>
+  )
+}

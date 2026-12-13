@@ -1,6 +1,6 @@
 import { newId, nowIso } from "@pocketpress/editor"
 import {
-  mergeBlocks, type Block, type Fragment, type FragmentPayload, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
+  mergeBlocks, sameTags, type Block, type Fragment, type FragmentPayload, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
   type SyncResponse
 } from "@pocketpress/schema"
 import {
@@ -211,7 +211,9 @@ export class SyncEngine {
     const order = record.blocks.map((b) => b.id)
     const title = record.title
     const titleChanged = title !== synced.title
-    const { results } = await this.api.sync(postId, { order, ops, ...(titleChanged ? { title } : {}) })
+    const tags = record.tags ?? []
+    const tagsChanged = !sameTags(tags, synced.tags ?? undefined)
+    const { results } = await this.api.sync(postId, { order, ops, ...(titleChanged ? { title } : {}), ...(tagsChanged ? { tags } : {}) })
 
     const now = nowIso()
     await this.store.update(postId, (cur) => {
@@ -238,7 +240,8 @@ export class SyncEngine {
       return {
         ...cur,
         blocks: current,
-        synced: { revs, blocks, order, title: titleChanged ? title : synced.title, remoteVersion: synced.remoteVersion, serverEpoch: epoch }
+        synced: {
+          revs, blocks, order, title: titleChanged ? title : synced.title, tags: tagsChanged ? tags : synced.tags ?? [], remoteVersion: synced.remoteVersion, serverEpoch: epoch }
       }
     })
   }
@@ -263,7 +266,8 @@ export class SyncEngine {
         // Edited here meanwhile: merge, and the next push sends the result.
         const blocks = mergeBlocks(syncedBlocks(cur.synced), cur.blocks, remote.blocks, now)
         const title = cur.title === (cur.synced.title ?? "") ? remote.title : cur.title
-        return { ...cur, title, blocks, synced: incoming.synced }
+        const tags = sameTags(cur.tags, cur.synced.tags ?? undefined) ? remote.tags : cur.tags ?? []
+        return { ...cur, title, tags, blocks, synced: incoming.synced }
       })
     }
 
