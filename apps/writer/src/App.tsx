@@ -36,7 +36,7 @@ const takeSignInToken = (): string | null => {
 
 const SIGN_IN_ERRORS: Record<string, string> = {
   cancelled: "Sign-in was cancelled.",
-  not_allowed: "That account can't sign in to this server.",
+  not_allowed: "Sorry, we couldn't sign you in.",
   unverified_email: "That account's email isn't verified, so it can't be used. Verify it with the provider, or sign in with an emailed link.",
   failed: "Couldn't sign in with that account. Try again, or use an emailed link."
 }
