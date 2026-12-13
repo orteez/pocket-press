@@ -3,6 +3,7 @@ import Bold from "@tiptap/extension-bold"
 import Code from "@tiptap/extension-code"
 import Document from "@tiptap/extension-document"
 import HorizontalRule from "@tiptap/extension-horizontal-rule"
+import HardBreak from "@tiptap/extension-hard-break"
 import Italic from "@tiptap/extension-italic"
 import Link from "@tiptap/extension-link"
 import Text from "@tiptap/extension-text"
@@ -29,6 +30,7 @@ export const pocketPressExtensions = (o: PocketPressExtensionOptions = {}): Arra
       return { blockId: { default: null, rendered: false } }
     }
   }),
+  HardBreak,
   Bold,
   Italic,
   Code,

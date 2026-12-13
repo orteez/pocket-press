@@ -53,3 +53,7 @@
   content: attr(data-placeholder); position: absolute; left: 10px; top: 4px;
   color: #a8a29e; pointer-events: none; font-size: 1.0625rem; line-height: 1.6;
 }
+
+/* Lists: one block, items on separate lines. The markers are decorations before each line. */
+.pp-block[data-block-type="list"] .pp-content { font-size: 1.0625rem; line-height: 1.6; padding-left: 1.4em; white-space: pre-wrap; }
+.pp-marker { display: inline-block; width: 1.4em; margin-left: -1.4em; color: var(--muted, #78716c); user-select: none; -webkit-user-select: none; }

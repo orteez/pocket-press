@@ -24,8 +24,15 @@ type SheetState =
   | { kind: "link" }
 
 const haptic = () => navigator.vibrate?.(8)
-const nextType: Record<TextBlockType, TextBlockType> = { paragraph: "heading", heading: "quote", quote: "paragraph" }
-const typeGlyph: Record<TextBlockType, string> = { paragraph: "¶", heading: "H", quote: "❝" }
+/** What the block-type button cycles through. Lists come in two kinds. */
+type Kind = "paragraph" | "heading" | "quote" | "bullets" | "numbers"
+const nextKind: Record<Kind, Kind> = { paragraph: "heading", heading: "quote", quote: "bullets", bullets: "numbers", numbers: "paragraph" }
+const kindGlyph: Record<Kind, string> = { paragraph: "¶", heading: "H", quote: "❝", bullets: "•", numbers: "1." }
+const kindOf = (type: TextBlockType, ordered: boolean): Kind => (type === "list" ? (ordered ? "numbers" : "bullets") : type)
+const setKind = (editor: { chain: () => { focus: () => { setBlockType: (t: TextBlockType, level?: number, ordered?: boolean) => { run: () => boolean } } } }, kind: Kind) =>
+  kind === "bullets" ? editor.chain().focus().setBlockType("list", 2, false).run()
+  : kind === "numbers" ? editor.chain().focus().setBlockType("list", 2, true).run()
+  : editor.chain().focus().setBlockType(kind).run()
 
 type Load = { kind: "loading" } | { kind: "ready"; record: PostRecord } | { kind: "missing"; offline: boolean }
 
@@ -206,7 +213,10 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         bold: e.isActive("bold"),
         italic: e.isActive("italic"),
         hasSelection: !empty && $from.sameParent(e.state.selection.$to),
-        blockType: (block?.type.name === "variantBlock" ? block.attrs.blockType : "paragraph") as TextBlockType,
+        kind: kindOf(
+          (block?.type.name === "variantBlock" ? block.attrs.blockType : "paragraph") as TextBlockType,
+          block?.type.name === "variantBlock" && block.attrs.ordered === true
+        ),
         blockId: (block?.attrs.blockId ?? null) as string | null,
         canUndo: e.can().undo(),
         canRedo: e.can().redo(),
@@ -310,8 +320,8 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         <nav className="toolbar" style={{ bottom: inset }} onPointerDown={keep} onMouseDown={keep} aria-label="Formatting">
           <button type="button" className={ui.bold ? "is-on" : ""} onClick={() => editor.chain().focus().toggleBold().run()} aria-label="Bold"><b>B</b></button>
           <button type="button" className={ui.italic ? "is-on" : ""} onClick={() => editor.chain().focus().toggleItalic().run()} aria-label="Italic"><i>I</i></button>
-          <button type="button" onClick={() => editor.chain().focus().setBlockType(nextType[ui.blockType]).run()} aria-label="Change block type">
-            {typeGlyph[ui.blockType]}
+          <button type="button" onClick={() => setKind(editor, nextKind[ui.kind])} aria-label="Change block type">
+            {kindGlyph[ui.kind]}
           </button>
           <span className="toolbar-sep" />
           <button type="button" className={ui.link ? "is-on" : ""} disabled={!ui.hasSelection && !ui.link} onClick={() => setSheet({ kind: "link" })} aria-label="Link">🔗</button>

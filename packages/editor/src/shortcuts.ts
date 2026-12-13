@@ -4,7 +4,8 @@ import { Plugin, PluginKey } from "@tiptap/pm/state"
 /**
  * Typing conveniences, as one plugin on the text-input path:
  *
- * - `# ` / `## ` give a heading, `### ` a smaller one, `> ` a quote, at the start of a plain paragraph
+ * - `# ` / `## ` give a heading, `### ` a smaller one, `> ` a quote, `- ` or `* ` a bulleted list and
+ *   `1. ` a numbered one, at the start of a plain paragraph
  * - curly quotes, `--` → —, `...` → …
  *
  * Tiptap's own input rules can't be used here: it dispatches the typed character first and
@@ -34,6 +35,12 @@ export const TypingShortcuts = Extension.create({
             if (text === " " && from === to && block.attrs.blockType === "paragraph") {
               const heading = /^(#{1,3})$/.exec(before)
               const quote = before === ">"
+              const bullet = before === "-" || before === "*"
+              const numbered = /^\d{1,3}[.)]$/.test(before)
+              if (bullet || numbered) {
+                editor.chain().deleteRange({ from: $from.start(), to: from }).setBlockType("list", 2, numbered).run()
+                return true
+              }
               if (heading || quote) {
                 // `#` is a big heading in markdown, but a post's title is its own field: `#` and
                 // `##` both give the section heading, `###` the smaller one.

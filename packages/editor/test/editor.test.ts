@@ -204,3 +204,88 @@ describe("normalizeHref", () => {
     }
   })
 })
+
+describe("lists", () => {
+  const listBlock = (text: string, ordered = false): Block => ({
+    id: "l1", type: "list", ...(ordered ? { attrs: { ordered: true } } : {}), rev: 0, activeId: "lv",
+    variants: [{ id: "lv", source: "human", createdAt: t, content: [{ text }] }]
+  })
+  const withList = (text: string, ordered = false) => {
+    editor?.destroy()
+    const e = (editor = new Editor({ extensions: pocketPressExtensions(), content: blocksToDoc([listBlock(text, ordered)]) }))
+    return e
+  }
+  /** Run the shortcut keymap the way a key press does. */
+  const press = (e: Editor, key: "Enter" | "Backspace") =>
+    e.view.someProp("handleKeyDown", (f) => f(e.view, new KeyboardEvent("keydown", { key })))
+
+  it("round-trips items separated by newlines, with their marks, and the numbered flag", () => {
+    const b: Block = { ...listBlock("one\n", true), variants: [{ id: "lv", source: "human", createdAt: t, content: [
+      { text: "one\n" }, { text: "two", marks: [{ type: "bold" }] }, { text: "\nthree" }
+    ] }] }
+    const e = (editor = new Editor({ extensions: pocketPressExtensions(), content: blocksToDoc([b]) }))
+    expect(docToBlocks(e.state.doc)).toEqual([b])
+  })
+
+  it("Enter adds an item", () => {
+    const e = withList("one")
+    e.commands.focus("end")
+    press(e, "Enter")
+    e.view.dispatch(e.state.tr.insertText("two"))
+    const out = docToBlocks(e.state.doc)
+    expect(out).toHaveLength(1)
+    expect(out[0]!.variants[0]!.content).toEqual([{ text: "one\ntwo" }])
+  })
+
+  it("Enter on an empty last item leaves the list for a new paragraph", () => {
+    const e = withList("one\n")
+    e.commands.focus("end")
+    press(e, "Enter")
+    const out = docToBlocks(e.state.doc)
+    expect(out.map((b) => b.type)).toEqual(["list", "paragraph"])
+    expect(out[0]!.variants[0]!.content).toEqual([{ text: "one" }])
+    expect(out[1]!.variants[0]!.content).toEqual([])
+  })
+
+  it("Enter on a list with nothing in it turns it back into a paragraph", () => {
+    const e = withList("")
+    e.commands.focus("end")
+    press(e, "Enter")
+    expect(docToBlocks(e.state.doc).map((b) => b.type)).toEqual(["paragraph"])
+  })
+
+  it("Backspace at the start turns the list into a paragraph and keeps the text", () => {
+    const e = withList("one\ntwo")
+    e.commands.focus("start")
+    press(e, "Backspace")
+    const b = docToBlocks(e.state.doc)[0]!
+    expect(b.type).toBe("paragraph")
+    expect(b.variants[0]!.content).toEqual([{ text: "one\ntwo" }])
+  })
+
+  it("`- ` and `1. ` at the start of a paragraph start a list", () => {
+    for (const [md, ordered] of [["- ", false], ["* ", false], ["1. ", true]] as const) {
+      const e = typing()
+      typeText(e, `${md}milk`)
+      const b = docToBlocks(e.state.doc)[0]!
+      expect(b, md).toMatchObject({ type: "list", variants: [{ content: [{ text: "milk" }] }] })
+      expect(b.attrs?.ordered === true, md).toBe(ordered)
+    }
+  })
+
+  it("draws one marker per item, numbered when ordered", () => {
+    const e = withList("a\nb\nc", true)
+    const markers = [...e.view.dom.querySelectorAll(".pp-marker")].map((m) => m.textContent)
+    expect(markers).toEqual(["1.", "2.", "3."])
+    expect([...withList("a\nb").view.dom.querySelectorAll(".pp-marker")].map((m) => m.textContent)).toEqual(["•", "•"])
+  })
+
+  it("each list block keeps its own versions, with their own items", () => {
+    const e = withList("one\ntwo")
+    e.commands.focus("end")
+    e.commands.addVariant()
+    e.view.dispatch(e.state.tr.insertText("!"))
+    const b = docToBlocks(e.state.doc)[0]!
+    expect(b.variants.map((v) => v.content.map((r) => r.text).join(""))).toEqual(["one\ntwo", "one\ntwo!"])
+  })
+})
