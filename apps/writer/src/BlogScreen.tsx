@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { useAccount } from "./account.tsx"
 import { api } from "./api.ts"
 import { BlogForm } from "./BlogForm.tsx"
+import { SeriesManager } from "./SeriesManager.tsx"
 
 type Load = { kind: "loading" } | { kind: "offline" } | { kind: "ready"; blog: Blog | null }
 
@@ -46,6 +47,7 @@ export const BlogScreen = ({ onBack }: { onBack: () => void }) => {
                 setSaved(true)
               }} />
             {saved && <p className="notice" role="status">Saved.</p>}
+            {load.blog && <SeriesManager />}
           </>
         )}
       </main>

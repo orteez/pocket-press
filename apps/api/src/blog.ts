@@ -1,5 +1,5 @@
 import {
-  renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, themeCss, excerpt, type BlogInfo
+  renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, renderSeriesPage, themeCss, excerpt, type BlogInfo, type SeriesPlace
 } from "@pocketpress/renderer"
 import { isValidHandle, tagSlug, type ThemeId } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
@@ -113,9 +113,20 @@ export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: stri
   const entry = (p: Published) => ({
     title: p.publication.title, slug: p.publication.slug, excerpt: excerpt(p.revision.blocks), publishedAt: p.publication.publishedAt
   })
+  const allSeries = yield* publishing.listSeries(userId)
+  /** A series' live posts in reading order: oldest first. */
+  const partsOf = (seriesId: string) =>
+    live.filter((p) => p.publication.seriesId === seriesId).sort((a, b) => a.publication.publishedAt.localeCompare(b.publication.publishedAt))
   const page404 = () => respond(request, renderNotFoundPage({ themeId: theme, blog }), { contentType: HTML, status: 404, themeId: theme })
 
-  if (path === "/") return respond(request, renderIndexPage({ themeId: theme, blog, posts: live.map(entry) }), { contentType: HTML, themeId: theme })
+  if (path === "/") {
+    // A series with nothing live isn't shown.
+    const series = allSeries.flatMap((s) => {
+      const postCount = partsOf(s.seriesId).length
+      return postCount > 0 ? [{ title: s.title, slug: s.slug, description: s.description, postCount }] : []
+    })
+    return respond(request, renderIndexPage({ themeId: theme, blog, posts: live.map(entry), series }), { contentType: HTML, themeId: theme })
+  }
 
   if (path === "/feed.xml") {
     const posts = live.slice(0, FEED_SIZE).map((p) => ({ ...p.publication, blocks: p.revision.blocks }))
@@ -139,14 +150,36 @@ export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: stri
     return respond(request, renderIndexPage({ themeId: theme, blog, posts: tagged.map(entry), tag: name }), { contentType: HTML, themeId: theme })
   }
 
+  if (segments.length === 2 && segments[0] === "series") {
+    const found = yield* publishing.seriesBySlug(userId, segments[1]!)
+    if (Option.isNone(found)) return page404()
+    const parts = partsOf(found.value.seriesId)
+    if (parts.length === 0) return page404()
+    return respond(
+      request,
+      renderSeriesPage({ themeId: theme, blog, series: found.value, posts: parts.map(entry) }),
+      { contentType: HTML, themeId: theme }
+    )
+  }
+
   if (segments.length === 1) {
     const post = yield* publishing.liveBySlug(userId, segments[0]!)
     if (Option.isNone(post)) return page404()
     const { publication: pub, revision } = post.value
     const themeId = pub.themeId ?? theme
+    const seriesRecord = allSeries.find((s) => s.seriesId === pub.seriesId)
+    const parts = seriesRecord ? partsOf(seriesRecord.seriesId) : []
+    const at = parts.findIndex((p) => p.publication.postId === pub.postId)
+    const pick = (p: Published | undefined) => (p ? { title: p.publication.title, slug: p.publication.slug } : undefined)
+    const previous = pick(parts[at - 1])
+    const next = pick(parts[at + 1])
+    const place: SeriesPlace | undefined = seriesRecord && at >= 0
+      ? { title: seriesRecord.title, slug: seriesRecord.slug, number: at + 1, total: parts.length, ...(previous ? { previous } : {}), ...(next ? { next } : {}) }
+      : undefined
     const html = renderPostPage({
       themeId, blog,
-      post: { title: pub.title, slug: pub.slug, tags: pub.tags, blocks: revision.blocks, publishedAt: pub.publishedAt, updatedAt: pub.updatedAt }
+      post: { title: pub.title, slug: pub.slug, tags: pub.tags, blocks: revision.blocks, publishedAt: pub.publishedAt, updatedAt: pub.updatedAt },
+      ...(place ? { series: place } : {})
     })
     return respond(request, html, { contentType: HTML, themeId })
   }
