@@ -2,7 +2,7 @@
 import { Editor } from "@tiptap/core"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Block, Variant } from "@pocketpress/schema"
-import { blocksToDoc, classify, commitStep, docToBlocks, findAlt, pocketPressExtensions } from "../src/index.ts"
+import { blocksToDoc, classify, commitStep, docToBlocks, findAlt, normalizeHref, pocketPressExtensions } from "../src/index.ts"
 
 const t = "2026-01-01T00:00:00.000Z"
 const v = (id: string, text: string, source: "human" | "ai" = "human"): Variant => ({ id, content: [{ text }], source, createdAt: t })
@@ -132,5 +132,75 @@ describe("swipe classification", () => {
     expect(commitStep(120, 400, 0.1)).toBe(-1)
     expect(commitStep(-40, 400, 0.1)).toBe(0)
     expect(commitStep(-40, 400, 0.9)).toBe(1)
+  })
+})
+
+/** Type text one character at a time, the way the keyboard does (so input rules run). */
+const typeText = (e: Editor, text: string) => {
+  for (const ch of text) {
+    const { from, to } = e.state.selection
+    const handled = e.view.someProp("handleTextInput", (f) => f(e.view, from, to, ch, () => e.state.tr))
+    if (!handled) e.view.dispatch(e.state.tr.insertText(ch, from, to))
+  }
+}
+const emptyDoc = (): Block[] => [{ id: "n1", type: "paragraph", variants: [v("nv", "")], activeId: "nv", rev: 0 }]
+const typing = () => {
+  const e = (editor = new Editor({ extensions: pocketPressExtensions(), content: blocksToDoc(emptyDoc()) }))
+  e.commands.focus("end")
+  return e
+}
+
+describe("typing shortcuts", () => {
+  it("turns # and ## into a heading and ### into a smaller one", () => {
+    for (const [md, level] of [["# ", 2], ["## ", 2], ["### ", 3]] as const) {
+      editor?.destroy()
+      const e = typing()
+      typeText(e, `${md}Title`)
+      expect(docToBlocks(e.state.doc)[0]).toMatchObject({ type: "heading", attrs: { level }, variants: [{ content: [{ text: "Title" }] }] })
+    }
+  })
+
+  it("turns > into a quote, and only at the start of a plain paragraph", () => {
+    const e = typing()
+    typeText(e, "> Hello")
+    expect(docToBlocks(e.state.doc)[0]).toMatchObject({ type: "quote", variants: [{ content: [{ text: "Hello" }] }] })
+    editor?.destroy()
+    const f = typing()
+    typeText(f, "a > b")
+    expect(docToBlocks(f.state.doc)[0]).toMatchObject({ type: "paragraph", variants: [{ content: [{ text: "a > b" }] }] })
+  })
+
+  it("makes curly quotes, em dashes and ellipses", () => {
+    const e = typing()
+    typeText(e, `She said "hi" -- it's fine...`)
+    expect(docToBlocks(e.state.doc)[0]!.variants[0]!.content[0]!.text).toBe("She said “hi” — it’s fine…")
+  })
+
+  it("leaves other Typography rewrites off", () => {
+    const e = typing()
+    typeText(e, "1/2 (c) ->")
+    expect(docToBlocks(e.state.doc)[0]!.variants[0]!.content[0]!.text).toBe("1/2 (c) ->")
+  })
+
+  it("keeps block ids and revs consistent after a shortcut", () => {
+    const e = typing()
+    typeText(e, "# Hi")
+    const b = docToBlocks(e.state.doc)[0]!
+    expect(b.id).toBe("n1")
+    expect(b.rev).toBeGreaterThan(0)
+  })
+})
+
+describe("normalizeHref", () => {
+  it("adds https, turns emails into mailto, keeps web links", () => {
+    expect(normalizeHref("example.com/post")).toEqual({ href: "https://example.com/post" })
+    expect(normalizeHref(" https://a.co/x?y=1 ")).toEqual({ href: "https://a.co/x?y=1" })
+    expect(normalizeHref("me@example.com")).toEqual({ href: "mailto:me@example.com" })
+    expect(normalizeHref("example.com:8080/x")).toEqual({ href: "https://example.com:8080/x" })
+  })
+  it("refuses other schemes, spaces and nonsense", () => {
+    for (const bad of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,x", "ftp://a.co", "a b.com", "", "word"]) {
+      expect(normalizeHref(bad), bad).toHaveProperty("error")
+    }
   })
 })

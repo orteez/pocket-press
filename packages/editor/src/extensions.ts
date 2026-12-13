@@ -7,6 +7,7 @@ import Italic from "@tiptap/extension-italic"
 import Link from "@tiptap/extension-link"
 import Text from "@tiptap/extension-text"
 import { Placeholder, UndoRedo } from "@tiptap/extensions"
+import { TypingShortcuts } from "./shortcuts.ts"
 import { AltMark, type AltMarkOptions } from "./alt-mark.ts"
 import { VariantBlock, type VariantBlockOptions } from "./variant-block.ts"
 
@@ -33,6 +34,7 @@ export const pocketPressExtensions = (o: PocketPressExtensionOptions = {}): Arra
   Code,
   Link.configure({ openOnClick: false, autolink: true }),
   AltMark.configure(o.onOpen ? { onOpen: o.onOpen } : {}),
+  TypingShortcuts,
   UndoRedo,
   Placeholder.configure({ placeholder: o.placeholder ?? "Write something…" })
 ]

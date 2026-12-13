@@ -21,6 +21,8 @@ Short records of choices made while building, newest last. Open questions for th
 - An `alt` span's visible text is the truth for its active option, so editing the phrase in place updates that option.
 - Swipe rules are in `packages/editor/src/gesture.ts` (touch only; locks only on a clearly horizontal move before long-press and with no selection; `touch-action: pan-y`). Desktop and accessibility fallback: ‹ › buttons on each multi-version block and Alt+←/→.
 - Ids use `crypto.getRandomValues`, not `randomUUID`, because the latter is missing over plain http on a LAN IP, which is how a phone reaches the dev server.
+- **Typing shortcuts are our own plugin** (`packages/editor/src/shortcuts.ts`), not Tiptap input rules: `# `/`## `/`### `/`> ` at the start of a plain paragraph, curly quotes, `--` → —, `...` → …. Tiptap dispatches the typed character first and gives up if the document then differs, and the integrity plugin always bumps `rev` right after, so no Tiptap input rule (including bold's `**x**`) ever applies in this editor. Fixing that for inline markdown means deciding when `rev` is bumped; not done.
+- Links: the toolbar Link button opens a sheet; `normalizeHref` adds `https://`, turns an email into `mailto:` and refuses other schemes. Lists are not built: a list block would need per-item variants, which is a design question first.
 
 ## 2026-12-12: Backend runtime is Node
 - Owner's call: **Node** (not Bun) for `apps/api` and `apps/blog`, using Effect's Node platform (`@effect/platform-node`).

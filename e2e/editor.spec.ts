@@ -175,6 +175,71 @@ test("an edit survives leaving with the browser's back, before the autosave paus
   await expect(block(page, "b_quote")).toContainText("(kept)")
 })
 
+/** A fresh empty block after the intro, with the caret in it. */
+const newBlock = async (page: import("@playwright/test").Page) => {
+  await typeAtEnd(page, "b_intro", "")
+  await page.keyboard.press("Enter")
+}
+
+test("markdown at the start of a line makes headings and quotes", async ({ device }) => {
+  const page = await openDemo(device)
+  await newBlock(page)
+  await page.keyboard.type("## Coffee")
+  await expect(page.locator('.pp-block[data-block-type="heading"]', { hasText: "Coffee" })).toHaveCount(1)
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("> Slow down")
+  await expect(page.locator('.pp-block[data-block-type="quote"]', { hasText: "Slow down" })).toHaveCount(1)
+  await expect(page.locator(".pp-block", { hasText: "## " })).toHaveCount(0)
+})
+
+test("quotes, dashes and ellipses come out typographic", async ({ device }) => {
+  const page = await openDemo(device)
+  await newBlock(page)
+  await page.keyboard.type(`She said "wait" -- it's late...`)
+  await expect(page.locator(".pp-block", { hasText: "She said" }).locator(".pp-content")).toHaveText("She said “wait” — it’s late…")
+})
+
+test("a link can be added from the toolbar, changed and removed", async ({ device }) => {
+  const page = await openDemo(device)
+  await newBlock(page)
+  await page.keyboard.type("read the docs")
+  await page.keyboard.press("Shift+Home")
+  await page.getByRole("button", { name: "Link" }).tap()
+  const sheet = page.locator(".sheet-root.is-open")
+  await sheet.getByLabel("Link address").fill("javascript:alert(1)")
+  await sheet.getByRole("button", { name: "Add" }).tap()
+  await expect(sheet.getByRole("alert")).toContainText("Only web and email")
+  await sheet.getByLabel("Link address").fill("example.com/docs")
+  await sheet.getByRole("button", { name: "Add" }).tap()
+  const fresh = page.locator(".pp-block", { hasText: "read the docs" })
+  await expect(fresh.locator("a")).toHaveAttribute("href", "https://example.com/docs")
+
+  await fresh.locator("a").click()
+  await page.getByRole("button", { name: "Link" }).tap()
+  await page.locator(".sheet-root.is-open").getByRole("button", { name: "Remove link" }).tap()
+  await expect(fresh.locator("a")).toHaveCount(0)
+})
+
+test("Redo brings back what Undo took away", async ({ device }) => {
+  const page = await openDemo(device)
+  await newBlock(page)
+  await page.keyboard.type("temporary")
+  const fresh = page.locator(".pp-block", { hasText: "temporary" })
+  await page.getByRole("button", { name: "Undo" }).tap()
+  await expect(page.locator(".pp-block", { hasText: "temporary" })).toHaveCount(0)
+  await page.getByRole("button", { name: "Redo" }).tap()
+  await expect(fresh).toHaveCount(1)
+})
+
+test("the word count follows the text", async ({ device }) => {
+  const page = await openDemo(device)
+  const count = page.locator(".word-count")
+  const before = Number((await count.innerText()).split(" ")[0])
+  await newBlock(page)
+  await page.keyboard.type("three small words")
+  await expect(count).toHaveText(`${before + 3} words`)
+})
+
 test("a sheet takes focus, keeps Tab inside, and gives focus back on Escape", async ({ device }) => {
   const page = await openDemo(device)
   await block(page, "b_alt").locator(".pp-alt").first().tap()
