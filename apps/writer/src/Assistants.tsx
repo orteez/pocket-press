@@ -1,11 +1,13 @@
 import type { AccessToken, NewAccessToken } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
+import { useConfirm } from "./Confirm.tsx"
 import { api, AuthProblem } from "./api.ts"
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 
 /** Access tokens for assistants that connect over MCP. */
 export const Assistants = ({ onBack }: { onBack: () => void }) => {
+  const [ask, confirmSheet] = useConfirm()
   const [tokens, setTokens] = useState<ReadonlyArray<AccessToken> | null>(null)
   const [name, setName] = useState("Claude")
   const [created, setCreated] = useState<NewAccessToken | null>(null)
@@ -35,7 +37,7 @@ export const Assistants = ({ onBack }: { onBack: () => void }) => {
   }
 
   const revoke = async (t: AccessToken) => {
-    if (!confirm(`Revoke “${t.name}”? Assistants using it stop working right away.`)) return
+    if (!(await ask({ title: `Revoke “${t.name}”?`, message: "Assistants using it stop working right away.", action: "Revoke" }))) return
     try {
       await api.revokeToken(t.tokenId)
       if (created?.tokenId === t.tokenId) setCreated(null)
@@ -123,6 +125,7 @@ export const Assistants = ({ onBack }: { onBack: () => void }) => {
           </ul>
         )}
       </main>
+      {confirmSheet}
     </div>
   )
 }

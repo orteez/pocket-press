@@ -239,3 +239,17 @@ test("the word count follows the text", async ({ device }) => {
   await page.keyboard.type("three small words")
   await expect(count).toHaveText(`${before + 3} words`)
 })
+
+test("a sheet takes focus, keeps Tab inside, and gives focus back on Escape", async ({ device }) => {
+  const page = await openDemo(device)
+  await block(page, "b_alt").locator(".pp-alt").first().tap()
+  const sheet = page.locator(".sheet-root.is-open .sheet")
+  await expect(sheet).toBeFocused()
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press("Tab")
+    expect(await sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  }
+  await page.keyboard.press("Escape")
+  await expect(page.locator(".sheet-root.is-open")).toHaveCount(0)
+  expect(await page.evaluate(() => document.activeElement?.closest(".sheet") ?? null)).toBeNull()
+})

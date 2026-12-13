@@ -299,3 +299,29 @@ describe("markAlternatives", () => {
     expect(Option.isNone(markAlternatives([{ text: "a b" }, { text: "old" }], "bold", ["x"]))).toBe(true)
   })
 })
+
+describe("sync request limits", () => {
+  const post = async (limits: Array<{ name: string; body: unknown }>) => {
+    const { writer, call } = makeApp()
+    const w = await writer("a@b.co")
+    const out: Record<string, number> = {}
+    for (const l of limits) out[l.name] = (await call("POST", "/api/posts/p1/sync", { body: l.body, headers: { cookie: w.cookie } })).status
+    return out
+  }
+  const op = (b: ReturnType<typeof block>, over: Record<string, unknown> = {}) => ({ opId: "o", blockId: b.id, baseRev: 0, block: b, ...over })
+
+  it("refuses requests that are malformed or oversized, and accepts a normal one", async () => {
+    const b = block("b1", "hello")
+    const status = await post([
+      { name: "ok", body: { order: ["b1"], ops: [op(b)] } },
+      { name: "idMismatch", body: { order: ["b1"], ops: [op(b, { blockId: "other" })] } },
+      { name: "noActive", body: { order: ["b1"], ops: [op({ ...b, activeId: "missing" })] } },
+      { name: "negativeRev", body: { order: ["b1"], ops: [op(b, { baseRev: -1 })] } },
+      { name: "hugeTitle", body: { title: "x".repeat(301), order: [], ops: [] } },
+      { name: "hugeBlock", body: { order: ["b1"], ops: [op(block("b1", "x".repeat(100_001)))] } },
+      { name: "tooManyOps", body: { order: [], ops: Array.from({ length: 501 }, (_, i) => op(block(`b${i}`, "x"), { opId: `o${i}` })) } }
+    ])
+    expect(status.ok).toBe(200)
+    for (const k of Object.keys(status).filter((k) => k !== "ok")) expect(status[k], k).toBe(400)
+  })
+})

@@ -133,3 +133,11 @@ export const sessionCookie = async (page: Page) => {
 export const apiAs = (server: TestServer, page: Page) =>
   async <T = unknown>(path: string, init: RequestInit = {}) =>
     server.api<T>(path, { ...init, headers: { ...init.headers as Record<string, string>, cookie: await sessionCookie(page) } })
+
+/** Answer the app's confirmation sheet (it replaces `window.confirm`). */
+export const confirmSheet = async (page: Page, answer: string | "Cancel") => {
+  const sheet = page.locator(".sheet-root.is-open .confirm-actions")
+  await expect(sheet).toBeVisible()
+  await sheet.getByRole("button", { name: answer, exact: true }).click()
+  await expect(page.locator(".confirm-actions")).toBeHidden()
+}

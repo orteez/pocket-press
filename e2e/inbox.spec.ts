@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test"
-import { apiAs, expect, openList, test } from "./fixtures.ts"
+import { apiAs, expect, openList, test, confirmSheet } from "./fixtures.ts"
 
 interface Fragment { fragmentId: string; text: string; usedIn: string | null }
 interface Draft { blocks: Array<{ variants: Array<{ content: Array<{ text: string }> }> }> }
@@ -138,8 +138,8 @@ test("fragments sync between phones, deletes too", async ({ device }) => {
   const b = await device()
   await b.goto("/?view=inbox")
   await expect(fragmentTexts(b)).toHaveText(["Written on A"])
-  b.once("dialog", (d) => void d.accept())
   await b.getByRole("button", { name: "Delete “Written on A”" }).click()
+  await confirmSheet(b, "Delete")
   await expect(b.getByText("Nothing waiting.")).toBeVisible()
 
   await a.getByRole("button", { name: "Done" }).click()
