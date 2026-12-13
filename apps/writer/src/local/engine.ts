@@ -213,7 +213,14 @@ export class SyncEngine {
     const titleChanged = title !== synced.title
     const tags = record.tags ?? []
     const tagsChanged = !sameTags(tags, synced.tags ?? undefined)
-    const { results } = await this.api.sync(postId, { order, ops, ...(titleChanged ? { title } : {}), ...(tagsChanged ? { tags } : {}) })
+    const { results, post } = await this.api.sync(postId, { order, ops, ...(titleChanged ? { title } : {}), ...(tagsChanged ? { tags } : {}) })
+    // The server's version goes up by one per sync that changed something. If it moved by
+    // exactly that and everything was accepted, the server now holds just what we have, so
+    // remember its version and skip downloading our own push. Anything else means another
+    // device wrote too: keep the old version so the next pull fetches the post.
+    const before = synced.remoteVersion ?? 0
+    const ownVersion = results.every((r) => r.status === "Accepted") && (post.version === before + 1 || post.version === synced.remoteVersion)
+    const remoteVersion = ownVersion ? post.version : synced.remoteVersion
 
     const now = nowIso()
     await this.store.update(postId, (cur) => {
@@ -241,7 +248,7 @@ export class SyncEngine {
         ...cur,
         blocks: current,
         synced: {
-          revs, blocks, order, title: titleChanged ? title : synced.title, tags: tagsChanged ? tags : synced.tags ?? [], remoteVersion: synced.remoteVersion, serverEpoch: epoch }
+          revs, blocks, order, title: titleChanged ? title : synced.title, tags: tagsChanged ? tags : synced.tags ?? [], remoteVersion, serverEpoch: epoch }
       }
     })
   }

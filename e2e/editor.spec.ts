@@ -1,4 +1,4 @@
-import { apiAs, block, blockText, expect, openList, openPost, swipe, test } from "./fixtures.ts"
+import { apiAs, block, blockText, expect, openList, openPost, swipe, test, typeAtEnd } from "./fixtures.ts"
 
 
 const openDemo = async (device: () => Promise<import("@playwright/test").Page>) => {
@@ -140,4 +140,37 @@ test("preview switches between themes", async ({ device, allowErrors }) => {
   await expect.poll(bg).not.toBe(paper)
   // The preview runs no scripts and can't reach the app.
   await expect(page.locator(".preview-frame")).toHaveAttribute("sandbox", "")
+})
+
+test("the versions sheet updates as soon as a version is deleted", async ({ device }) => {
+  const page = await openDemo(device)
+  await block(page, "b_intro").locator(".pp-label").tap()
+  const sheet = page.locator(".sheet-root.is-open")
+  const picks = sheet.locator(".variant-pick")
+  const before = await picks.count()
+  // Twice: after the first edit nothing else re-renders the screen (undo is already on), and
+  // the check comes before the autosave would.
+  await sheet.getByRole("button", { name: "Delete this version" }).first().tap()
+  await expect(picks).toHaveCount(before - 1, { timeout: 300 })
+  await sheet.getByRole("button", { name: "Delete this version" }).first().tap()
+  await expect(picks).toHaveCount(before - 2, { timeout: 300 })
+})
+
+test("the alternatives sheet updates as soon as an option is removed", async ({ device }) => {
+  const page = await openDemo(device)
+  await block(page, "b_alt").locator(".pp-alt").first().tap()
+  const sheet = page.locator(".sheet-root.is-open")
+  await sheet.getByRole("button", { name: "Remove “on its own terms”" }).tap()
+  await expect(sheet.locator(".chip-main")).toHaveText(["slowly", "unhurried"], { timeout: 300 })
+  await sheet.getByRole("button", { name: "Remove “unhurried”" }).tap()
+  await expect(sheet.locator(".chip-main")).toHaveText(["slowly"], { timeout: 300 })
+})
+
+test("an edit survives leaving with the browser's back, before the autosave pause", async ({ device }) => {
+  const page = await openDemo(device)
+  await typeAtEnd(page, "b_quote", " (kept)")
+  await page.goBack()
+  await page.locator(".posts-list").waitFor()
+  await openPost(page, "Welcome to PocketPress")
+  await expect(block(page, "b_quote")).toContainText("(kept)")
 })

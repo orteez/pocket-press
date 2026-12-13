@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core"
+import { useEditorState } from "@tiptap/react"
 import { variantNodeToBlock } from "@pocketpress/editor"
 import { MAX_VARIANTS, plainText, type Variant } from "@pocketpress/schema"
 
@@ -23,10 +24,17 @@ export const VariantSheet = ({ editor, blockId, limit, onDone }: {
   limit: boolean
   onDone: () => void
 }) => {
-  const pos = findBlockPos(editor, blockId)
-  const node = pos === null ? null : editor.state.doc.nodeAt(pos)
-  if (pos === null || !node) return <p className="sheet-empty">Block not found.</p>
-  const block = variantNodeToBlock(node)
+  // The editor doesn't re-render React on its own changes; follow the block so a dropped
+  // version disappears from this list at once.
+  const block = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      const pos = findBlockPos(e, blockId)
+      const node = pos === null ? null : e.state.doc.nodeAt(pos)
+      return node ? variantNodeToBlock(node) : null
+    }
+  })
+  if (!block) return <p className="sheet-empty">Block not found.</p>
 
   const choose = (id: string) => {
     const p = findBlockPos(editor, blockId)

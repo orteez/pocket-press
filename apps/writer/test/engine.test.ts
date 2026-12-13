@@ -272,6 +272,31 @@ describe("SyncEngine", () => {
     expect(server.calls).toEqual(["list"])
   })
 
+  it("does not download its own push again", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const id = await store.create("A", [block("a", "A")])
+    await engine.syncNow()
+    const rec = (await store.get(id))!
+    await store.saveEdit(id, "A", [edit(rec.blocks[0]!, "A2")])
+    server.calls = []
+    await engine.syncNow()
+    expect(server.calls.filter((c) => c.startsWith("get"))).toEqual([])
+  })
+
+  it("still downloads a post another device changed before this push landed", async () => {
+    const server = new FakeServer()
+    const { store, engine } = await device(server)
+    const id = await store.create("T", [block("a", "A"), block("b", "B")])
+    await engine.syncNow()
+    const onServer = (await server.get(id))!
+    await server.write(id, { order: ["a", "b"], ops: [{ opId: "x", blockId: "b", baseRev: onServer.blocks[1]!.rev, block: edit(onServer.blocks[1]!, "B elsewhere") }] })
+    const rec = (await store.get(id))!
+    await store.saveEdit(id, "T", [edit(rec.blocks[0]!, "A here"), rec.blocks[1]!])
+    await engine.syncNow()
+    expect(texts((await store.get(id))!.blocks)).toEqual(["A here", "B elsewhere"])
+  })
+
   it("seeds the demo post once, and not next to existing posts", async () => {
     const server = new FakeServer()
     const store = await LocalStore.open(`seed${++n}`)

@@ -167,15 +167,32 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     if (id) setSheet({ kind: "variants", blockId: id, limit })
   }
 
-  useEffect(() => () => window.clearTimeout(saveTimer.current), [])
+  // Leaving the editor some other way than the back button (the browser's back, a link):
+  // write pending edits instead of dropping them with the timer. useEditor destroys the
+  // editor after this runs, so its document is still there to read.
+  useEffect(() => () => {
+    window.clearTimeout(saveTimer.current)
+    if (!dirty.current || editor.isDestroyed) return
+    dirty.current = false
+    const blocks = docToBlocks(editor.state.doc)
+    void store.saveEdit(postId, titleRef.current, blocks, base.current).then(() => engine.kick())
+  }, [])
 
-  // Leaving the app: write pending edits now, not in 600 ms.
+  // Leaving the app: write pending edits now, not in 600 ms. pagehide covers closing the tab
+  // or reloading, which don't always fire visibilitychange first.
   useEffect(() => {
     const flush = () => {
       if (document.visibilityState === "hidden" && dirty.current) void saveNow()
     }
+    const leave = () => {
+      if (dirty.current) void saveNow()
+    }
     document.addEventListener("visibilitychange", flush)
-    return () => document.removeEventListener("visibilitychange", flush)
+    window.addEventListener("pagehide", leave)
+    return () => {
+      document.removeEventListener("visibilitychange", flush)
+      window.removeEventListener("pagehide", leave)
+    }
   }, [])
 
   const ui = useEditorState({

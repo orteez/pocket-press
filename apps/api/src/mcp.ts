@@ -182,12 +182,32 @@ const ToolHandlers = PocketPressTools.toLayer(
       if (block.type === "divider") return yield* new ToolError({ message: "Dividers have no text." })
       return block
     })
-    /** Write one changed block through the same per-block rule as devices, so nothing is lost. */
-    const save = Effect.fnUntraced(function* (postId: string, before: Block, after: Block) {
-      const { results } = yield* store.sync(yield* owner, postId, {
-        ops: [{ opId: id("op_mcp_"), blockId: before.id, baseRev: before.rev, block: after }]
-      }).pipe(Effect.mapError(() => new ToolError({ message: `No post ${postId}.` })))
-      return results[0]!.block
+    /**
+     * Change one block, compare-and-set: read it, let `change` build the new block from what's
+     * there now, and write it only if nobody changed the block meanwhile; otherwise read again.
+     * A device editing at the same moment never loses its text, and the assistant's addition
+     * never lands on (or gets dropped by) text it didn't see. `change` may return the block
+     * unchanged to mean "nothing to write".
+     */
+    const edit = Effect.fnUntraced(function* <A>(
+      postId: string,
+      blockId: string,
+      change: (block: Block) => Effect.Effect<{ readonly block: Block; readonly result: A }, ToolError>
+    ) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const block = yield* loadBlock(yield* loadPost(postId), blockId)
+        const next = yield* change(block)
+        if (next.block === block) return next.result
+        const written = yield* store.updateBlocks(yield* owner, postId, [
+          { opId: id("op_mcp_"), blockId, baseRev: block.rev, block: next.block }
+        ]).pipe(
+          Effect.map(() => true),
+          Effect.catchTag("BlockMoved", () => Effect.succeed(false)),
+          Effect.catchTag("PostNotFound", () => Effect.fail(new ToolError({ message: `No post ${postId}.` })))
+        )
+        if (written) return next.result
+      }
+      return yield* new ToolError({ message: "The writer is editing this block right now. Read the post again and retry in a moment." })
     })
 
     return PocketPressTools.of({
@@ -226,33 +246,32 @@ const ToolHandlers = PocketPressTools.toLayer(
         return { postId, slug: post.slug }
       }),
 
-      add_version: Effect.fnUntraced(function* ({ postId, blockId, text, mode }) {
-        const block = yield* loadBlock(yield* loadPost(postId), blockId)
-        const existing = block.variants.find((v) => plainText(v.content) === text)
-        if (existing) return { blockId, versionId: existing.id, versions: block.variants.length }
-        if (block.variants.length >= MAX_VARIANTS) {
-          return yield* new ToolError({
-            message: `This block already has ${MAX_VARIANTS} versions. The writer needs to remove one before another can be added.`
-          })
-        }
-        const variant: Variant = { id: id("v_ai_"), content: [{ text }], source: "ai", ...(mode ? { mode } : {}), createdAt: now() }
-        const saved = yield* save(postId, block, { ...block, variants: [...block.variants, variant] })
-        return { blockId, versionId: variant.id, versions: saved.variants.length }
-      }),
+      add_version: ({ postId, blockId, text, mode }) =>
+        edit(postId, blockId, Effect.fnUntraced(function* (block) {
+          const existing = block.variants.find((v) => plainText(v.content) === text)
+          if (existing) return { block, result: { blockId, versionId: existing.id, versions: block.variants.length } }
+          if (block.variants.length >= MAX_VARIANTS) {
+            return yield* new ToolError({
+              message: `This block already has ${MAX_VARIANTS} versions. The writer needs to remove one before another can be added.`
+            })
+          }
+          const variant: Variant = { id: id("v_ai_"), content: [{ text }], source: "ai", ...(mode ? { mode } : {}), createdAt: now() }
+          const variants = [...block.variants, variant]
+          return { block: { ...block, variants }, result: { blockId, versionId: variant.id, versions: variants.length } }
+        })),
 
-      add_alternatives: Effect.fnUntraced(function* ({ postId, blockId, phrase, options }) {
-        const block = yield* loadBlock(yield* loadPost(postId), blockId)
-        const active = activeVariant(block)
-        const content = markAlternatives(active.content, phrase, options)
-        if (Option.isNone(content)) {
-          return yield* new ToolError({
-            message: `"${phrase}" isn't in this block's chosen version as plain text (or it already has alternatives). Use read_post to see the text.`
-          })
-        }
-        const variants = block.variants.map((v) => (v.id === active.id ? { ...v, content: content.value } : v))
-        yield* save(postId, block, { ...block, variants })
-        return { blockId, options: [...new Set([phrase, ...options])] }
-      })
+      add_alternatives: ({ postId, blockId, phrase, options }) =>
+        edit(postId, blockId, Effect.fnUntraced(function* (block) {
+          const active = activeVariant(block)
+          const content = markAlternatives(active.content, phrase, options)
+          if (Option.isNone(content)) {
+            return yield* new ToolError({
+              message: `"${phrase}" isn't in this block's chosen version as plain text (or it already has alternatives). Use read_post to see the text.`
+            })
+          }
+          const variants = block.variants.map((v) => (v.id === active.id ? { ...v, content: content.value } : v))
+          return { block: { ...block, variants }, result: { blockId, options: [...new Set([phrase, ...options])] } }
+        }))
     })
   })
 )
