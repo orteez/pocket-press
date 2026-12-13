@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useConfirm } from "./Confirm.tsx"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { ago } from "./ago.ts"
 import { fragmentUnsynced, type FragmentRecord } from "./local/store.ts"
@@ -14,6 +15,7 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
   onEdit: (fragmentId: string) => void
   onOpenPost: (postId: string) => void
 }) => {
+  const [ask, confirmSheet] = useConfirm()
   const { store, engine } = useAccount()
   const status = useEngineStatus()
   const [fragments, setFragments] = useState<ReadonlyArray<FragmentRecord> | null>(null)
@@ -58,14 +60,14 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
 
   const removeSelected = async () => {
     const n = selected.size
-    if (!confirm(`Delete ${n === 1 ? "this fragment" : `${n} fragments`}? This can't be undone.`)) return
+    if (!(await ask({ title: `Delete ${n === 1 ? "this fragment" : `${n} fragments`}?`, message: "This can't be undone.", action: "Delete" }))) return
     for (const id of selected) await store.removeFragment(id)
     setSelected(new Set())
     engine.kick()
   }
 
   const removeOne = async (f: FragmentRecord) => {
-    if (!confirm("Delete this fragment? This can't be undone.")) return
+    if (!(await ask({ title: "Delete this fragment?", message: "This can't be undone.", action: "Delete" }))) return
     await store.removeFragment(f.fragmentId)
     engine.kick()
   }
@@ -142,6 +144,7 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
           </button>
         </div>
       )}
+      {confirmSheet}
     </div>
   )
 }

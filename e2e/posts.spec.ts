@@ -1,4 +1,4 @@
-import { apiAs, backToList, expect, openList, openPost, test } from "./fixtures.ts"
+import { apiAs, backToList, expect, openList, openPost, test, confirmSheet } from "./fixtures.ts"
 
 interface Summary { postId: string; title: string; slug: string; excerpt: string }
 
@@ -64,8 +64,8 @@ test("deleting a post removes it here and on the server", async ({ device, serve
   const a = await device()
   const api = apiAs(server, a)
   await openList(a)
-  a.once("dialog", (d) => void d.accept())
   await a.getByRole("button", { name: "Delete Welcome to PocketPress" }).click()
+  await confirmSheet(a, "Delete")
   await expect(a.locator(".posts-empty")).toBeVisible()
   await expect.poll(async () => (await api<Array<Summary>>("/posts")).body).toEqual([])
 })
@@ -74,8 +74,8 @@ test("cancelling a delete keeps the post", async ({ device, server }) => {
   const a = await device()
   const api = apiAs(server, a)
   await openList(a)
-  a.once("dialog", (d) => void d.dismiss())
   await a.getByRole("button", { name: "Delete Welcome to PocketPress" }).click()
+  await confirmSheet(a, "Cancel")
   await expect(a.locator(".post-title")).toHaveText(["Welcome to PocketPress"])
   expect((await api<Array<Summary>>("/posts")).body).toHaveLength(1)
 })

@@ -1,4 +1,4 @@
-import { apiAs, expect, openList, openPost, signIn, test } from "./fixtures.ts"
+import { apiAs, expect, openList, openPost, signIn, test, confirmSheet } from "./fixtures.ts"
 
 test("signing in shows the test-mode link and lands on the posts list", async ({ device }) => {
   const a = await device(null)
@@ -81,8 +81,8 @@ test("signing out removes drafts from the phone; signing back in brings them bac
     ])
   expect(await keys()).toEqual(["pocketpress:writer@example.com"])
 
-  a.once("dialog", (d) => void d.accept())
   await a.getByRole("button", { name: "Sign out" }).click()
+  await confirmSheet(a, "Sign out")
   await expect(a.getByRole("heading", { name: "Sign in" })).toBeVisible()
   await expect.poll(keys).toEqual([])
   await a.goto("/")

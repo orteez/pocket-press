@@ -1,6 +1,7 @@
 import { THEMES, THEME_LIST } from "@pocketpress/renderer"
 import type { Blog, Publication, ThemeId } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
+import { useConfirm } from "./Confirm.tsx"
 import { api, PublishProblem } from "./api.ts"
 import { ago } from "./ago.ts"
 import { BlogForm } from "./BlogForm.tsx"
@@ -24,6 +25,7 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
   prepare: () => Promise<boolean>
   onPublished: (p: Publication | null, blog: Blog) => void
 }) => {
+  const [ask, confirmSheet] = useConfirm()
   const [state, setState] = useState<State>({ kind: "loading" })
   const [themeId, setThemeId] = useState<ThemeId | null>(null)
   const [busy, setBusy] = useState(false)
@@ -92,8 +94,8 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
       setState({ ...state, publication: p })
       onPublished(p, blog)
     })
-  const unpublish = () => {
-    if (!confirm("Take this post off your blog? You can publish it again at the same address.")) return
+  const unpublish = async () => {
+    if (!(await ask({ title: "Take this post off your blog?", message: "You can publish it again at the same address.", action: "Take down" }))) return
     void run(async () => {
       await api.unpublish(postId)
       setState({ ...state, publication: null })
@@ -129,7 +131,8 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
       <button type="button" className="primary-btn" disabled={busy || upToDate} onClick={() => void publish()}>
         {busy ? "Working…" : publication === null ? "Publish" : upToDate ? "Up to date" : "Publish changes"}
       </button>
-      {publication && <button type="button" className="link-btn unpublish-btn" disabled={busy} onClick={unpublish}>Unpublish</button>}
+      {publication && <button type="button" className="link-btn unpublish-btn" disabled={busy} onClick={() => void unpublish()}>Unpublish</button>}
+      {confirmSheet}
     </div>
   )
 }

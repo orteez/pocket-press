@@ -1,5 +1,6 @@
 import { tagSlug, type Publication } from "@pocketpress/schema"
 import { useEffect, useMemo, useState } from "react"
+import { useConfirm } from "./Confirm.tsx"
 import { api } from "./api.ts"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { ago } from "./ago.ts"
@@ -15,6 +16,7 @@ export const PostsList = ({ onOpen, onInbox, onAssistants, onBlog, email, onSign
   email: string
   onSignOut: () => void
 }) => {
+  const [ask, confirmSheet] = useConfirm()
   const { store, engine } = useAccount()
   const status = useEngineStatus()
   const [rows, setRows] = useState<ReadonlyArray<ListEntry> | null>(null)
@@ -56,7 +58,7 @@ export const PostsList = ({ onOpen, onInbox, onAssistants, onBlog, email, onSign
   }, [allTags, filter])
 
   const remove = async (row: ListEntry) => {
-    if (!confirm(`Delete “${row.title || "Untitled"}”? This can't be undone.`)) return
+    if (!(await ask({ title: `Delete “${row.title || "Untitled"}”?`, message: "This can't be undone.", action: "Delete" }))) return
     await store.remove(row.postId)
     engine.kick()
   }
@@ -119,6 +121,7 @@ export const PostsList = ({ onOpen, onInbox, onAssistants, onBlog, email, onSign
           </div>
         </footer>
       </main>
+      {confirmSheet}
     </div>
   )
 }

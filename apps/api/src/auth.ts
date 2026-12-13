@@ -49,6 +49,12 @@ export const AuthHandlers = HttpApiBuilder.group(
     const accounts = yield* Accounts
     const mailer = yield* Mailer
     const publicUrl = yield* Config.option(Config.String("PUBLIC_URL"))
+    // A sign-in link built from the request's Host header can be pointed anywhere by whoever
+    // sends the request, and the link carries a working token. Only the test-mode log mailer
+    // (which hands the link straight back to the same browser) may do that.
+    if (mailer.kind === "email" && Option.isNone(publicUrl)) {
+      return yield* Effect.die(new Error("PUBLIC_URL must be set when sign-in links are emailed, so links can't be pointed elsewhere with a forged Host header."))
+    }
     const allowed = parseAllowlist(yield* Config.String("SIGN_IN_ALLOWLIST").pipe(Config.withDefault("")))
     const security = Authentication.security.session
 

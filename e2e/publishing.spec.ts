@@ -1,4 +1,4 @@
-import { apiAs, backToList, block, expect, openList, openPost, test, typeAtEnd, type Device } from "./fixtures.ts"
+import { apiAs, backToList, block, expect, openList, openPost, test, typeAtEnd, type Device, confirmSheet } from "./fixtures.ts"
 
 const publishButton = (page: Device) => page.locator(".topbar").getByRole("button", { name: "Publish" })
 const sheet = (page: Device) => page.getByRole("dialog", { name: "Publish" })
@@ -60,8 +60,8 @@ test("edits stay private until they're published", async ({ device, server }) =>
 test("unpublishing takes the post down", async ({ device, server }) => {
   const a = await device()
   await publishDemo(a)
-  a.once("dialog", (d) => void d.accept())
   await sheet(a).getByRole("button", { name: "Unpublish" }).tap()
+  await confirmSheet(a, "Take down")
   await expect(sheet(a).locator(".publish-status")).toContainText("Not published")
   const res = await (await device(null)).goto(`${server.url}/@amy/welcome-to-pocketpress`)
   expect(res!.status()).toBe(404)
