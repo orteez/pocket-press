@@ -34,7 +34,9 @@ export class TestServer {
   }
 
   private async boot() {
-    const env: Record<string, string | undefined> = { ...process.env, ...this.env, PORT: String(this.port), WRITER_DIST: `${root}apps/writer/dist` }
+    // "$URL" in a value stands for this server's own address (only known once the port is picked).
+    const own = Object.fromEntries(Object.entries(this.env).map(([k, v]) => [k, v.replaceAll("$URL", this.url)]))
+    const env: Record<string, string | undefined> = { ...process.env, ...own, PORT: String(this.port), WRITER_DIST: `${root}apps/writer/dist` }
     delete env.DATABASE_URL
     const proc = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] })
     proc.stdout!.on("data", (d) => (this.log += d))

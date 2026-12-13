@@ -1,3 +1,4 @@
+import { enabledProviders } from "./oauth.ts"
 import { CurrentUser, PocketPressApi, PostNotFound, type BlogSettings } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
@@ -17,7 +18,7 @@ const SystemHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const store = yield* PostStore
     return handlers.handleAll({
-      status: () => Effect.succeed({ storage: store.kind, startedAt })
+      status: () => enabledProviders.pipe(Effect.map((signIn) => ({ storage: store.kind, startedAt, signIn })))
     })
   })
 )

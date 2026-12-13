@@ -222,3 +222,12 @@ a.primary-btn { font-family: system-ui, -apple-system, sans-serif; display: flex
 .series-new input, .series-row input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border: 1px solid var(--line, #d8d4cc); border-radius: 8px; background: transparent; color: inherit; }
 .series-count { font-size: 0.85em; opacity: 0.7; white-space: nowrap; }
 .series-manager { margin-top: 32px; }
+
+.social { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 4px; }
+.social-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; border-radius: 10px;
+  border: 1px solid var(--line); background: #fff; color: var(--fg); font: 600 0.95rem system-ui, -apple-system, sans-serif;
+  text-decoration: none; -webkit-tap-highlight-color: transparent;
+}
+.social-btn.is-apple { background: #000; border-color: #000; color: #fff; }
+.social .or { text-align: center; font-size: 0.85rem; margin: 6px 0 0; }

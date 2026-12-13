@@ -16,7 +16,9 @@ export type StorageKind = typeof StorageKind.Type
 
 export const ServerStatus = Schema.Struct({
   storage: StorageKind,
-  startedAt: Schema.String
+  startedAt: Schema.String,
+  /** Social sign-in providers this server has set up. */
+  signIn: Schema.Array(Schema.Literals(["google", "apple"]))
 })
 export type ServerStatus = typeof ServerStatus.Type
 

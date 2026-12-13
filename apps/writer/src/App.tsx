@@ -34,9 +34,26 @@ const takeSignInToken = (): string | null => {
   return token
 }
 
+const SIGN_IN_ERRORS: Record<string, string> = {
+  cancelled: "Sign-in was cancelled.",
+  not_allowed: "That account can't sign in to this server.",
+  unverified_email: "That account's email isn't verified, so it can't be used. Verify it with the provider, or sign in with an emailed link.",
+  failed: "Couldn't sign in with that account. Try again, or use an emailed link."
+}
+
+/** Google/Apple sign-in sends people back with `?signin_error=…` when it didn't work. */
+const takeSignInError = (): string | undefined => {
+  const url = new URL(window.location.href)
+  const code = url.searchParams.get("signin_error")
+  if (code === null) return undefined
+  url.searchParams.delete("signin_error")
+  history.replaceState(null, "", url)
+  return SIGN_IN_ERRORS[code] ?? SIGN_IN_ERRORS.failed
+}
+
 const start = async (): Promise<Auth> => {
   const token = takeSignInToken()
-  let notice: string | undefined
+  let notice: string | undefined = takeSignInError()
   try {
     if (token) {
       try {

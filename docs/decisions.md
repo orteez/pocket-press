@@ -118,3 +118,10 @@ Short records of choices made while building, newest last. Open questions for th
 - Readers get a "Part N of M" note and previous/next links on each post, a series page at `/@handle/series/<slug>`, and a Series list on the blog home. Parts run oldest first by first-publish date, so a later edit doesn't reorder a series.
 - Only live posts count. A series with none is hidden (404) and numbers close up when a part is taken down.
 - Rename and delete live on the blog screen. Deleting a series keeps its posts published; they just lose the series. Limit: 50 per blog.
+
+## 2026-12-13: Google and Apple sign-in
+- Standard OpenID Connect authorization-code flow with PKCE, written directly (about 150 lines in `apps/api/src/oidc.ts`) instead of pulling in an auth library: Google and Apple both issue RS256 ID tokens, so the server checks the signature against the provider's published keys, plus issuer, audience, expiry and a per-attempt nonce. Any other algorithm is refused.
+- State is single-use, expires in 10 minutes and is tied to the browser by a cookie, so a callback forged from elsewhere is refused. Apple posts back from another site, so its cookie is `SameSite=None; Secure` (HTTPS only).
+- Accounts are matched by **verified email** only, so Google, Apple and the emailed link reach the same drafts for the same address, and `SIGN_IN_ALLOWLIST` still applies. A provider email that isn't verified is refused. Apple's private-relay addresses are separate accounts from the person's real address.
+- A provider is on when its settings are present; `/api/status` lists them and the sign-in screen shows the buttons. The server won't start with a provider on and no `PUBLIC_URL`.
+- Tested against a local stand-in provider (`e2e/oidc-mock.ts`), not the real ones: the first real sign-in on a deployment is the real check of the credentials.
