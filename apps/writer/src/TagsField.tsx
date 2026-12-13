@@ -27,7 +27,7 @@ export const TagsField = ({ tags, onChange }: { tags: ReadonlyArray<string>; onC
       </ul>
       {!full && (
         <input
-          className="tag-input" value={draft} aria-label="Add a tag" enterKeyHint="done" autoCapitalize="none"
+          className="tag-input" value={draft} aria-label="Add a tag" tabIndex={-1} enterKeyHint="done" autoCapitalize="none"
           placeholder={tags.length === 0 ? "+ Add tags" : "+ Tag"}
           onChange={(e) => {
             const v = e.target.value

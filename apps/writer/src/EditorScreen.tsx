@@ -307,7 +307,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         ) : (
           <>
             <textarea ref={titleEl} className="title-input" rows={1} placeholder="Title" value={title}
-              aria-label="Post title" enterKeyHint="next" autoCapitalize="words"
+              aria-label="Post title" tabIndex={-1} enterKeyHint="next" autoCapitalize="words"
               onChange={(e) => { setTitle(e.target.value.replace(/\n/g, " ")); scheduleSave() }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
