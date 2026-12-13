@@ -46,6 +46,30 @@ export const Blog = Schema.Struct({
 })
 export type Blog = typeof Blog.Type
 
+/** A blog can have this many series. */
+export const MAX_SERIES = 50
+
+export const SeriesSettings = Schema.Struct({
+  title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+  description: Schema.String.check(Schema.isMaxLength(280))
+})
+export type SeriesSettings = typeof SeriesSettings.Type
+
+/**
+ * A run of related posts, read in order. Its posts are the live ones that were published into
+ * it, oldest first (so "Part 2 of 5" needs no manual ordering).
+ */
+export const Series = Schema.Struct({
+  seriesId: Schema.String,
+  /** Fixed when the series is created, so its address never changes. */
+  slug: Schema.String,
+  ...SeriesSettings.fields,
+  url: Schema.String,
+  /** Live posts in it. A series with none isn't shown to readers. */
+  postCount: Schema.Number
+})
+export type Series = typeof Series.Type
+
 /**
  * One post's publishing state. Public pages render only from the latest revision, a frozen
  * copy of the chosen versions made when the writer pressed Publish, never from the live draft.
@@ -60,6 +84,8 @@ export const Publication = Schema.Struct({
   tags: Tags,
   /** The post's own theme, if it overrides the blog's. */
   themeId: Schema.NullOr(ThemeId),
+  /** The series it belongs to on the blog, set when publishing. */
+  seriesId: Schema.NullOr(Schema.String),
   /** When it first went out (readers' date). */
   publishedAt: Schema.String,
   /** When the latest revision was made. */
@@ -89,7 +115,9 @@ export const PublishRequest = Schema.Struct({
    */
   expectedVersion: Schema.Number,
   /** null: use the blog's theme. */
-  themeId: Schema.NullOr(ThemeId)
+  themeId: Schema.NullOr(ThemeId),
+  /** The series to put the post in; null takes it out of its series. Left out: unchanged. */
+  seriesId: Schema.optional(Schema.NullOr(Schema.String))
 })
 export type PublishRequest = typeof PublishRequest.Type
 
@@ -103,6 +131,18 @@ export class BlogNotSetUp extends Schema.TaggedError<BlogNotSetUp>()(
   "BlogNotSetUp",
   { message: Schema.String },
   { httpApiStatus: 409 }
+) {}
+
+export class SeriesNotFound extends Schema.TaggedError<SeriesNotFound>()(
+  "SeriesNotFound",
+  { seriesId: Schema.String },
+  { httpApiStatus: 404 }
+) {}
+
+export class TooManySeries extends Schema.TaggedError<TooManySeries>()(
+  "TooManySeries",
+  { message: Schema.String },
+  { httpApiStatus: 400 }
 ) {}
 
 export class DraftChanged extends Schema.TaggedError<DraftChanged>()(
@@ -132,7 +172,24 @@ export class PublishingApi extends HttpApiGroup.make("publishing")
       params: { postId: Schema.String },
       payload: PublishRequest,
       success: Publication,
-      error: [PostNotFound, BlogNotSetUp, DraftChanged, NothingToPublish]
+      error: [PostNotFound, BlogNotSetUp, DraftChanged, NothingToPublish, SeriesNotFound]
+    }),
+    HttpApiEndpoint.get("listSeries", "/series", { success: Schema.Array(Series) }),
+    HttpApiEndpoint.post("createSeries", "/series", {
+      payload: SeriesSettings,
+      success: Series,
+      error: [BlogNotSetUp, TooManySeries]
+    }),
+    HttpApiEndpoint.put("saveSeries", "/series/:seriesId", {
+      params: { seriesId: Schema.String },
+      payload: SeriesSettings,
+      success: Series,
+      error: SeriesNotFound
+    }),
+    /** Delete a series. Its posts stay published, just not in a series. */
+    HttpApiEndpoint.delete("deleteSeries", "/series/:seriesId", {
+      params: { seriesId: Schema.String },
+      success: HttpApiSchema.NoContent
     }),
     /** Take a post off the blog. Its address is kept for when it comes back. */
     HttpApiEndpoint.delete("unpublish", "/posts/:postId/publish", {

@@ -106,3 +106,9 @@ Short records of choices made while building, newest last. Open questions for th
 - A post has up to 10 tags. Tags are normalized the same way on the device and the server (`normalizeTags` in `packages/schema`): no leading `#`, single spaces, lowercase, 32 characters at most, and two tags with the same URL form (`tagSlug`, letters and digits of any script joined by dashes) are one tag.
 - Tags sync like the title: sent with the post's sync when they changed, last write wins, and an edit made on this device beats one pulled from the server meanwhile. They're stored on the post (not in blocks), so they never conflict with text.
 - Tags are added under the title (Enter or a comma adds one; leaving the field keeps what was typed) and shown in the posts list, which can be filtered by tag. Published posts link to tag pages on the blog.
+
+## 2026-12-13: Series
+- A series is a group on the blog (title, short description, address fixed at creation). A post joins one when it is published: the publish sheet has a picker and "New series…". Leaving the choice alone on a republish keeps the post where it is; "None" takes it out. A post is in at most one series.
+- Readers get a "Part N of M" note and previous/next links on each post, a series page at `/@handle/series/<slug>`, and a Series list on the blog home. Parts run oldest first by first-publish date, so a later edit doesn't reorder a series.
+- Only live posts count. A series with none is hidden (404) and numbers close up when a part is taken down.
+- Rename and delete live on the blog screen. Deleting a series keeps its posts published; they just lose the series. Limit: 50 per blog.
