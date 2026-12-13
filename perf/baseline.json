@@ -1,0 +1,14 @@
+{
+  "bytes.js.startup.gzip": 146185,
+  "bytes.js.total.gzip": 283904,
+  "bytes.css.gzip": 4059,
+  "start: first paint (ms)": 120,
+  "start: list shown (ms)": 166.7,
+  "open post (ms)": 49.4,
+  "back to list (ms)": 78.1,
+  "open sheet (ms)": 41.8,
+  "type a key p50 (ms)": 33.2,
+  "type a key p95 (ms)": 42.8,
+  "swipe release to new text (ms)": 59.3,
+  "frames over 50ms during swipes": 1
+}

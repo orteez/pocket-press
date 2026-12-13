@@ -1,4 +1,4 @@
-import { newId } from "@pocketpress/editor"
+import { newId } from "@pocketpress/editor/ids"
 import { MAX_FRAGMENT_LENGTH } from "@pocketpress/schema"
 import { useEffect, useRef, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"

@@ -33,7 +33,7 @@ test("vertical and short drags don't flip", async ({ device }) => {
   expect(await blockText(page, "b_intro")).toBe(before)
 })
 
-test("tapping a dashed phrase picks an alternative", async ({ device }) => {
+test("tapping a dotted phrase picks an alternative", async ({ device }) => {
   const page = await openDemo(device)
   await block(page, "b_alt").locator(".pp-alt").first().tap()
   const sheet = page.locator(".sheet-root.is-open")
@@ -45,7 +45,7 @@ test("tapping a dashed phrase picks an alternative", async ({ device }) => {
 test("picking a version resolves a sync conflict", async ({ device }) => {
   const page = await openDemo(device)
   await expect(block(page, "b_conflict")).toHaveClass(/pp-conflict/)
-  await block(page, "b_conflict").locator(".pp-label").tap()
+  await block(page, "b_conflict").locator(".pp-pager").tap()
   await page.locator(".sheet-root.is-open .variant-pick").nth(1).tap()
   await expect(block(page, "b_conflict")).not.toHaveClass(/pp-conflict/)
   expect(await blockText(page, "b_conflict")).toBe("And this version on my phone, at the same time.")
@@ -144,7 +144,7 @@ test("preview switches between themes", async ({ device, allowErrors }) => {
 
 test("the versions sheet updates as soon as a version is deleted", async ({ device }) => {
   const page = await openDemo(device)
-  await block(page, "b_intro").locator(".pp-label").tap()
+  await block(page, "b_intro").locator(".pp-pager").tap()
   const sheet = page.locator(".sheet-root.is-open")
   const picks = sheet.locator(".variant-pick")
   const before = await picks.count()

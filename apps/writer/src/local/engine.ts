@@ -1,4 +1,4 @@
-import { newId, nowIso } from "@pocketpress/editor"
+import { newId, nowIso } from "@pocketpress/editor/ids"
 import {
   mergeBlocks, sameTags, type Block, type Fragment, type FragmentPayload, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
   type SyncResponse

@@ -41,7 +41,7 @@ export const commitStep = (dx: number, width: number, velocity: number): -1 | 0 
 export interface SwipeOptions {
   /** Number of variants; with 1 the block only rubber-bands. */
   count: () => number
-  /** Apply the change. Called mid-animation, when the old card is off screen. */
+  /** Apply the change. Called at release, so the new text is on screen straight away. */
   onCommit: (step: 1 | -1) => void
   /** Whether a text selection inside this block should block swiping. */
   hasSelection: () => boolean
@@ -55,7 +55,7 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
   let suppressClickUntil = 0
 
   const setX = (x: number, animate: boolean, opacity = 1) => {
-    track.style.transition = animate ? "transform 160ms cubic-bezier(.2,.8,.2,1), opacity 160ms" : "none"
+    track.style.transition = animate ? "transform 140ms cubic-bezier(.2,.8,.2,1), opacity 140ms" : "none"
     track.style.transform = x === 0 ? "" : `translate3d(${x}px,0,0)`
     track.style.opacity = opacity === 1 ? "" : String(opacity)
   }
@@ -111,14 +111,12 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
     const width = root.clientWidth || 1
     const step = cancelled || opts.count() <= 1 ? 0 : commitStep(dx, width, velocity)
     if (step === 0) return setX(0, true)
-    const out = step === 1 ? -width : width
-    setX(out, true, 0)
-    window.setTimeout(() => {
-      opts.onCommit(step)
-      setX(-out * 0.35, false, 0)
-      void track.offsetWidth // reflow so the next transition runs
-      setX(0, true)
-    }, 150)
+    // Change the text now, at the moment of release, then let the new card slide in from the side
+    // the finger was heading. Waiting for the old card to leave first costs ~150ms for nothing.
+    opts.onCommit(step)
+    setX(step === 1 ? width * 0.35 : -width * 0.35, false, 0.2)
+    void track.offsetWidth // reflow so the next transition runs
+    setX(0, true)
   }
 
   const onUp = (e: PointerEvent) => finish(e, false)
