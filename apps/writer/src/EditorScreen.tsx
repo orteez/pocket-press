@@ -233,8 +233,14 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   useLayoutEffect(() => {
     const el = titleEl.current
     if (!el) return
-    el.style.height = "auto"
-    el.style.height = `${el.scrollHeight}px`
+    const fit = () => {
+      el.style.height = "auto"
+      el.style.height = `${el.scrollHeight}px`
+    }
+    fit()
+    // Rotating the phone or resizing the window changes where the title wraps.
+    window.addEventListener("resize", fit)
+    return () => window.removeEventListener("resize", fit)
   }, [title, preview])
 
   const back = async () => {
