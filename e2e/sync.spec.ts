@@ -7,7 +7,7 @@ const textOf = (b: Draft["blocks"][number]) => b.variants.map((v) => v.content.m
 test("test mode shows the no-database banner", async ({ device }) => {
   const a = await device()
   await openList(a)
-  await expect(a.locator(".banner")).toContainText("Test mode, no database")
+  await expect(a.locator(".banner")).toContainText("Test mode")
 })
 
 test("an edit on one phone reaches another", async ({ device, server }) => {

@@ -1,12 +1,14 @@
-import { THEME_LIST } from "@pocketpress/renderer"
-import { DEFAULT_THEME, isValidHandle, type Blog, type BlogSettings, type ThemeId } from "@pocketpress/schema"
+import { DEFAULT_THEME, isValidHandle, RESERVED_HANDLES, type Blog, type BlogSettings, type ThemeId } from "@pocketpress/schema"
 import { useState } from "react"
 import { api, PublishProblem } from "./api.ts"
+import { ThemePicker } from "./ThemePicker.tsx"
 
 /** A first guess at a handle from the writer's email: "Amy.Lee+blog@x.com" -> "amylee". */
 export const suggestHandle = (email: string): string => {
   const base = (email.split("@")[0] ?? "").split("+")[0]!.toLowerCase().replace(/[^a-z0-9-]+/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "")
-  return base.length >= 3 ? base.slice(0, 30).replace(/-$/, "") : `${base || "writer"}-blog`
+  const guess = base.length >= 3 ? base.slice(0, 30).replace(/-$/, "") : `${base || "my"}-blog`
+  // "test@…" and "writer@…" would suggest words kept for the service itself.
+  return RESERVED_HANDLES.has(guess) ? `${guess.slice(0, 25).replace(/-$/, "")}-blog` : guess
 }
 
 /**
@@ -28,6 +30,10 @@ export const BlogForm = ({ blog, email, compact = false, onSaved }: {
 
   const cleanHandle = handle.trim().toLowerCase()
   const handleOk = isValidHandle(cleanHandle)
+  const handleProblem = handleOk || cleanHandle === ""
+    ? null
+    : RESERVED_HANDLES.has(cleanHandle) ? `“${cleanHandle}” is kept for the service. Try another.`
+    : "Use 3 to 30 lowercase letters, digits or single dashes."
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -57,7 +63,9 @@ export const BlogForm = ({ blog, email, compact = false, onSaved }: {
         Address
         <input value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase().replace(/\s+/g, "-"))}
           autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={30} aria-invalid={!handleOk} />
-        <span className="field-hint">{blog && blog.handle !== cleanHandle ? "Changing it moves the blog: old links stop working." : "Lowercase letters, digits and dashes."}</span>
+        {handleProblem
+          ? <span className="field-hint is-error" role="alert">{handleProblem}</span>
+          : <span className="field-hint">{blog && blog.handle !== cleanHandle ? "Changing it moves the blog: old links stop working." : "Lowercase letters, digits and dashes."}</span>}
       </label>
       {!compact && (
         <>
@@ -65,16 +73,7 @@ export const BlogForm = ({ blog, email, compact = false, onSaved }: {
             About (optional)
             <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="One line for the top of your blog" maxLength={280} />
           </label>
-          <div className="field" role="radiogroup" aria-label="Theme">
-            Theme
-            <div className="chips theme-chips">
-              {THEME_LIST.map((t) => (
-                <span key={t.id} className={`chip${t.id === themeId ? " is-active" : ""}`}>
-                  <button type="button" className="chip-main" role="radio" aria-checked={t.id === themeId} onClick={() => setThemeId(t.id)}>{t.name}</button>
-                </span>
-              ))}
-            </div>
-          </div>
+          <ThemePicker value={themeId} onChange={(id) => id && setThemeId(id)} blogTitle={title || cleanHandle} blogDescription={description} />
         </>
       )}
       {error && <p className="form-error" role="alert">{error}</p>}

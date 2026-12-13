@@ -15,8 +15,7 @@ export const StatusBanner = ({ status }: { status: Pick<EngineStatus, "connectio
   if (status.storage === "memory") {
     return (
       <div className="banner is-memory" role="alert">
-        <strong>Test mode, no database.</strong> Drafts on the server are wiped whenever it restarts.
-        This device keeps its own copy, but don't rely on it for anything you want to keep.
+        <strong>Test mode.</strong> The server forgets drafts when it restarts; this device keeps its own copy.
       </div>
     )
   }
