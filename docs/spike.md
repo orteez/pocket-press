@@ -25,12 +25,12 @@ The app first asks you to sign in: enter any email, and since there's no email s
 
 ## Please judge these on a real device
 
-1. **Swipe vs scroll.** Scroll the page by dragging over a tinted block, including slightly diagonal drags. Scrolling should never flip a version.
-2. **Swipe vs selection.** Long-press to select a word inside a tinted block, then drag the selection handles sideways. That should never flip a version.
+1. **Swipe vs scroll.** Scroll the page by dragging over a block with version dots, including slightly diagonal drags. Scrolling should never flip a version.
+2. **Swipe vs selection.** Long-press to select a word inside a block with version dots, then drag the selection handles sideways. That should never flip a version.
 3. **Swipe vs caret.** Tap to place the caret, then swipe. Does the keyboard stay up? Does the caret land somewhere sensible?
 4. **Swipe feel.** Distance needed (about 22% of the block width or a quick flick), and animation speed.
 5. **Toolbar docking.** With the keyboard open, the toolbar should sit right above it and follow it as it opens and closes, including after scrolling.
-6. **Chip picker.** Tapping a dashed phrase opens the sheet. After picking, does the keyboard come back as expected?
+6. **Chip picker.** Tapping a dotted phrase opens the sheet. After picking, does the keyboard come back as expected?
 7. **Haptics.** `navigator.vibrate` works on Android Chrome, but **iOS Safari has no web haptics**. Real haptics on iPhone come with the Capacitor wrapper (step 7).
 
 The tuning constants are at the top of `packages/editor/src/gesture.ts`.

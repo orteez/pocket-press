@@ -1,12 +1,7 @@
 import type { User } from "@pocketpress/schema"
-import { useEffect, useState } from "react"
+import { type ComponentType, Suspense, use, useEffect, useState } from "react"
 import { useConfirm } from "./Confirm.tsx"
 import { api, AuthProblem, SIGNED_OUT_EVENT } from "./api.ts"
-import { Assistants } from "./Assistants.tsx"
-import { BlogScreen } from "./BlogScreen.tsx"
-import { Capture } from "./Capture.tsx"
-import { EditorScreen } from "./EditorScreen.tsx"
-import { Inbox } from "./Inbox.tsx"
 import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
 import { SignIn } from "./SignIn.tsx"
@@ -61,12 +56,53 @@ const start = async (): Promise<Auth> => {
   }
 }
 
+// Everything but the posts list loads on demand: the list is what opens first, and the other
+// screens (the editor is the heavy one) are fetched while the writer looks at it.
+/**
+ * A screen that loads on demand. Once its file has arrived it renders straight away, with no
+ * "loading" pass in between (React.lazy would still suspend for a tick).
+ */
+const onDemand = <P extends object>(importScreen: () => Promise<ComponentType<P>>) => {
+  let loaded: ComponentType<P> | null = null
+  let pending: Promise<ComponentType<P>> | null = null
+  const load = () => (pending ??= importScreen().then((c) => (loaded = c)))
+  const Screen = (props: P) => {
+    const C = loaded ?? use(load())
+    return <C {...props} />
+  }
+  return { Screen, load }
+}
+const editor = onDemand(() => import("./EditorScreen.tsx").then((m) => m.EditorScreen))
+const assistants = onDemand(() => import("./Assistants.tsx").then((m) => m.Assistants))
+const blog = onDemand(() => import("./BlogScreen.tsx").then((m) => m.BlogScreen))
+const inbox = onDemand(() => import("./Inbox.tsx").then((m) => m.Inbox))
+const capture = onDemand(() => import("./Capture.tsx").then((m) => m.Capture))
+const EditorScreen = editor.Screen
+const Assistants = assistants.Screen
+const BlogScreen = blog.Screen
+const Inbox = inbox.Screen
+const Capture = capture.Screen
+
+/** Fetch the other screens once the list is up and the phone is idle (and cache them for offline). */
+const prefetchScreens = () => {
+  const go = () => void Promise.all([editor, assistants, blog, inbox, capture].map((x) => x.load().catch(() => {})))
+  // Not right at launch: parsing the editor would compete with the first taps. A couple of seconds in,
+  // when the phone is idle, is soon enough for anyone who opens a post.
+  setTimeout(() => ("requestIdleCallback" in window ? window.requestIdleCallback(go, { timeout: 4000 }) : go()), 2000)
+}
+
 export const App = () => {
-  const [auth, setAuth] = useState<Auth>({ state: "loading" })
+  // Local first: someone who was signed in on this phone sees their drafts at once. The server
+  // confirms the session in the background; if it's gone, the sign-in screen replaces the list.
+  const [auth, setAuth] = useState<Auth>(() => {
+    const me = new URL(window.location.href).searchParams.has("signin") ? null : cachedMe()
+    return me ? { state: "signedIn", user: me } : { state: "loading" }
+  })
   const [route, navigate] = useRoute()
   const [ask, confirmSheet] = useConfirm()
 
   useEffect(() => {
+    prefetchScreens()
     void start().then((a) => {
       if (a.state === "signedIn") localStorage.setItem(ME, JSON.stringify(a.user))
       else localStorage.removeItem(ME)
@@ -101,6 +137,7 @@ export const App = () => {
   const toInbox = () => navigate({ kind: "inbox" })
   return (
     <AccountProvider key={user.email} email={user.email}>
+      <Suspense fallback={<div className="app" />}>
       {route.kind === "post" ? (
         <EditorScreen key={route.postId} postId={route.postId} onBack={toList} />
       ) : route.kind === "assistants" ? (
@@ -126,6 +163,7 @@ export const App = () => {
           onBlog={() => navigate({ kind: "blog" })}
           onSignOut={() => void signOut()} />
       )}
+      </Suspense>
       {confirmSheet}
     </AccountProvider>
   )

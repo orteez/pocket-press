@@ -1,4 +1,4 @@
-import { newId, nowIso } from "@pocketpress/editor"
+import { newId, nowIso } from "@pocketpress/editor/ids"
 import { blockKey, excerptOf, mergeBlocks, normalizeTags, sameTags, type Block, type Fragment, type PostDraft } from "@pocketpress/schema"
 import { deleteDb, done, openDb, request } from "./idb.ts"
 

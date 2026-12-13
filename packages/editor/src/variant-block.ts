@@ -424,11 +424,14 @@ class VariantBlockView implements NodeView {
     const dots = a.variants
       .map((v, j) => `<span class="pp-dot${j === i ? " is-active" : ""}${v.source === "ai" ? " is-ai" : ""}"></span>`)
       .join("")
+    // Two quiet parts: a thin pager in the left margin (always there, easy to ignore) and a small
+    // pill with the arrows and the source, which only shows while the writer is in this block.
     this.meta.innerHTML =
+      `<button type="button" class="pp-pager${active.source === "ai" ? " is-ai" : ""}" data-action="open" aria-label="Show all variants">${dots}</button>` +
+      `<span class="pp-pill${active.source === "ai" ? " is-ai" : ""}${active.stale ? " is-stale" : ""}">` +
       `<button type="button" class="pp-nav" data-action="prev" aria-label="Previous variant">‹</button>` +
-      `<button type="button" class="pp-label${active.source === "ai" ? " is-ai" : ""}${active.stale ? " is-stale" : ""}" data-action="open" aria-label="Show all variants">` +
-      `<span class="pp-dots">${dots}</span><span class="pp-label-text">${a.conflict ? "Pick one · " : ""}${escapeHtml(SOURCE_LABEL(active, i))}${active.stale ? " · stale" : ""}</span></button>` +
-      `<button type="button" class="pp-nav" data-action="next" aria-label="Next variant">›</button>`
+      `<button type="button" class="pp-label" data-action="open" aria-label="Show all variants"><span class="pp-label-text">${a.conflict ? "Pick one · " : ""}${escapeHtml(SOURCE_LABEL(active, i))}${active.stale ? " · stale" : ""}</span></button>` +
+      `<button type="button" class="pp-nav" data-action="next" aria-label="Next variant">›</button></span>`
   }
 
   update(node: PMNode) {

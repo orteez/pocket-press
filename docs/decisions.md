@@ -107,6 +107,12 @@ Short records of choices made while building, newest last. Open questions for th
 - Tags sync like the title: sent with the post's sync when they changed, last write wins, and an edit made on this device beats one pulled from the server meanwhile. They're stored on the post (not in blocks), so they never conflict with text.
 - Tags are added under the title (Enter or a comma adds one; leaving the field keeps what was typed) and shown in the posts list, which can be filtered by tag. Published posts link to tag pages on the blog.
 
+## 2026-12-13: Quieter versions
+- AI and other versions no longer tint the block or add a row under it. A block with versions shows a thin pager of dots in the left margin (violet for AI, the current one solid); tapping it opens the list of versions. Swiping the block still flips between them.
+- The arrows and the source label ("AI · punchier") sit in a small pill under the block that shows only while the caret is in it, while swiping, on hover (mouse), and always for a conflict that needs a choice.
+- Alternative phrases are underlined with a faint dotted line; the tint appears only inside the block being edited.
+- Swipes change the text at release (no waiting for an exit animation).
+
 ## 2026-12-13: Series
 - A series is a group on the blog (title, short description, address fixed at creation). A post joins one when it is published: the publish sheet has a picker and "New series…". Leaving the choice alone on a republish keeps the post where it is; "None" takes it out. A post is in at most one series.
 - Readers get a "Part N of M" note and previous/next links on each post, a series page at `/@handle/series/<slug>`, and a Series list on the blog home. Parts run oldest first by first-publish date, so a later edit doesn't reorder a series.

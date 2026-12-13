@@ -13,6 +13,13 @@ const cacheShell = async (response) => {
   const cache = await caches.open(CACHE)
   const html = await response.clone().text()
   const assets = assetsIn(html)
+  // Screens loaded on demand aren't in index.html; the build lists every file it made.
+  try {
+    const manifest = await (await fetch("/asset-manifest.json", { cache: "no-cache" })).json()
+    for (const entry of Object.values(manifest)) {
+      for (const f of [entry.file, ...(entry.css ?? [])]) if (typeof f === "string" && f.startsWith("assets/") && !assets.includes(`/${f}`)) assets.push(`/${f}`)
+    }
+  } catch { /* an older build without a manifest: they're cached when first used */ }
   for (const path of assets) {
     if (await cache.match(path)) continue
     const r = await fetch(path)
