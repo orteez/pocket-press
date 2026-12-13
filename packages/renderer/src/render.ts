@@ -35,6 +35,18 @@ const runHtml = (run: TextRun): string => {
 
 const runsHtml = (runs: ReadonlyArray<TextRun>): string => runs.map(runHtml).join("")
 
+/** Split runs at newlines, keeping each piece's marks, so a bold or link run that spans two items stays balanced. */
+const linesOf = (runs: ReadonlyArray<TextRun>): Array<Array<TextRun>> => {
+  const lines: Array<Array<TextRun>> = [[]]
+  for (const run of runs) {
+    run.text.split("\n").forEach((piece, i) => {
+      if (i > 0) lines.push([])
+      if (piece) lines[lines.length - 1]!.push({ ...run, text: piece })
+    })
+  }
+  return lines
+}
+
 const attr = (b: ResolvedBlock, key: string): unknown => b.attrs?.[key]
 
 export const blockHtml = (b: ResolvedBlock): string => {
@@ -47,8 +59,9 @@ export const blockHtml = (b: ResolvedBlock): string => {
     case "divider":
       return "<hr>"
     case "list": {
-      const items = inner.split(/\n/).filter((l) => l.trim())
-      return items.length ? `${attr(b, "ordered") === true ? "<ol>" : "<ul>"}${items.map((i) => `<li>${i}</li>`).join("")}${attr(b, "ordered") === true ? "</ol>" : "</ul>"}` : ""
+      const items = linesOf(b.content).map(runsHtml).filter((l) => l.replace(/<[^>]*>/g, "").trim())
+      const tag = attr(b, "ordered") === true ? "ol" : "ul"
+      return items.length ? `<${tag}>${items.map((i) => `<li>${i}</li>`).join("")}</${tag}>` : ""
     }
     case "image": {
       const src = typeof attr(b, "src") === "string" ? safeHref(attr(b, "src") as string) : null

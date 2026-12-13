@@ -1,7 +1,7 @@
 import { Node, type NodeViewRendererProps } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state"
-import type { EditorView, NodeView, ViewMutationRecord } from "@tiptap/pm/view"
+import { Decoration, DecorationSet, type EditorView, type NodeView, type ViewMutationRecord } from "@tiptap/pm/view"
 import { MAX_VARIANTS, type AiMode, type TextRun, type Variant } from "@pocketpress/schema"
 import { nodeToRuns, runsToContent, type TextBlockType, type VariantBlockAttrs } from "./convert.ts"
 import { attachSwipe } from "./gesture.ts"
@@ -27,7 +27,11 @@ declare module "@tiptap/core" {
       /** Add a variant (default: a copy of the current text, so the writer can edit it) and switch to it. */
       addVariant: (init?: { content?: Array<TextRun>; source?: "human" | "ai"; mode?: AiMode; activate?: boolean }, pos?: number) => ReturnType
       dropVariant: (variantId: string, pos?: number) => ReturnType
-      setBlockType: (type: TextBlockType, level?: number) => ReturnType
+      /** Enter in a list: next item, or leave the list from an empty last item. False elsewhere. */
+      listEnter: () => ReturnType
+      /** Backspace at the very start of a list: turn it back into a paragraph. False elsewhere. */
+      listBackspace: () => ReturnType
+      setBlockType: (type: TextBlockType, level?: number, ordered?: boolean) => ReturnType
     }
   }
 }
@@ -75,6 +79,7 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
       blockId: { default: null, rendered: false },
       blockType: { default: "paragraph", rendered: false },
       level: { default: 2, rendered: false },
+      ordered: { default: false, rendered: false },
       variants: { default: [], rendered: false },
       activeId: { default: null, rendered: false },
       rev: { default: 0, rendered: false },
@@ -94,6 +99,7 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
     const a = node.attrs as VariantBlockAttrs
     if (a.blockType === "heading") return [`h${a.level}`, 0]
     if (a.blockType === "quote") return ["blockquote", 0]
+    if (a.blockType === "list") return [a.ordered ? "ol" : "ul", ["li", 0]]
     return ["p", 0]
   },
 
@@ -171,12 +177,34 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
         }
         return true
       },
-      setBlockType: (type, level = 2) => ({ state, tr, dispatch }) => {
+      listEnter: () => ({ state, chain }) => {
+        const { selection } = state
+        const $from = selection.$from
+        const block = $from.parent
+        if (!selection.empty || block.type.name !== "variantBlock" || block.attrs.blockType !== "list") return false
+        const before = $from.nodeBefore
+        const atLineStart = $from.parentOffset === 0 || before?.type.name === "hardBreak"
+        const atEnd = $from.parentOffset === block.content.size
+        if (atLineStart && atEnd) {
+          // An empty last item: the list is over.
+          if ($from.parentOffset === 0) return chain().setBlockType("paragraph").run()
+          return chain().deleteRange({ from: $from.pos - 1, to: $from.pos }).splitBlock().setBlockType("paragraph").run()
+        }
+        return chain().setHardBreak().run()
+      },
+      listBackspace: () => ({ state, chain }) => {
+        const { selection } = state
+        const $from = selection.$from
+        if (!selection.empty || $from.parentOffset !== 0) return false
+        if ($from.parent.type.name !== "variantBlock" || $from.parent.attrs.blockType !== "list") return false
+        return chain().setBlockType("paragraph").run()
+      },
+      setBlockType: (type, level = 2, ordered = false) => ({ state, tr, dispatch }) => {
         const p = blockPos(state)
         if (p === null) return false
         if (dispatch) {
           const a = state.doc.nodeAt(p)!.attrs as VariantBlockAttrs
-          tr.setNodeMarkup(p, undefined, { ...a, blockType: type, level, rev: a.rev + 1 })
+          tr.setNodeMarkup(p, undefined, { ...a, blockType: type, level, ordered, rev: a.rev + 1 })
           tr.setMeta(INTERNAL, true)
         }
         return true
@@ -186,6 +214,8 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
 
   addKeyboardShortcuts() {
     return {
+      Enter: () => this.editor.commands.listEnter(),
+      Backspace: () => this.editor.commands.listBackspace(),
       "Alt-ArrowRight": () => this.editor.commands.cycleVariant(1),
       "Alt-ArrowLeft": () => this.editor.commands.cycleVariant(-1)
     }
@@ -196,7 +226,7 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
   },
 
   addProseMirrorPlugins() {
-    return [blockIntegrityPlugin()]
+    return [blockIntegrityPlugin(), listMarkersPlugin()]
   }
 })
 
@@ -236,6 +266,7 @@ const blockIntegrityPlugin = () =>
             blockId: newId("b_"),
             blockType: a.blockType === "heading" ? "paragraph" : a.blockType,
             level: a.level,
+            ordered: a.ordered,
             variants: [{ id: vid, content: [], source: "human", createdAt: nowIso() }],
             activeId: vid,
             rev: 0,
@@ -260,6 +291,42 @@ const blockIntegrityPlugin = () =>
       })
       if (!tr.docChanged) return null
       return tr.setMeta(INTERNAL, true).setMeta("addToHistory", false)
+    }
+  })
+
+/**
+ * Bullets and numbers for list blocks, drawn before each line (the block start and after every
+ * line break). They're decorations, so they're not part of the text: nothing to select, copy
+ * or save.
+ */
+const listMarkersPlugin = () =>
+  new Plugin({
+    key: new PluginKey("listMarkers"),
+    props: {
+      decorations(state) {
+        const decos: Array<Decoration> = []
+        state.doc.forEach((node, pos) => {
+          if (node.type.name !== "variantBlock" || node.attrs.blockType !== "list") return
+          const ordered = node.attrs.ordered === true
+          let n = 0
+          const marker = (at: number) => {
+            n++
+            const label = ordered ? `${n}.` : "\u2022"
+            decos.push(Decoration.widget(at, () => {
+              const el = document.createElement("span")
+              el.className = "pp-marker"
+              el.setAttribute("contenteditable", "false")
+              el.textContent = label
+              return el
+            }, { side: -1, key: `m${ordered ? "o" : "b"}${pos}-${n}` }))
+          }
+          marker(pos + 1)
+          node.forEach((child, offset) => {
+            if (child.type.name === "hardBreak") marker(pos + 1 + offset + child.nodeSize)
+          })
+        })
+        return DecorationSet.create(state.doc, decos)
+      }
     }
   })
 
@@ -341,6 +408,7 @@ class VariantBlockView implements NodeView {
     const a = this.node.attrs as VariantBlockAttrs
     const n = a.variants.length
     this.dom.dataset.blockType = a.blockType
+    this.dom.dataset.ordered = String(a.blockType === "list" && a.ordered)
     if (a.blockId) this.dom.dataset.blockId = a.blockId
     this.dom.dataset.count = String(n)
     this.dom.classList.toggle("pp-has-variants", n > 1)
@@ -366,6 +434,8 @@ class VariantBlockView implements NodeView {
   update(node: PMNode) {
     if (node.type !== this.node.type) return false
     if (node.attrs.blockType !== this.node.attrs.blockType || node.attrs.level !== this.node.attrs.level) return false
+    // Bullets to numbers: the markers are decorations, but `data-ordered` on the wrapper is ours.
+    if (node.attrs.ordered !== this.node.attrs.ordered) { this.node = node; this.render(); return true }
     this.node = node
     this.render()
     return true

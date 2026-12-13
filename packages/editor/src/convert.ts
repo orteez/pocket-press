@@ -4,12 +4,14 @@ import type { Block, BlockType, Mark, TextRun, Variant } from "@pocketpress/sche
 import { newId, nowIso } from "./ids.ts"
 
 /** Block types the editor can render as an editable `variantBlock` text node. */
-export type TextBlockType = Extract<BlockType, "paragraph" | "heading" | "quote">
+export type TextBlockType = Extract<BlockType, "paragraph" | "heading" | "quote" | "list">
 
 export interface VariantBlockAttrs {
   blockId: string | null
   blockType: TextBlockType
   level: number
+  /** Lists only: numbered rather than bulleted. */
+  ordered: boolean
   /** All variants. The active one's `content` is refreshed from the live node on swap/serialize. */
   variants: Array<Variant>
   activeId: string | null
@@ -28,13 +30,32 @@ const markToJson = (m: Mark): { type: string; attrs?: Record<string, unknown> } 
   }
 }
 
+/** A newline in a run is a line break (list items, or Shift-Enter) in the editor. */
 export const runsToContent = (runs: ReadonlyArray<TextRun>): Array<JSONContent> =>
-  runs
-    .filter((r) => r.text.length > 0)
-    .map((r) => {
-      const marks = r.marks?.map(markToJson)
-      return marks && marks.length > 0 ? { type: "text", text: r.text, marks } : { type: "text", text: r.text }
-    })
+  runs.flatMap((r): Array<JSONContent> => {
+    const marks = r.marks?.map(markToJson)
+    const withMarks = (node: JSONContent): JSONContent => (marks && marks.length > 0 ? { ...node, marks } : node)
+    return r.text.split("\n").flatMap((line, i): Array<JSONContent> => [
+      ...(i > 0 ? [withMarks({ type: "hardBreak" })] : []),
+      ...(line.length > 0 ? [withMarks({ type: "text", text: line })] : [])
+    ])
+  })
+
+const sameMarks = (a: ReadonlyArray<Mark> | undefined, b: ReadonlyArray<Mark> | undefined): boolean =>
+  JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
+
+/** Join neighbours with the same marks, so "a", "\n", "b" is one run again. */
+const mergeRuns = (runs: Array<TextRun>): Array<TextRun> => {
+  const out: Array<TextRun> = []
+  for (const r of runs) {
+    const last = out[out.length - 1]
+    // Never merge `alt` spans: each carries its own id.
+    if (last && sameMarks(last.marks, r.marks) && !r.marks?.some((m) => m.type === "alt")) {
+      out[out.length - 1] = { ...last, text: last.text + r.text }
+    } else out.push(r)
+  }
+  return out
+}
 
 /**
  * Read a text block's live inline content as TextRuns. The text inside an `alt` span is
@@ -52,7 +73,8 @@ export const nodeToRuns = (node: PMNode): Array<TextRun> => {
 
   const runs: Array<TextRun> = []
   node.forEach((child) => {
-    if (!child.isText || !child.text) return
+    const text = child.isText ? child.text : child.type.name === "hardBreak" ? "\n" : undefined
+    if (!text) return
     const marks: Array<Mark> = []
     for (const m of child.marks) {
       switch (m.type.name) {
@@ -73,13 +95,13 @@ export const nodeToRuns = (node: PMNode): Array<TextRun> => {
         }
       }
     }
-    runs.push(marks.length > 0 ? { text: child.text, marks } : { text: child.text })
+    runs.push(marks.length > 0 ? { text, marks } : { text })
   })
-  return runs
+  return mergeRuns(runs)
 }
 
 const toTextBlockType = (t: BlockType): TextBlockType =>
-  t === "heading" || t === "quote" ? t : "paragraph"
+  t === "heading" || t === "quote" || t === "list" ? t : "paragraph"
 
 /** Post blocks -> Tiptap document JSON. */
 export const blocksToDoc = (blocks: ReadonlyArray<Block>): JSONContent => ({
@@ -91,6 +113,7 @@ export const blocksToDoc = (blocks: ReadonlyArray<Block>): JSONContent => ({
       blockId: b.id,
       blockType: toTextBlockType(b.type),
       level: typeof b.attrs?.level === "number" ? b.attrs.level : 2,
+      ordered: b.attrs?.ordered === true,
       variants: b.variants.map((v) => ({ ...v })),
       activeId: active.id,
       rev: b.rev,
@@ -134,6 +157,7 @@ export const variantNodeToBlock = (node: PMNode): Block => {
   return {
     ...base,
     ...(a.blockType === "heading" ? { attrs: { level: a.level } } : {}),
+    ...(a.blockType === "list" && a.ordered ? { attrs: { ordered: true } } : {}),
     ...(a.conflict ? { conflict: true } : {})
   }
 }

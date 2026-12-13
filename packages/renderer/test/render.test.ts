@@ -84,3 +84,19 @@ describe("pages", () => {
     for (const t of THEME_LIST) expect(themeCss(t.id)).not.toMatch(/<\/style/i)
   })
 })
+
+describe("lists", () => {
+  const list = (content: Array<{ text: string; marks?: Array<{ type: "bold" }> }>, ordered = false): ResolvedBlock => ({
+    id: "l", type: "list", ...(ordered ? { attrs: { ordered: true } } : {}), content
+  })
+  it("makes one item per line, ordered or not", () => {
+    expect(blockHtml(list([{ text: "milk\neggs" }]))).toBe("<ul><li>milk</li><li>eggs</li></ul>")
+    expect(blockHtml(list([{ text: "one\ntwo" }], true))).toBe("<ol><li>one</li><li>two</li></ol>")
+  })
+  it("keeps tags balanced when a mark spans two items, and skips empty lines", () => {
+    expect(blockHtml(list([{ text: "a\n\nb", marks: [{ type: "bold" }] }]))).toBe("<ul><li><strong>a</strong></li><li><strong>b</strong></li></ul>")
+  })
+  it("renders nothing for an empty list", () => {
+    expect(blockHtml(list([{ text: "\n" }]))).toBe("")
+  })
+})
