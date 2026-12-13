@@ -8,6 +8,7 @@ import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
 import { api } from "./api.ts"
 import { hasUnsyncedChanges, sameBlocks, type PostRecord } from "./local/store.ts"
 import { Preview } from "./Preview.tsx"
+import { LinkSheet } from "./LinkSheet.tsx"
 import { PublishSheet } from "./PublishSheet.tsx"
 import { TagsField } from "./TagsField.tsx"
 import { Sheet } from "./Sheet.tsx"
@@ -20,6 +21,7 @@ type SheetState =
   | { kind: "alt"; altId: string }
   | { kind: "variants"; blockId: string; limit: boolean }
   | { kind: "publish" }
+  | { kind: "link" }
 
 const haptic = () => navigator.vibrate?.(8)
 const nextType: Record<TextBlockType, TextBlockType> = { paragraph: "heading", heading: "quote", quote: "paragraph" }
@@ -206,7 +208,10 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         hasSelection: !empty && $from.sameParent(e.state.selection.$to),
         blockType: (block?.type.name === "variantBlock" ? block.attrs.blockType : "paragraph") as TextBlockType,
         blockId: (block?.attrs.blockId ?? null) as string | null,
-        canUndo: e.can().undo()
+        canUndo: e.can().undo(),
+        canRedo: e.can().redo(),
+        link: e.isActive("link"),
+        words: e.state.doc.textBetween(0, e.state.doc.content.size, " ", " ").split(/\s+/).filter(Boolean).length
       }
     }
   })
@@ -296,6 +301,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
               }} />
             <TagsField tags={tags} onChange={changeTags} />
             <EditorContent editor={editor} className="pp-editor" />
+            <p className="word-count" aria-live="off">{ui.words === 1 ? "1 word" : `${ui.words} words`}</p>
           </>
         )}
       </main>
@@ -308,16 +314,21 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
             {typeGlyph[ui.blockType]}
           </button>
           <span className="toolbar-sep" />
+          <button type="button" className={ui.link ? "is-on" : ""} disabled={!ui.hasSelection && !ui.link} onClick={() => setSheet({ kind: "link" })} aria-label="Link">🔗</button>
           <button type="button" disabled={!ui.hasSelection} onClick={() => { editor.chain().focus().setAlt().run(); haptic() }}>Alt</button>
           <button type="button" onClick={() => { editor.chain().focus().addVariant().run() }}>+ Version</button>
           <button type="button" disabled={!ui.blockId} onClick={() => ui.blockId && setSheet({ kind: "variants", blockId: ui.blockId, limit: false })}>Versions</button>
           <span className="toolbar-sep" />
           <button type="button" disabled={!ui.canUndo} onClick={() => editor.chain().focus().undo().run()} aria-label="Undo">↶</button>
+          <button type="button" disabled={!ui.canRedo} onClick={() => editor.chain().focus().redo().run()} aria-label="Redo">↷</button>
         </nav>
       )}
 
       <Sheet open={sheet.kind === "alt"} onClose={close} title="Pick a phrase">
         {sheet.kind === "alt" && <AltSheet editor={editor} altId={sheet.altId} onDone={close} />}
+      </Sheet>
+      <Sheet open={sheet.kind === "link"} onClose={close} title="Link">
+        {sheet.kind === "link" && <LinkSheet editor={editor} onDone={close} />}
       </Sheet>
       <Sheet open={sheet.kind === "publish"} onClose={close} title="Publish">
         {sheet.kind === "publish" && (
