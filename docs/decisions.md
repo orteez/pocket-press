@@ -125,3 +125,9 @@ Short records of choices made while building, newest last. Open questions for th
 - Accounts are matched by **verified email** only, so Google, Apple and the emailed link reach the same drafts for the same address, and `SIGN_IN_ALLOWLIST` still applies. A provider email that isn't verified is refused. Apple's private-relay addresses are separate accounts from the person's real address.
 - A provider is on when its settings are present; `/api/status` lists them and the sign-in screen shows the buttons. The server won't start with a provider on and no `PUBLIC_URL`.
 - Tested against a local stand-in provider (`e2e/oidc-mock.ts`), not the real ones: the first real sign-in on a deployment is the real check of the credentials.
+
+## 2026-12-13: Mobile polish
+- Theme choices are live previews: each card is the blog's home page rendered by the same code that serves it (sandboxed frame, phone width, shrunk), using the blog's own name and about line. Used on the blog screen and, with a "Blog's (Name)" choice, in the publish sheet. Rendering them also showed the blog title overlapping its about line in smaller-heading themes (a negative margin tuned for the big one); fixed in the shared stylesheet, so published blogs get the fix too.
+- The formatting toolbar is placed from the visual viewport's bottom edge (`offsetTop + height`) rather than `innerHeight` minus its height, which on iOS also counts Safari's own bottom bar and left the toolbar floating above the keyboard. It drops the home-indicator padding while the keyboard is up.
+- Blog address: the suggestion from an email never lands on a reserved word (`test@` suggests `test-blog`), and the field says why when an address is reserved or malformed instead of only turning red.
+- The posts-list footer stacks (email in full, actions below) and the test-mode banner is one short sentence.

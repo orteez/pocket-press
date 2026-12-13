@@ -30,7 +30,7 @@ Without `DATABASE_URL` the server keeps drafts **in memory**. This is for testin
 
 - Every draft on the server is lost when the process restarts, redeploys, or is stopped for being idle.
 - The server logs a warning at startup, and `/api/status` reports `"storage": "memory"`.
-- The writer shows a yellow "Test mode, no database" banner the whole time.
+- The writer shows a yellow "Test mode" banner the whole time.
 - Each device keeps its own copy of drafts and inbox fragments in the browser and re-uploads them when it finds the server has lost them. That copy is per browser, so don't rely on it either.
 - Run a single instance: two instances would each have their own memory.
 
