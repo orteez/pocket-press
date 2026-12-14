@@ -11,6 +11,7 @@ import { Config, Context, Data, Effect, Layer, Option } from "effect"
 export interface StoreUpdate {
   readonly title?: string | undefined
   readonly tags?: ReadonlyArray<string> | undefined
+  readonly archived?: boolean | undefined
   readonly order?: ReadonlyArray<string> | undefined
   readonly ops: SyncRequest["ops"]
 }
@@ -66,6 +67,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
       ownerId: string
       title: string
       tags: ReadonlyArray<string>
+      archived: boolean
       slug: string
       createdAt: string
       updatedAt: string
@@ -83,7 +85,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
         return b ? [b] : []
       })
     const summary = (postId: string, e: Entry): PostSummary => ({
-      postId, title: e.title, slug: e.slug, excerpt: excerptOf(blocksOf(e)), tags: e.tags, createdAt: e.createdAt, updatedAt: e.updatedAt, version: e.version
+      postId, title: e.title, slug: e.slug, excerpt: excerptOf(blocksOf(e)), tags: e.tags, ...(e.archived ? { archived: true } : {}), createdAt: e.createdAt, updatedAt: e.updatedAt, version: e.version
     })
     const draft = (postId: string, e: Entry): PostDraft => ({ ...summary(postId, e), blocks: blocksOf(e) })
     /** Slugs are unique per owner: each writer has their own blog. */
@@ -100,7 +102,7 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
         if (e && e.ownerId !== ownerId) return Effect.fail(new PostNotFound({ postId }))
         if (!e) {
           const title = request.title ?? ""
-          e = { ownerId, title, tags: [], slug: slugFor(ownerId, postId, title), createdAt: now, updatedAt: now, version: 0, blocks: new Map(), order: [], seen: new Map() }
+          e = { ownerId, title, tags: [], archived: false, slug: slugFor(ownerId, postId, title), createdAt: now, updatedAt: now, version: 0, blocks: new Map(), order: [], seen: new Map() }
           posts.set(postId, e)
         }
         let changed = false
@@ -116,6 +118,10 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
             e.tags = tags
             changed = true
           }
+        }
+        if (request.archived !== undefined && request.archived !== e.archived) {
+          e.archived = request.archived
+          changed = true
         }
         const results: Array<OpResult> = []
         for (const op of request.ops) {

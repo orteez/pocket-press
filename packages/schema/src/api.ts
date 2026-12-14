@@ -32,6 +32,8 @@ export const PostSummary = Schema.Struct({
   excerpt: Schema.String,
   /** Normalized (see tags.ts), in the writer's order. */
   tags: Tags,
+  /** Put away by the writer: hidden from the main list, still theirs. Absent means not archived. */
+  archived: Schema.optional(Schema.Boolean),
   createdAt: Schema.String,
   updatedAt: Schema.String,
   /** Goes up by one on every change: how devices tell whether they have the latest. */
@@ -80,6 +82,8 @@ export const SyncRequest = Schema.Struct({
   title: Schema.optional(Schema.String.check(Schema.isMaxLength(MAX_TITLE_LENGTH))),
   /** New tags, when they changed. Last write wins, like the title. The server normalizes them. */
   tags: Schema.optional(Tags),
+  /** Archived or brought back, when it changed. Last write wins, like the title. */
+  archived: Schema.optional(Schema.Boolean),
   /** Every block id in document order; blocks missing from it are deleted. */
   order: Schema.Array(Id).check(Schema.isMaxLength(MAX_POST_BLOCKS)),
   /** Changed blocks only. */

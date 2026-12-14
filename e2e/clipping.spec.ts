@@ -27,7 +27,7 @@ const audit = (page: Device) =>
       return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0"
     }
     for (const el of document.querySelectorAll("body *")) {
-      if (!visible(el) || el.closest("iframe, svg, .theme-card-page, .sheet:not(.is-open)")) continue
+      if (!visible(el) || el.classList.contains("post-archive") /* hidden on touch on purpose: the swipe is the way */ || el.closest("iframe, svg, .theme-card-page, .sheet:not(.is-open)")) continue
       if (el.closest(".sheet-root:not(.is-open)")) continue
       const s = getComputedStyle(el)
       const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? "").trim() !== "")
@@ -42,7 +42,7 @@ const audit = (page: Device) =>
     }
     // Fingers need room: buttons smaller than 36px either way are hard to hit.
     for (const el of document.querySelectorAll("button, a[role=button], summary")) {
-      if (!visible(el) || el.closest("iframe, .theme-card-page")) continue
+      if (!visible(el) || el.classList.contains("post-archive") || el.closest("iframe, .theme-card-page")) continue
       const r = el.getBoundingClientRect()
       const inBar = el.closest(".toolbar") !== null // nine buttons share the full width, edge to edge
       const pager = el.classList.contains("pp-pager") // its hit area is padded past the dots
