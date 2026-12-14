@@ -123,6 +123,22 @@ export const swipe = async (page: Page, id: string, dx: number, dy = 0) => {
   await cdp.detach()
 }
 
+/** A horizontal touch drag across any element, through real touch events. */
+export const swipeElement = async (page: Page, target: import("@playwright/test").Locator, dx: number) => {
+  const box = (await target.boundingBox())!
+  const cdp = await page.context().newCDPSession(page)
+  const x = box.x + box.width * 0.7
+  const y = box.y + box.height / 2
+  const steps = 8
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + (dx * i) / steps, y }] })
+    await page.waitForTimeout(16)
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+  await cdp.detach()
+}
+
 /** The phone's session cookie, for checking the server directly with `server.api`. */
 export const sessionCookie = async (page: Page) => {
   const c = (await page.context().cookies()).find((x) => x.name === "pp_session")

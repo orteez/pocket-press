@@ -148,7 +148,7 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
         </form>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button type="button" className="primary-btn" disabled={busy || upToDate} onClick={() => void publish()}>
+      <button type="button" className="primary-btn sticky-action" disabled={busy || upToDate} onClick={() => void publish()}>
         {busy ? "Working…" : publication === null ? "Publish" : upToDate ? "Up to date" : "Publish changes"}
       </button>
       {publication && <button type="button" className="link-btn unpublish-btn" disabled={busy} onClick={() => void unpublish()}>Unpublish</button>}

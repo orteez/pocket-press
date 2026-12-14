@@ -60,10 +60,14 @@ test("a title change on one device shows up on another", async ({ device, server
   await expect(a.locator(".title-input")).toHaveValue("Welcome, renamed")
 })
 
-test("deleting a post removes it here and on the server", async ({ device, server }) => {
+test("deleting a post removes it here and on the server, but only from the archive", async ({ device, server }) => {
   const a = await device()
   const api = apiAs(server, a)
   await openList(a)
+  // The list itself has no Delete: a post is archived first, then deleted from the archive.
+  await expect(a.getByRole("button", { name: "Delete Welcome to PocketPress" })).toHaveCount(0)
+  await a.getByRole("button", { name: "Archive Welcome to PocketPress" }).dispatchEvent("click")
+  await a.getByRole("button", { name: "Archived (1)" }).click()
   await a.getByRole("button", { name: "Delete Welcome to PocketPress" }).click()
   await confirmSheet(a, "Delete")
   await expect(a.locator(".posts-empty")).toBeVisible()
@@ -74,6 +78,8 @@ test("cancelling a delete keeps the post", async ({ device, server }) => {
   const a = await device()
   const api = apiAs(server, a)
   await openList(a)
+  await a.getByRole("button", { name: "Archive Welcome to PocketPress" }).dispatchEvent("click")
+  await a.getByRole("button", { name: "Archived (1)" }).click()
   await a.getByRole("button", { name: "Delete Welcome to PocketPress" }).click()
   await confirmSheet(a, "Cancel")
   await expect(a.locator(".post-title")).toHaveText(["Welcome to PocketPress"])

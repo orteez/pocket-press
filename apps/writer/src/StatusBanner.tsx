@@ -8,14 +8,14 @@ export const StatusBanner = ({ status }: { status: Pick<EngineStatus, "connectio
   if (status.connection === "offline") {
     return (
       <div className="banner is-offline" role="status">
-        Can't reach the server. Changes are saved on this device and will sync when it's back.
+        Can't reach the server. Changes stay on this device.
       </div>
     )
   }
   if (status.storage === "memory") {
     return (
       <div className="banner is-memory" role="alert">
-        <strong>Test mode.</strong> The server forgets drafts when it restarts; this device keeps its own copy.
+        <strong>Test mode.</strong> Server drafts reset on restart.
       </div>
     )
   }
