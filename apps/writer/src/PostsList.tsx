@@ -69,6 +69,7 @@ export const PostsList = ({ onOpen, onInbox, onAssistants, onBlog, email, onSign
         <header className="topbar">
           <span className="brand">PocketPress</span>
           <div className="topbar-actions">
+            <button type="button" onClick={onBlog}>Blog</button>
             <button type="button" className="inbox-btn" onClick={onInbox}>
               Inbox{waiting > 0 && <span className="inbox-count" aria-label={`${waiting} waiting`}>{waiting}</span>}
             </button>
@@ -115,7 +116,6 @@ export const PostsList = ({ onOpen, onInbox, onAssistants, onBlog, email, onSign
         <footer className="account">
           <span className="account-email">Signed in as {email}</span>
           <div className="account-actions">
-            <button type="button" className="link-btn" onClick={onBlog}>Blog</button>
             <button type="button" className="link-btn" onClick={onAssistants}>Assistants</button>
             <button type="button" className="link-btn" onClick={onSignOut}>Sign out</button>
           </div>

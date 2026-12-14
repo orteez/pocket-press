@@ -38,7 +38,15 @@ const audit = (page: Device) =>
       const clamped = s.webkitLineClamp !== "none" && s.webkitLineClamp !== ""
       if (hasText && clips && !clamped && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) out.push(`overflow hidden cuts: ${name(el)} (${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight})`)
       // Buttons whose label doesn't fit on one line of its own box.
-      if (el instanceof HTMLButtonElement && el.scrollWidth > el.clientWidth + 1 && !scrollers(el)) out.push(`button label cut: ${name(el)}`)
+      if (el instanceof HTMLButtonElement && !el.classList.contains("pp-pager") && el.scrollWidth > el.clientWidth + 1 && !scrollers(el)) out.push(`button label cut: ${name(el)}`)
+    }
+    // Fingers need room: buttons smaller than 36px either way are hard to hit.
+    for (const el of document.querySelectorAll("button, a[role=button], summary")) {
+      if (!visible(el) || el.closest("iframe, .theme-card-page")) continue
+      const r = el.getBoundingClientRect()
+      const inBar = el.closest(".toolbar") !== null // nine buttons share the full width, edge to edge
+      const pager = el.classList.contains("pp-pager") // its hit area is padded past the dots
+      if (!pager && (r.height < 34 || (!inBar && r.width < 34)) && !el.closest("p, li.series-item")) out.push(`small tap target (${Math.round(r.width)}x${Math.round(r.height)}): ${name(el)}`)
     }
     // Horizontal scrollers whose last item is hidden with nothing hinting there's more.
     for (const el of document.querySelectorAll(".toolbar")) {

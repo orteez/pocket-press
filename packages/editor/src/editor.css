@@ -8,7 +8,7 @@
   border-radius: 10px;
   margin: 0 -10px;
   padding: 4px 10px;
-  clip-path: inset(-24px 0); /* the sliding card is clipped sideways; the pill below may hang out (overflow-x: clip cuts it on iOS) */
+  clip-path: inset(-40px 0); /* the sliding card is clipped sideways; the pill below may hang out (overflow-x: clip cuts it on iOS) */
   -webkit-tap-highlight-color: transparent;
 }
 .pp-block .pp-track { will-change: transform; }
@@ -28,18 +28,19 @@
 .pp-meta:empty { display: none; }
 .pp-meta button { font: inherit; border: 0; background: none; color: var(--pp-muted, #78716c); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .pp-pager { position: absolute; left: 0; top: 0; bottom: 0; width: 14px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; padding: 0; pointer-events: auto; }
+.pp-pager::before { content: ""; position: absolute; inset: -4px -10px; } /* a finger-sized target around the dots */
 .pp-dot { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.28; }
 .pp-dot.is-ai { background: var(--pp-ai, #7c3aed); opacity: 0.55; }
 .pp-dot.is-active { opacity: 1; transform: scale(1.3); }
 .pp-pill {
-  position: absolute; right: 8px; bottom: -13px; z-index: 3; height: 26px; display: inline-flex; align-items: center;
-  border-radius: 13px; background: var(--pp-pill-bg, #fff); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.16);
+  position: absolute; right: 8px; bottom: -30px; z-index: 3; height: 34px; display: inline-flex; align-items: center;
+  border-radius: 17px; background: var(--pp-pill-bg, #fff); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.16);
   opacity: 0; visibility: hidden; transition: opacity 90ms; pointer-events: auto;
 }
 .pp-block:focus-within .pp-pill, .pp-block.pp-swiping .pp-pill, .pp-block.pp-conflict .pp-pill { opacity: 1; visibility: visible; }
 @media (hover: hover) { .pp-block:hover .pp-pill { opacity: 1; visibility: visible; } }
-.pp-nav { font-size: 1.05rem; line-height: 1; padding: 0 10px; min-width: 34px; height: 26px; }
-.pp-label { font-size: 0.72rem; padding: 0 2px; height: 26px; }
+.pp-nav { font-size: 1.05rem; line-height: 1; padding: 0 12px; min-width: 40px; height: 34px; }
+.pp-label { font-size: 0.72rem; padding: 0 2px; height: 34px; }
 .pp-pill.is-ai .pp-label-text { color: var(--pp-ai, #7c3aed); }
 .pp-pill.is-stale .pp-label-text { text-decoration: line-through; }
 
