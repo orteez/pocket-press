@@ -9,6 +9,15 @@
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
 button, input { font-family: system-ui, -apple-system, sans-serif; }
 
+/* No grey box flashing over a rounded button when it's tapped: press feedback is our own. */
+html { -webkit-tap-highlight-color: transparent; }
+button, a, summary, label, [role="button"] { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+button { touch-action: manipulation; }
+button:focus { outline: none; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--pp-accent); outline-offset: 2px; } /* keyboard users keep a ring, which follows the button's rounded corners */
+button:active:not(:disabled) { opacity: 0.65; }
+.primary-btn:active:not(:disabled) { opacity: 1; filter: brightness(0.9); }
+
 .chrome { position: sticky; top: 0; z-index: 5; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between;
