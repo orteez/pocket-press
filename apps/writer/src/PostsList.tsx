@@ -86,11 +86,12 @@ const SwipeRow = ({ onArchive, children }: { onArchive: () => void; children: Re
 }
 
 /** Every post on this device, which the sync engine keeps in step with the server. */
-export const PostsList = ({ onOpen, onInbox, onAssistants, onBlog, email, onSignOut }: {
+export const PostsList = ({ onOpen, onInbox, onAssistants, onBlog, onAccount, email, onSignOut }: {
   onOpen: (postId: string) => void
   onInbox: () => void
   onAssistants: () => void
   onBlog: () => void
+  onAccount: () => void
   email: string
   onSignOut: () => void
 }) => {
@@ -243,7 +244,7 @@ export const PostsList = ({ onOpen, onInbox, onAssistants, onBlog, email, onSign
           <button type="button" className="link-btn archived-link" onClick={() => setArchive(true)}>Archived ({archivedCount})</button>
         )}
         <footer className="account">
-          <span className="account-email">Signed in as {email}</span>
+          <button type="button" className="account-email account-link" onClick={onAccount}>Signed in as {email}</button>
           <div className="account-actions">
             <button type="button" className="link-btn" onClick={onAssistants}>Assistants</button>
             <button type="button" className="link-btn" onClick={onSignOut}>Sign out</button>

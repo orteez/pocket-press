@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { useAccount } from "./account.tsx"
 import { api } from "./api.ts"
 import { BlogForm } from "./BlogForm.tsx"
+import { BlogInfo } from "./BlogInfo.tsx"
 import { SeriesManager } from "./SeriesManager.tsx"
 
 type Load = { kind: "loading" } | { kind: "offline" } | { kind: "ready"; blog: Blog | null }
@@ -37,7 +38,7 @@ export const BlogScreen = ({ onBack }: { onBack: () => void }) => {
         ) : (
           <>
             {load.blog ? (
-              <p className="lede">Readers find it at <a href={load.blog.url} target="_blank" rel="noopener">{load.blog.url.replace(/^https?:\/\//, "")}</a>. Its feed is at <code>/feed.xml</code>.</p>
+              <BlogInfo blog={load.blog} />
             ) : (
               <p className="lede">Set up where your posts go when you publish them. Nothing is public until you publish a post.</p>
             )}

@@ -92,17 +92,19 @@ const onDemand = <P extends object>(importScreen: () => Promise<ComponentType<P>
 const editor = onDemand(() => import("./EditorScreen.tsx").then((m) => m.EditorScreen))
 const assistants = onDemand(() => import("./Assistants.tsx").then((m) => m.Assistants))
 const blog = onDemand(() => import("./BlogScreen.tsx").then((m) => m.BlogScreen))
+const account = onDemand(() => import("./AccountScreen.tsx").then((m) => m.AccountScreen))
 const inbox = onDemand(() => import("./Inbox.tsx").then((m) => m.Inbox))
 const capture = onDemand(() => import("./Capture.tsx").then((m) => m.Capture))
 const EditorScreen = editor.Screen
 const Assistants = assistants.Screen
 const BlogScreen = blog.Screen
+const AccountScreen = account.Screen
 const Inbox = inbox.Screen
 const Capture = capture.Screen
 
 /** Fetch the other screens once the list is up and the phone is idle (and cache them for offline). */
 const prefetchScreens = () => {
-  const go = () => void Promise.all([editor, assistants, blog, inbox, capture].map((x) => x.load().catch(() => {})))
+  const go = () => void Promise.all([editor, assistants, blog, account, inbox, capture].map((x) => x.load().catch(() => {})))
   // Not right at launch: parsing the editor would compete with the first taps. A couple of seconds in,
   // when the phone is idle, is soon enough for anyone who opens a post.
   setTimeout(() => ("requestIdleCallback" in window ? window.requestIdleCallback(go, { timeout: 4000 }) : go()), 2000)
@@ -161,6 +163,12 @@ export const App = () => {
         <Assistants onBack={toList} />
       ) : route.kind === "blog" ? (
         <BlogScreen onBack={toList} />
+      ) : route.kind === "account" ? (
+        <AccountScreen memberSinceIso={user.createdAt} onBack={toList}
+          onBlog={() => navigate({ kind: "blog" })}
+          onAssistants={() => navigate({ kind: "assistants" })}
+          onInbox={toInbox}
+          onSignOut={() => void signOut()} />
       ) : route.kind === "inbox" ? (
         <Inbox onBack={toList}
           onCapture={() => navigate({ kind: "capture" })}
@@ -178,6 +186,7 @@ export const App = () => {
           onInbox={toInbox}
           onAssistants={() => navigate({ kind: "assistants" })}
           onBlog={() => navigate({ kind: "blog" })}
+          onAccount={() => navigate({ kind: "account" })}
           onSignOut={() => void signOut()} />
       )}
       </Suspense>
