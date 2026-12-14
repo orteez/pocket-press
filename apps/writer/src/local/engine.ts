@@ -213,7 +213,9 @@ export class SyncEngine {
     const titleChanged = title !== synced.title
     const tags = record.tags ?? []
     const tagsChanged = !sameTags(tags, synced.tags ?? undefined)
-    const { results, post } = await this.api.sync(postId, { order, ops, ...(titleChanged ? { title } : {}), ...(tagsChanged ? { tags } : {}) })
+    const archived = record.archived ?? false
+    const archivedChanged = archived !== (synced.archived ?? false)
+    const { results, post } = await this.api.sync(postId, { order, ops, ...(titleChanged ? { title } : {}), ...(tagsChanged ? { tags } : {}), ...(archivedChanged ? { archived } : {}) })
     // The server's version goes up by one per sync that changed something. If it moved by
     // exactly that and everything was accepted, the server now holds just what we have, so
     // remember its version and skip downloading our own push. Anything else means another
@@ -248,7 +250,7 @@ export class SyncEngine {
         ...cur,
         blocks: current,
         synced: {
-          revs, blocks, order, title: titleChanged ? title : synced.title, tags: tagsChanged ? tags : synced.tags ?? [], remoteVersion, serverEpoch: epoch }
+          revs, blocks, order, title: titleChanged ? title : synced.title, tags: tagsChanged ? tags : synced.tags ?? [], archived: archivedChanged ? archived : synced.archived ?? false, remoteVersion, serverEpoch: epoch }
       }
     })
   }
@@ -274,7 +276,8 @@ export class SyncEngine {
         const blocks = mergeBlocks(syncedBlocks(cur.synced), cur.blocks, remote.blocks, now)
         const title = cur.title === (cur.synced.title ?? "") ? remote.title : cur.title
         const tags = sameTags(cur.tags, cur.synced.tags ?? undefined) ? remote.tags : cur.tags ?? []
-        return { ...cur, title, tags, blocks, synced: incoming.synced }
+        const archived = (cur.archived ?? false) === (cur.synced.archived ?? false) ? remote.archived ?? false : cur.archived ?? false
+        return { ...cur, title, tags, archived, blocks, synced: incoming.synced }
       })
     }
 

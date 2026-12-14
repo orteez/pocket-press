@@ -97,6 +97,18 @@ describe("tags", () => {
   })
 })
 
+describe("archiving", () => {
+  it("is a synced flag on the post: set, listed, and cleared", async () => {
+    const app = await setUp()
+    const list = async () => (await (await app.call("GET", "/api/posts", { cookie: app.cookie })).json()) as Array<{ archived?: boolean }>
+    expect((await list())[0]!.archived).toBeUndefined()
+    await app.call("POST", "/api/posts/p1/sync", { cookie: app.cookie, body: { archived: true, order: ["b1", "b2"], ops: [] } })
+    expect((await list())[0]!.archived).toBe(true)
+    await app.call("POST", "/api/posts/p1/sync", { cookie: app.cookie, body: { archived: false, order: ["b1", "b2"], ops: [] } })
+    expect((await list())[0]!.archived).toBeUndefined()
+  })
+})
+
 describe("blog settings", () => {
   it("starts with no blog, then saves one with its address", async () => {
     const app = makeApp()

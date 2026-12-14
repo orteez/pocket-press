@@ -12,6 +12,8 @@ export interface Synced {
   readonly title: string | null
   /** Tags as last confirmed. Missing in records from before tags existed: none. */
   readonly tags?: ReadonlyArray<string> | null
+  /** Archived as last confirmed. Missing in older records: not archived. */
+  readonly archived?: boolean
   /** The server's version of the post when last downloaded. */
   readonly remoteVersion: number | null
   /** Which server process confirmed it (`/api/status` startedAt): spots a wiped test server. */
@@ -26,6 +28,8 @@ export interface PostRecord {
   readonly title: string
   /** Normalized tags. Missing in records from before tags existed: none. */
   readonly tags?: ReadonlyArray<string>
+  /** Put away: hidden from the main list. Missing in older records: not archived. */
+  readonly archived?: boolean
   readonly blocks: ReadonlyArray<Block>
   /** Last local change, or the server's updatedAt for downloaded posts. Sorts the list. */
   readonly updatedAt: string
@@ -45,6 +49,7 @@ export const hasUnsyncedChanges = (r: PostRecord): boolean => {
   if (r.deleted) return true
   if (r.title !== (r.synced.title ?? "")) return true
   if (!sameTags(r.tags, r.synced.tags ?? undefined)) return true
+  if ((r.archived ?? false) !== (r.synced.archived ?? false)) return true
   if (r.blocks.length !== r.synced.order.length) return true
   return r.blocks.some((b, i) => r.synced.order[i] !== b.id || r.synced.blocks[b.id] !== canonical(b))
 }
@@ -54,6 +59,7 @@ export const fromServer = (post: PostDraft, serverEpoch: string | null): PostRec
   postId: post.postId,
   title: post.title,
   tags: post.tags,
+  archived: post.archived ?? false,
   blocks: post.blocks,
   updatedAt: post.updatedAt,
   synced: {
@@ -62,6 +68,7 @@ export const fromServer = (post: PostDraft, serverEpoch: string | null): PostRec
     order: post.blocks.map((b) => b.id),
     title: post.title,
     tags: post.tags,
+    archived: post.archived ?? false,
     remoteVersion: post.version,
     serverEpoch
   }
@@ -77,6 +84,7 @@ export interface ListEntry {
   readonly title: string
   readonly excerpt: string
   readonly tags: ReadonlyArray<string>
+  readonly archived: boolean
   readonly updatedAt: string
   /** Has changes that haven't reached the server. */
   readonly unsynced: boolean
@@ -172,7 +180,7 @@ export class LocalStore {
     return (await this.all())
       .filter((r) => !r.deleted)
       .map((r) => ({
-        postId: r.postId, title: r.title, excerpt: excerptOf(r.blocks), tags: r.tags ?? [], updatedAt: r.updatedAt,
+        postId: r.postId, title: r.title, excerpt: excerptOf(r.blocks), tags: r.tags ?? [], archived: r.archived ?? false, updatedAt: r.updatedAt,
         unsynced: hasUnsyncedChanges(r), local: r.synced.serverEpoch === null
       }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -243,6 +251,11 @@ export class LocalStore {
       !r || r.deleted || sameTags(r.tags, next) ? undefined : { ...r, tags: next, updatedAt: nowIso() }
     )
     return stored ?? undefined
+  }
+
+  /** Put a post away (or bring it back). Synced to the server and other devices. */
+  async setArchived(postId: string, archived: boolean): Promise<void> {
+    await this.update(postId, (r) => (!r || r.deleted || (r.archived ?? false) === archived ? undefined : { ...r, archived, updatedAt: nowIso() }))
   }
 
   /** Delete on this device; leaves a tombstone until the server confirms. */
