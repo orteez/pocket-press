@@ -7,7 +7,7 @@ const url = process.env.E2E_DATABASE_URL
 test.skip(!url, "set E2E_DATABASE_URL to run against Postgres")
 
 test("with Postgres, a server restart keeps the session and the posts", async ({ browser }) => {
-  const server = await TestServer.start({ DATABASE_URL: url! })
+  const server = await TestServer.start({ DATABASE_URL: url!, SIGNUPS: "open" })
   try {
     const { defaultBrowserType: _, ...phone } = devices["iPhone 14"]
     const context = await browser.newContext({ ...phone, baseURL: server.url })
