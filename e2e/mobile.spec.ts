@@ -64,3 +64,15 @@ test("theme previews show each theme's own look and picking one selects it", asy
   await expect(page.getByRole("radio", { name: "Night" })).toHaveAttribute("aria-checked", "true")
   await expect(page.getByRole("radio", { name: "Paper" })).toHaveAttribute("aria-checked", "false")
 })
+
+test("tapping a button doesn't flash a square highlight over it", async ({ device }) => {
+  const page = await device()
+  await openList(page)
+  const bad = await page.evaluate(() =>
+    [...document.querySelectorAll("button, a")].filter((el) => {
+      const s = getComputedStyle(el) as CSSStyleDeclaration & { webkitTapHighlightColor: string }
+      return s.webkitTapHighlightColor !== "rgba(0, 0, 0, 0)"
+    }).map((el) => el.className || el.textContent)
+  )
+  expect(bad).toEqual([])
+})
