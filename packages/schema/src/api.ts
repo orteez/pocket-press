@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
-import { AuthApi, Authentication, SettingsApi, TokensApi } from "./auth.ts"
+import { AdminApi, AuthApi, Authentication, SettingsApi, SignUpMode, TokensApi } from "./auth.ts"
 import { Block } from "./content.ts"
 import { PostNotFound } from "./posts.ts"
 import { FragmentsApi } from "./fragments.ts"
@@ -18,7 +18,9 @@ export const ServerStatus = Schema.Struct({
   storage: StorageKind,
   startedAt: Schema.String,
   /** Social sign-in providers this server has set up. */
-  signIn: Schema.Array(Schema.Literals(["google", "apple"]))
+  signIn: Schema.Array(Schema.Literals(["google", "apple"])),
+  /** Who may create an account here. */
+  signUps: SignUpMode
 })
 export type ServerStatus = typeof ServerStatus.Type
 
@@ -134,4 +136,4 @@ export class PostsApi extends HttpApiGroup.make("posts")
 {}
 
 /** The writer <-> API contract, shared by server handlers and the typed client. */
-export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).prefix("/api") {}
+export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(AdminApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).prefix("/api") {}

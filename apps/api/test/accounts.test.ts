@@ -145,3 +145,28 @@ describe("settings", () => {
     expect(out).toEqual({ defaults: { ai: true }, on: true, off: false, back: true })
   })
 })
+
+describe("invites", () => {
+  it("lapse after two weeks, are used up by signing up, and can be renewed or revoked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const out = await run((a) => Effect.gen(function* () {
+      const { user: boss } = yield* a.signIn(yield* a.createSignInToken("boss@example.com"))
+      const invite = yield* a.createInvite(boss, "Guest@Example.com")
+      const open = yield* a.hasOpenInvite("guest@example.com")
+      vi.setSystemTime(Date.now() + 15 * 24 * 60 * 60_000)
+      const lapsed = yield* a.hasOpenInvite("guest@example.com")
+      const renewed = yield* a.createInvite(boss, "guest@example.com")
+      const sameInvite = renewed.inviteId === invite.inviteId
+      const reopened = yield* a.hasOpenInvite("guest@example.com")
+      yield* a.signIn(yield* a.createSignInToken("guest@example.com"))
+      const listed = yield* a.listInvites
+      const afterJoin = yield* a.hasOpenInvite("guest@example.com")
+      const exists = yield* a.userExists("GUEST@example.com")
+      const member = yield* Effect.flip(a.createInvite(boss, "guest@example.com"))
+      const other = yield* a.createInvite(boss, "other@example.com")
+      yield* a.revokeInvite(other.inviteId)
+      return { open, lapsed, sameInvite, reopened, used: listed.map((i) => i.usedAt !== undefined), afterJoin, exists, member: member._tag, revoked: yield* a.hasOpenInvite("other@example.com") }
+    }))
+    expect(out).toEqual({ open: true, lapsed: false, sameInvite: true, reopened: true, used: [true], afterJoin: false, exists: true, member: "AlreadyMember", revoked: false })
+  })
+})

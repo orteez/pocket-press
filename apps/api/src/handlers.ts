@@ -1,8 +1,9 @@
 import { enabledProviders } from "./oauth.ts"
-import { CurrentUser, PocketPressApi, PostNotFound, type BlogSettings } from "@pocketpress/schema"
+import { CurrentUser, NotAdmin, PocketPressApi, PostNotFound, type BlogSettings } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
+import { SignUps } from "./signups.ts"
 import { BlogAddress } from "./blog.ts"
 import { HttpServerRequest } from "effect/http"
 import { AuthenticationLive, AuthHandlers } from "./auth.ts"
@@ -17,8 +18,9 @@ const SystemHandlers = HttpApiBuilder.group(
   "system",
   Effect.fn(function* (handlers) {
     const store = yield* PostStore
+    const signUps = yield* SignUps
     return handlers.handleAll({
-      status: () => enabledProviders.pipe(Effect.map((signIn) => ({ storage: store.kind, startedAt, signIn })))
+      status: () => enabledProviders.pipe(Effect.map((signIn) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode })))
     })
   })
 )
@@ -83,6 +85,27 @@ const SettingsHandlers = HttpApiBuilder.group(
     return handlers.handleAll({
       get: () => Effect.flatMap(user, accounts.settings),
       update: ({ payload }) => Effect.flatMap(user, (u) => accounts.updateSettings(u, payload))
+    })
+  })
+)
+
+const AdminHandlers = HttpApiBuilder.group(
+  PocketPressApi,
+  "admin",
+  Effect.fn(function* (handlers) {
+    const accounts = yield* Accounts
+    const signUps = yield* SignUps
+    /** The signed-in user, if they're an admin. */
+    const admin = Effect.gen(function* () {
+      const user = yield* CurrentUser
+      if (!signUps.isAdmin(user.email)) return yield* new NotAdmin({ message: "Only an admin can do that." })
+      return user
+    })
+    return handlers.handleAll({
+      access: () => Effect.map(Effect.gen(function* () { return yield* CurrentUser }), (u) => ({ admin: signUps.isAdmin(u.email) })),
+      listInvites: () => Effect.andThen(admin, accounts.listInvites),
+      createInvite: ({ payload }) => Effect.flatMap(admin, (u) => accounts.createInvite(u, payload.email)),
+      revokeInvite: ({ params }) => Effect.andThen(admin, accounts.revokeInvite(params.inviteId))
     })
   })
 )
@@ -156,7 +179,7 @@ const PublishingHandlers = HttpApiBuilder.group(
 
 /** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts and a Mailer. */
 export const ApiRoutes = HttpApiBuilder.layer(PocketPressApi).pipe(
-  Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers]),
+  Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers]),
   Layer.provide(AuthenticationLive)
 )
 

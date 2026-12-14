@@ -137,3 +137,11 @@ Short records of choices made while building, newest last. Open questions for th
 - Creating an account with a password goes through the same emailed link as everything else: `POST /auth/register` stores a scrypt hash with the link, and the hash becomes the account's password only when the link is used. So nobody can sign up (or reset) as an email they don't own, and a password set for an existing account needs the owner's link. "Forgot password" is just registering again.
 - Password sign-in counts failures per email (10 per 15 minutes) and does the same work whether or not the account exists, so it neither reveals which emails have accounts nor allows fast guessing. Google/Apple and links keep working for the same account.
 - Settings are per account on the server (`/settings`), because the AI switch must also govern assistants: with AI off, access tokens stop working (they are kept, and work again when it's back on). Versions an assistant already wrote stay in the post.
+
+## Controlling sign-ups
+
+- Three modes (`SIGNUPS`): open, invite, closed. With a database the default is invite, so a real deployment is never accidentally open; without one (test mode, tests) it's open.
+- An invite is for one email, works once, and lapses after 14 days. There's no invite code to pass around: the person still proves they own the email with the usual link, so a forwarded invite can't be used by someone else. Re-inviting renews rather than duplicating.
+- The check sits where a session is handed out (asking for a link, creating a password account, Google/Apple), not only in the sign-in form, so no way in skips it. A person with an existing account is never locked out by a mode change.
+- Admins are named in `ADMIN_EMAILS`, not stored: they can always get in, so a mistake in the invites can't lock the owner out.
+- Invites aren't emailed yet because there's no mailer. When one is added, inviting should send the email.

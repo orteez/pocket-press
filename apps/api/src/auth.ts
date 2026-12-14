@@ -6,6 +6,7 @@ import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts, normalizeEmail, SESSION_MAX_AGE_SECONDS } from "./Accounts.ts"
 import { Mailer } from "./Mailer.ts"
+import { SIGNUP_NOT_ALLOWED, SignUps } from "./signups.ts"
 
 /** Session cookie -> CurrentUser, for every endpoint that needs a signed-in user. */
 export const AuthenticationLive = Layer.effect(
@@ -48,6 +49,7 @@ export const AuthHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const accounts = yield* Accounts
     const mailer = yield* Mailer
+    const signUps = yield* SignUps
     const publicUrl = yield* Config.option(Config.String("PUBLIC_URL"))
     // A sign-in link built from the request's Host header can be pointed anywhere by whoever
     // sends the request, and the link carries a working token. Only the test-mode log mailer
@@ -69,6 +71,11 @@ export const AuthHandlers = HttpApiBuilder.group(
     const sendLink = Effect.fn(function* (rawEmail: string, password?: string) {
       const email = normalizeEmail(rawEmail)
       if (!allowed(email)) return yield* new EmailNotAllowed({ message: "Sorry, we couldn't sign you in." })
+      if (!(yield* signUps.canJoin(email))) {
+        // With real email, say nothing either way (and send nothing), so this can't be used to find out who has an account.
+        if (mailer.kind === "email") return {}
+        return yield* new EmailNotAllowed({ message: SIGNUP_NOT_ALLOWED })
+      }
       const token = yield* accounts.createSignInToken(email, password)
       const request = yield* HttpServerRequest.HttpServerRequest
       const url = `${originOf(request, publicUrl)}/?signin=${encodeURIComponent(token)}`

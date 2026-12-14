@@ -60,8 +60,9 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
   const [phase, setPhase] = useState<Phase>({ kind: "form" })
   const [error, setError] = useState<string | null>(null)
   const [providers, setProviders] = useState<ServerStatus["signIn"]>([])
+  const [signUps, setSignUps] = useState<ServerStatus["signUps"]>("open")
   useEffect(() => {
-    api.status().then((s) => setProviders(s.signIn), () => {})
+    api.status().then((s) => { setProviders(s.signIn); setSignUps(s.signUps) }, () => {})
   }, [])
 
   const fail = (err: unknown) => {
@@ -139,6 +140,13 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
                 <p className="or">{mode === "link" ? "or get a link by email" : mode === "create" ? "or create an account with a password" : "or use a password"}</p>
               </div>
             )}
+            {signUps !== "open" && (
+              <p className="invite-note" role="note">
+                {signUps === "invite"
+                  ? "PocketPress is invite only for now. If you've been invited, sign in with the email you were invited at."
+                  : "New sign-ups are closed. If you already have an account, sign in as usual."}
+              </p>
+            )}
             {providers.length === 0 && mode === "link" && <p>We'll email you a link. No password needed.</p>}
             {mode === "create" && <p>Choose a password. We'll email a link to confirm it's you.</p>}
             <label className="field">
@@ -162,7 +170,7 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
             <div className="sign-in-mode">
               {mode !== "link" && <button type="button" className="link-btn" onClick={() => switchTo("link")}>{mode === "password" ? "Forgot password? Email me a link" : "Email me a sign-in link instead"}</button>}
               {mode !== "password" && <button type="button" className="link-btn" onClick={() => switchTo("password")}>Sign in with a password</button>}
-              {mode !== "create" && <button type="button" className="link-btn" onClick={() => switchTo("create")}>Create an account</button>}
+              {mode !== "create" && signUps !== "closed" && <button type="button" className="link-btn" onClick={() => switchTo("create")}>Create an account</button>}
             </div>
           </form>
         )}

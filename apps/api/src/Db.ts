@@ -59,6 +59,13 @@ export const MIGRATIONS: ReadonlyArray<string> = [
     theme_id text, series_id text, revisions jsonb not null
   );
   create index publications_user on publications (user_id, published_at desc);
+  `,
+  `
+  create table invites (
+    invite_id text primary key, email text not null, created_at text not null, created_by text not null,
+    expires_at bigint not null, used_at text
+  );
+  create index invites_email on invites (email);
   `
 ]
 

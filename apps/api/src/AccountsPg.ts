@@ -1,6 +1,6 @@
 import {
-  ACCESS_TOKEN_PREFIX, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
-  type AccessToken, type User
+  ACCESS_TOKEN_PREFIX, AlreadyMember, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  type AccessToken, type Invite, type User
 } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { createHash, randomBytes } from "node:crypto"
@@ -12,6 +12,10 @@ const hash = (token: string) => createHash("sha256").update(token).digest("base6
 const newToken = () => randomBytes(32).toString("base64url")
 
 const userOf = (r: Record<string, any>): User => ({ userId: r.user_id, email: r.email, createdAt: r.created_at })
+const inviteOf = (r: Record<string, any>): Invite => ({
+  inviteId: r.invite_id, email: r.email, createdAt: r.created_at, createdBy: r.created_by, expiresAt: new Date(Number(r.expires_at)).toISOString(),
+  ...(r.used_at ? { usedAt: r.used_at as string } : {})
+})
 const tokenOf = (r: Record<string, any>): AccessToken => ({
   tokenId: r.token_id, name: r.name, createdAt: r.created_at, ...(r.last_used_at ? { lastUsedAt: r.last_used_at as string } : {})
 })
@@ -35,10 +39,12 @@ export const accountsPg = Layer.effect(
     /** The user for this email (made on first sign-in) and a new session for them. */
     const startSession = (q: Query, email: string, now: number, passwordHash?: string) =>
       Effect.gen(function* () {
-        yield* q(
-          "insert into users (user_id, email, created_at) values ($1, $2, $3) on conflict (email) do nothing",
+        const created = yield* q(
+          "insert into users (user_id, email, created_at) values ($1, $2, $3) on conflict (email) do nothing returning user_id",
           [`u_${newToken().slice(0, 16)}`, email, new Date(now).toISOString()]
         )
+        // Joining uses up the invitation.
+        if (created[0]) yield* q("update invites set used_at = $2 where email = $1 and used_at is null and expires_at > $3", [email, new Date(now).toISOString(), now])
         if (passwordHash) yield* q("update users set password_hash = $2 where email = $1", [email, passwordHash])
         const user = userOf((yield* q("select user_id, email, created_at from users where email = $1", [email]))[0]!)
         const session = newToken()
@@ -106,6 +112,32 @@ export const accountsPg = Layer.effect(
           (rows) => (rows[0] ? Option.some(userOf(rows[0])) : Option.none())
         ),
       endSession: (session) => Effect.asVoid(db.query("delete from sessions where token_hash = $1", [hash(session)])),
+      userExists: (rawEmail) =>
+        Effect.map(db.query("select 1 from users where email = $1", [normalizeEmail(rawEmail)]), (rows) => rows.length > 0),
+      createInvite: (by, rawEmail) =>
+        db.tx((q) =>
+          Effect.gen(function* () {
+            const email = normalizeEmail(rawEmail)
+            yield* q("select pg_advisory_xact_lock(hashtext($1))", [`invite:${email}`])
+            if ((yield* q("select 1 from users where email = $1", [email]))[0]) return yield* new AlreadyMember({ message: "They already have an account." })
+            const now = Date.now()
+            const expires = now + INVITE_DAYS * 24 * 60 * MINUTE
+            const rows = yield* q(
+              "update invites set expires_at = $2 where email = $1 and used_at is null returning *",
+              [email, expires]
+            )
+            if (rows[0]) return inviteOf(rows[0])
+            const id = `inv_${newToken().slice(0, 12)}`
+            return inviteOf((yield* q(
+              "insert into invites (invite_id, email, created_at, created_by, expires_at) values ($1,$2,$3,$4,$5) returning *",
+              [id, email, new Date(now).toISOString(), by.email, expires]
+            ))[0]!)
+          })
+        ),
+      listInvites: Effect.map(db.query("select * from invites order by created_at desc"), (rows) => rows.map(inviteOf)),
+      revokeInvite: (inviteId) => Effect.asVoid(db.query("delete from invites where invite_id = $1", [inviteId])),
+      hasOpenInvite: (rawEmail) =>
+        Effect.map(db.query("select 1 from invites where email = $1 and used_at is null and expires_at > $2", [normalizeEmail(rawEmail), Date.now()]), (rows) => rows.length > 0),
       settings: (user) =>
         Effect.map(db.query("select ai from users where user_id = $1", [user.userId]), (rows) => ({ ai: rows[0]?.ai ?? true })),
       updateSettings: (user, settings) =>

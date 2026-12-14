@@ -7,10 +7,11 @@ import { fragmentStorePg } from "./FragmentStorePg.ts"
 import { PostStore } from "./PostStore.ts"
 import { postStorePg } from "./PostStorePg.ts"
 import { Publishing } from "./Publishing.ts"
+import { SignUps } from "./signups.ts"
 import { publishingPg } from "./PublishingPg.ts"
 
 /** Postgres when DATABASE_URL is set (migrated on startup); otherwise in memory, with a loud warning. */
-export const StoresFromEnv = Layer.unwrap(
+const Stores = Layer.unwrap(
   Effect.gen(function* () {
     const url = yield* databaseUrl
     if (url !== undefined) {
@@ -21,3 +22,6 @@ export const StoresFromEnv = Layer.unwrap(
     return Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory)
   })
 )
+
+/** The stores, plus the sign-up policy that reads accounts from them. */
+export const StoresFromEnv = SignUps.layer.pipe(Layer.provideMerge(Stores))

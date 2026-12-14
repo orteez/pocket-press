@@ -22,6 +22,8 @@ The writer installs a service worker (`/sw.js`) so it can start without a connec
 | `WRITER_DIST` | `apps/writer/dist` | Where the built writer app is. Without it, only the API is served. |
 | `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment. With an email service configured it is required: the server refuses to start without it, because a link built from a forged `Host` header could send someone's sign-in token to another site. |
 | `BLOG_DOMAIN` | unset | Gives every blog its own subdomain: `amy.<BLOG_DOMAIN>`. Needs a wildcard DNS record (`*.<BLOG_DOMAIN>`) and a wildcard certificate pointing at this server. Include a scheme and port to try it locally, e.g. `http://lvh.me:8787`. Unset: blogs are served from this server at `/@<handle>`. See "Blogs" below. |
+| `SIGNUPS` | `invite` with a database, `open` without | Who may create an account: `open` (anyone), `invite` (only people an admin invited) or `closed` (no new accounts). People who already have an account can always sign in. See "Who can sign up". |
+| `ADMIN_EMAILS` | unset | Comma-separated emails of the admins. They can always sign in (even when sign-ups are closed) and they send invites. **Set this to your own email** whenever `SIGNUPS` isn't `open`, or nobody can sign up: the server logs a warning if it's empty. |
 | `SIGN_IN_ALLOWLIST` | unset (anyone) | Comma-separated emails and `@domain` entries allowed to sign in, e.g. `me@example.com,@myteam.org`. |
 
 ## Postgres
@@ -33,6 +35,17 @@ Set `DATABASE_URL` and the server keeps posts, the inbox, blogs and revisions, a
 - Sign-in link requests and wrong-password counts are rate limited in each server's memory, not the database. Fine for one instance; with several, each has its own counters.
 - Backups and branching are the database host's job (Neon keeps history and can branch).
 - Developing: the API tests run against memory by default, and against Postgres with `TEST_DATABASE_URL=postgres://… pnpm exec vitest run apps/api --no-file-parallelism` (it empties the tables it uses, so point it at a scratch database). `E2E_DATABASE_URL` does the same for `e2e/postgres.spec.ts`. CI runs both.
+
+## Who can sign up
+
+With a database configured, PocketPress is **invite only** unless you say otherwise (`SIGNUPS=open` to change that).
+
+1. Set `ADMIN_EMAILS` to your own email and sign in. You're an admin: Account, then **Invites**.
+2. Enter someone's email and tap Invite. They can then sign up with that email (link, password or Google/Apple) within 14 days; the invite is used up when they do. Send them the address yourself: there is no mailer yet, so PocketPress can't email the invitation.
+3. Anyone else is turned away, on every way in: the emailed link, creating a password account, and Google/Apple. With a real mailer configured it says nothing either way (and sends nothing) so it can't be used to find out who has an account; in test mode it says so plainly.
+4. Cancel an invite any time before it's used. Re-inviting an email renews its invite.
+
+`SIGNUPS=closed` stops new accounts altogether (invites don't help); existing accounts and admins still sign in. `SIGN_IN_ALLOWLIST` still applies on top of all of this, for tests that need to lock a deployment to a few emails.
 
 ## Test mode: no database
 

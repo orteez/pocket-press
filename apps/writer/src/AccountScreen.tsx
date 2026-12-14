@@ -16,9 +16,10 @@ interface Stats {
 const memberSince = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "long", year: "numeric" })
 
 /** Who is signed in, what they've written, and the ways out: export and sign out. */
-export const AccountScreen = ({ memberSinceIso, ai, onBack, onBlog, onAssistants, onInbox, onSettings, onSignOut }: {
+export const AccountScreen = ({ memberSinceIso, ai, onInvites, onBack, onBlog, onAssistants, onInbox, onSettings, onSignOut }: {
   ai: boolean
   onSettings: () => void
+  onInvites: () => void
   memberSinceIso: string
   onBack: () => void
   onBlog: () => void
@@ -31,6 +32,8 @@ export const AccountScreen = ({ memberSinceIso, ai, onBack, onBlog, onAssistants
   const [stats, setStats] = useState<Stats | null>(null)
   /** From the server: null while unknown or offline. */
   const [published, setPublished] = useState<ReadonlyArray<Publication> | null>(null)
+  /** Pending invites, or null when this isn't an admin (the server decides). */
+  const [pendingInvites, setPendingInvites] = useState<number | null>(null)
   const [tokens, setTokens] = useState<ReadonlyArray<AccessToken> | null>(null)
 
   useEffect(() => {
@@ -49,6 +52,7 @@ export const AccountScreen = ({ memberSinceIso, ai, onBack, onBlog, onAssistants
     }
     void load()
     api.listPublished().then((p) => live && setPublished(p), () => {})
+    api.isAdmin().then((admin) => admin ? api.listInvites() : null).then((list) => live && list && setPendingInvites(list.filter((i) => i.usedAt === undefined && Date.parse(i.expiresAt) > Date.now()).length), () => {})
     if (ai) api.listTokens().then((t) => live && setTokens(t), () => {})
     return () => { live = false }
   }, [store, ai])
@@ -112,6 +116,7 @@ export const AccountScreen = ({ memberSinceIso, ai, onBack, onBlog, onAssistants
           <li><button type="button" onClick={onBlog}>Blog <span className="menu-hint">name, address, theme, series</span></button></li>
           <li><button type="button" onClick={onInbox}>Inbox <span className="menu-hint">{stats ? `${stats.fragments} waiting` : ""}</span></button></li>
           {ai && <li><button type="button" onClick={onAssistants}>Assistants <span className="menu-hint">{tokens ? `${tokens.length} connected` : "AI over MCP"}</span></button></li>}
+          {pendingInvites !== null && <li><button type="button" onClick={onInvites}>Invites <span className="menu-hint">{pendingInvites} pending</span></button></li>}
           <li><button type="button" onClick={onSettings}>Settings <span className="menu-hint">{ai ? "AI on" : "AI off"}</span></button></li>
         </ul>
 
