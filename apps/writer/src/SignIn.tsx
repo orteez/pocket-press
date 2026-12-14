@@ -20,6 +20,38 @@ const APPLE_LOGO = (
   </svg>
 )
 
+const MARK = (
+  <svg viewBox="0 0 512 512" width="56" height="56" aria-hidden="true">
+    <rect width="512" height="512" rx="112" fill="#c2410c" />
+    <rect x="132" y="150" width="200" height="250" rx="22" fill="#fff" opacity=".55" transform="rotate(-8 232 275)" />
+    <rect x="180" y="112" width="200" height="250" rx="22" fill="#fff" />
+    <rect x="214" y="160" width="132" height="16" rx="8" fill="#c2410c" />
+    <rect x="214" y="200" width="100" height="16" rx="8" fill="#c2410c" opacity=".5" />
+    <rect x="214" y="240" width="120" height="16" rx="8" fill="#c2410c" opacity=".5" />
+  </svg>
+)
+
+const POINTS: ReadonlyArray<readonly [title: string, text: string]> = [
+  ["Works offline", "Your drafts live on your phone and sync when you're back online."],
+  ["Keep every version", "Hold alternative wordings side by side, and choose later."],
+  ["A blog that's yours", "Publish in one tap, with RSS and an address of your own."],
+  ["AI only if you want it", "Assistants can suggest versions, never overwrite your words. Switch them off in Settings."]
+]
+
+/** What PocketPress is, for someone who just arrived. */
+const Hero = () => (
+  <section className="hero">
+    {MARK}
+    <h1 className="hero-title">Write on your phone. Keep every version.</h1>
+    <p className="hero-lede">A calm place to write that works offline, and publishes to a blog you own.</p>
+    <ul className="hero-points">
+      {POINTS.map(([title, text]) => (
+        <li key={title}><strong>{title}</strong><span>{text}</span></li>
+      ))}
+    </ul>
+  </section>
+)
+
 /** Google or Apple, a link by email, or email and password. */
 export const SignIn = ({ notice }: { notice?: string | undefined }) => {
   const [email, setEmail] = useState("")
@@ -71,6 +103,7 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
       </div>
       <main className="page sign-in">
         {notice && <p className="notice" role="status">{notice}</p>}
+        {phase.kind !== "sent" && <Hero />}
         {phase.kind === "sent" ? (
           <>
             {phase.devLink ? (
@@ -98,7 +131,7 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
           </>
         ) : (
           <form onSubmit={(e) => void submit(e)}>
-            <h1>{mode === "create" ? "Create account" : "Sign in"}</h1>
+            <h2 className="form-title">{mode === "create" ? "Create account" : "Sign in"}</h2>
             {providers.length > 0 && (
               <div className="social">
                 {providers.includes("google") && <a className="social-btn" href="/api/auth/google/start">{GOOGLE_LOGO}Continue with Google</a>}

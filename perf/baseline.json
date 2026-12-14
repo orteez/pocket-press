@@ -1,7 +1,7 @@
 {
-  "bytes.js.startup.gzip": 149322,
-  "bytes.js.total.gzip": 293301,
-  "bytes.css.gzip": 5671,
+  "bytes.js.startup.gzip": 149823,
+  "bytes.js.total.gzip": 293809,
+  "bytes.css.gzip": 5809,
   "start: first paint (ms)": 120,
   "start: list shown (ms)": 166.7,
   "open post (ms)": 49.4,
