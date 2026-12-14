@@ -13,9 +13,11 @@
     "@effect/platform-node": "^4.2.1",
     "@pocketpress/renderer": "workspace:*",
     "@pocketpress/schema": "workspace:*",
-    "effect": "^4.2.1"
+    "effect": "^4.2.1",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@types/node": "^22.19.0"
+    "@types/node": "^22.19.0",
+    "@types/pg": "^8.23.1"
   }
 }

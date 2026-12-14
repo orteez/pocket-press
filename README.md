@@ -22,7 +22,7 @@ pnpm test:e2e   # end-to-end tests: real server + built writer in Chromium, phon
 pnpm typecheck
 ```
 
-Accounts use one-time sign-in links (no passwords). Assistants such as Claude can connect over MCP at `/mcp` to read posts, start drafts and suggest versions, never overwrite: see [`docs/mcp.md`](docs/mcp.md).
+Accounts: one-time sign-in links, email and password, or Google/Apple. Assistants such as Claude can connect over MCP at `/mcp` to read posts, start drafts and suggest versions, never overwrite: see [`docs/mcp.md`](docs/mcp.md).
 
 CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, end-to-end tests and a Docker build with a smoke test on every push to `main` and every pull request. See [`docs/testing.md`](docs/testing.md).
 
@@ -30,7 +30,7 @@ Deploy: the root `Dockerfile` builds one image that runs the API and serves the 
 
 License: [MIT](LICENSE).
 
-Current status: **build step 4 (publishing)**, on in-memory storage. Steps 1 and 3 are done; step 2 is done apart from Postgres and passkeys. Writers can tag posts, preview them in a theme, and publish them to a blog with RSS. See [`docs/decisions.md`](docs/decisions.md) for choices made so far, [`docs/deploying.md`](docs/deploying.md#blogs) for how blogs are addressed and cached, and [`docs/spike.md`](docs/spike.md) for trying the editor on a phone.
+Current status: **build step 4 (publishing)**, with Postgres storage when `DATABASE_URL` is set. Steps 1 and 3 are done; step 2 is done apart from passkeys. Writers can tag posts, preview them in a theme, and publish them to a blog with RSS. See [`docs/decisions.md`](docs/decisions.md) for choices made so far, [`docs/deploying.md`](docs/deploying.md#blogs) for how blogs are addressed and cached, and [`docs/spike.md`](docs/spike.md) for trying the editor on a phone.
 
 ---
 

@@ -1,10 +1,11 @@
 import { Effect, Option } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Accounts, RATE_LIMITS } from "../src/Accounts.ts"
+import { accountsLayer } from "./layers.ts"
 import { parseAllowlist } from "../src/auth.ts"
 
 const run = <A, E>(f: (a: typeof Accounts.Service) => Effect.Effect<A, E>) =>
-  Effect.runPromise(Effect.flatMap(Effect.gen(function* () { return yield* Accounts }), f).pipe(Effect.provide(Accounts.layerMemory)))
+  Effect.runPromise(Effect.flatMap(Effect.gen(function* () { return yield* Accounts }), f).pipe(Effect.provide(accountsLayer)))
 
 afterEach(() => void vi.useRealTimers())
 

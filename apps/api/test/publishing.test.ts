@@ -1,13 +1,10 @@
 import { ConfigProvider, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { afterEach, describe, expect, it } from "vitest"
-import { Accounts } from "../src/Accounts.ts"
 import { BlogAddress, BlogRoutes, parseBlogDomain } from "../src/blog.ts"
-import { FragmentStore } from "../src/FragmentStore.ts"
 import { ApiRoutes } from "../src/handlers.ts"
+import { stores } from "./layers.ts"
 import { Mailer } from "../src/Mailer.ts"
-import { PostStore } from "../src/PostStore.ts"
-import { Publishing } from "../src/Publishing.ts"
 
 /** API and public blog routes in-process, against fresh in-memory stores. */
 const apps: Array<{ dispose: () => Promise<void> }> = []
@@ -19,7 +16,7 @@ const makeApp = (env: Record<string, string> = {}) => {
   const config = ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, BlogRoutes).pipe(Layer.provide([
-      PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer.pipe(Layer.provide(config)), Accounts.layerMemory,
+      stores, BlogAddress.layer.pipe(Layer.provide(config)),
       Mailer.layerLog, HttpServer.layerServices, config
     ])),
     { disableLogger: !process.env.DEBUG_API }

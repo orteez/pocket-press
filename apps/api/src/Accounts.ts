@@ -22,7 +22,7 @@ export const checkPassword = async (password: string, stored: string): Promise<b
   return timingSafeEqual(actual, expected)
 }
 /** Checked against when the email has no password, so "no such account" costs the same time as "wrong password". */
-const DUMMY_HASH = await hashPassword("not-a-real-password")
+export const DUMMY_HASH = await hashPassword("not-a-real-password")
 
 const MINUTE = 60_000
 const SESSION_DAYS = 30

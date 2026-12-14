@@ -5,13 +5,10 @@ import { createServer } from "node:http"
 import { fileURLToPath } from "node:url"
 import { ApiRoutes } from "./handlers.ts"
 import { BlogAddress, BlogRoutes } from "./blog.ts"
-import { Publishing } from "./Publishing.ts"
-import { Accounts } from "./Accounts.ts"
+import { StoresFromEnv } from "./stores.ts"
 import { Mailer } from "./Mailer.ts"
 import { OAuthRoutes } from "./oauth.ts"
 import { McpRoutes } from "./mcp.ts"
-import { FragmentStore } from "./FragmentStore.ts"
-import { PostStore } from "./PostStore.ts"
 
 /**
  * One process serves the API under /api and, when the writer has been built, the writer app
@@ -40,7 +37,7 @@ const port = Config.Port("PORT").pipe(Config.withDefault(8787))
 const Server = Layer.unwrap(
   Effect.map(port, (port) =>
     HttpRouter.serve(Layer.mergeAll(ApiRoutes, OAuthRoutes, McpRoutes, BlogRoutes, StaticRoutes)).pipe(
-      Layer.provide([PostStore.layerFromEnv, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer, Accounts.layerMemory, Mailer.layerFromEnv]),
+      Layer.provide([StoresFromEnv, BlogAddress.layer, Mailer.layerFromEnv]),
       Layer.provide(NodeHttpServer.layer(createServer, { port, host: "0.0.0.0" })),
       Layer.provide(NodeServices.layer)
     )

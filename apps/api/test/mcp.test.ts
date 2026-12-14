@@ -2,8 +2,8 @@ import { Option } from "effect"
 import { ConfigProvider, Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { afterEach, describe, expect, it } from "vitest"
-import { Accounts } from "../src/Accounts.ts"
 import { ApiRoutes } from "../src/handlers.ts"
+import { accountsLayer, postStoreLayer } from "./layers.ts"
 import { Mailer } from "../src/Mailer.ts"
 import { markAlternatives, McpRoutes } from "../src/mcp.ts"
 import { FragmentStore } from "../src/FragmentStore.ts"
@@ -22,12 +22,12 @@ const storeWith = (beforeUpdate: (s: Store, ownerId: string, postId: string) => 
   Layer.effect(PostStore, Effect.gen(function* () {
     const s = yield* PostStore
     return { ...s, updateBlocks: (o, p, ops) => Effect.andThen(beforeUpdate(s, o, p), s.updateBlocks(o, p, ops)) } satisfies Store
-  })).pipe(Layer.provide(PostStore.layerMemory))
+  })).pipe(Layer.provide(postStoreLayer))
 
-const makeApp = (posts: Layer.Layer<PostStore> = PostStore.layerMemory) => {
+const makeApp = (posts: Layer.Layer<PostStore> = postStoreLayer) => {
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, McpRoutes).pipe(Layer.provide([
-      posts, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
+      posts, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer, accountsLayer, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))
     ])),
     { disableLogger: true }

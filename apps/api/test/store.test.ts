@@ -1,6 +1,7 @@
 import type { Block, SyncRequest } from "@pocketpress/schema"
-import { ConfigProvider, Effect, Exit, Layer, Option } from "effect"
+import { Effect, Exit, Option } from "effect"
 import { describe, expect, it } from "vitest"
+import { postStoreLayer, usingPostgres } from "./layers.ts"
 import { PostStore } from "../src/PostStore.ts"
 
 const t = "2026-01-01T00:00:00.000Z"
@@ -12,12 +13,12 @@ const op = (opId: string, b: Block, baseRev: number) => ({ opId, blockId: b.id, 
 
 const U = "u1"
 const run = <A, E>(f: (s: typeof PostStore.Service) => Effect.Effect<A, E>) =>
-  Effect.runPromise(Effect.flatMap(Effect.gen(function* () { return yield* PostStore }), f).pipe(Effect.provide(PostStore.layerMemory)))
+  Effect.runPromise(Effect.flatMap(Effect.gen(function* () { return yield* PostStore }), f).pipe(Effect.provide(postStoreLayer)))
 
-describe("in-memory PostStore", () => {
+describe(usingPostgres ? "Postgres PostStore" : "in-memory PostStore", () => {
   it("reports itself as memory and starts empty", async () => {
     const [kind, post] = await run((s) => Effect.all([Effect.succeed(s.kind), s.get(U, "p")]))
-    expect(kind).toBe("memory")
+    expect(kind).toBe(usingPostgres ? "postgres" : "memory")
     expect(Option.isNone(post)).toBe(true)
   })
 
@@ -112,24 +113,6 @@ describe("owners", () => {
     expect(out.u2).toEqual([["theirs", "hello"]])
     expect(out.peek).toBe(true)
     expect(out.steal).toBe("PostNotFound")
-  })
-})
-
-describe("PostStore.layerFromEnv", () => {
-  const build = (env: Record<string, string>) =>
-    Effect.runPromiseExit(
-      Effect.gen(function* () { return yield* PostStore }).pipe(
-        Effect.map((s) => s.kind),
-        Effect.provide(PostStore.layerFromEnv.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))))
-      )
-    )
-
-  it("uses memory without DATABASE_URL", async () => {
-    expect(await build({})).toEqual(Exit.succeed("memory"))
-  })
-
-  it("refuses to start with DATABASE_URL until Postgres is implemented", async () => {
-    expect(Exit.isFailure(await build({ DATABASE_URL: "postgres://localhost/db" }))).toBe(true)
   })
 })
 
