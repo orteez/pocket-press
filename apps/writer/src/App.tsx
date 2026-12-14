@@ -37,6 +37,7 @@ const takeSignInToken = (): string | null => {
 const SIGN_IN_ERRORS: Record<string, string> = {
   cancelled: "Sign-in was cancelled.",
   not_allowed: "Sorry, we couldn't sign you in.",
+  not_invited: "PocketPress is by invitation right now. Ask for an invite, then sign in with the email you were invited at.",
   unverified_email: "That account's email isn't verified, so it can't be used. Verify it with the provider, or sign in with an emailed link.",
   failed: "Couldn't sign in with that account. Try again, or use an emailed link."
 }
@@ -94,6 +95,7 @@ const assistants = onDemand(() => import("./Assistants.tsx").then((m) => m.Assis
 const blog = onDemand(() => import("./BlogScreen.tsx").then((m) => m.BlogScreen))
 const account = onDemand(() => import("./AccountScreen.tsx").then((m) => m.AccountScreen))
 const settings = onDemand(() => import("./SettingsScreen.tsx").then((m) => m.SettingsScreen))
+const invites = onDemand(() => import("./InvitesScreen.tsx").then((m) => m.InvitesScreen))
 const inbox = onDemand(() => import("./Inbox.tsx").then((m) => m.Inbox))
 const capture = onDemand(() => import("./Capture.tsx").then((m) => m.Capture))
 const EditorScreen = editor.Screen
@@ -101,12 +103,13 @@ const Assistants = assistants.Screen
 const BlogScreen = blog.Screen
 const AccountScreen = account.Screen
 const SettingsScreen = settings.Screen
+const InvitesScreen = invites.Screen
 const Inbox = inbox.Screen
 const Capture = capture.Screen
 
 /** Fetch the other screens once the list is up and the phone is idle (and cache them for offline). */
 const prefetchScreens = () => {
-  const go = () => void Promise.all([editor, assistants, blog, account, settings, inbox, capture].map((x) => x.load().catch(() => {})))
+  const go = () => void Promise.all([editor, assistants, blog, account, settings, invites, inbox, capture].map((x) => x.load().catch(() => {})))
   // Not right at launch: parsing the editor would compete with the first taps. A couple of seconds in,
   // when the phone is idle, is soon enough for anyone who opens a post.
   setTimeout(() => ("requestIdleCallback" in window ? window.requestIdleCallback(go, { timeout: 4000 }) : go()), 2000)
@@ -192,6 +195,8 @@ export const App = () => {
         <EditorScreen key={route.postId} postId={route.postId} onBack={toList} />
       ) : route.kind === "settings" || (route.kind === "assistants" && !ai) ? (
         <SettingsScreen ai={ai} onAi={setAi} onBack={toList} />
+      ) : route.kind === "invites" ? (
+        <InvitesScreen onBack={() => navigate({ kind: "account" })} />
       ) : route.kind === "assistants" ? (
         <Assistants onBack={toList} />
       ) : route.kind === "blog" ? (
@@ -199,6 +204,7 @@ export const App = () => {
       ) : route.kind === "account" ? (
         <AccountScreen memberSinceIso={user.createdAt} ai={ai} onBack={toList}
           onSettings={() => navigate({ kind: "settings" })}
+          onInvites={() => navigate({ kind: "invites" })}
           onBlog={() => navigate({ kind: "blog" })}
           onAssistants={() => navigate({ kind: "assistants" })}
           onInbox={toInbox}

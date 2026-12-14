@@ -1,6 +1,6 @@
 import {
-  ACCESS_TOKEN_PREFIX, DEFAULT_SETTINGS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
-  type AccessToken, type NewAccessToken, type Settings, type User
+  ACCESS_TOKEN_PREFIX, AlreadyMember, DEFAULT_SETTINGS, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  type AccessToken, type Invite, type NewAccessToken, type Settings, type User
 } from "@pocketpress/schema"
 import { Context, Effect, Layer, Option } from "effect"
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto"
@@ -22,7 +22,7 @@ export const checkPassword = async (password: string, stored: string): Promise<b
   return timingSafeEqual(actual, expected)
 }
 /** Checked against when the email has no password, so "no such account" costs the same time as "wrong password". */
-const DUMMY_HASH = await hashPassword("not-a-real-password")
+export const DUMMY_HASH = await hashPassword("not-a-real-password")
 
 const MINUTE = 60_000
 const SESSION_DAYS = 30
@@ -40,6 +40,14 @@ export interface AccountsShape {
   readonly createSignInToken: (email: string, password?: string) => Effect.Effect<string, RateLimited>
   /** Email and password. Failures are counted per email, so a password can't be guessed at speed. */
   readonly signInWithPassword: (email: string, password: string) => Effect.Effect<{ user: User; session: string }, InvalidCredentials | RateLimited>
+  readonly userExists: (email: string) => Effect.Effect<boolean>
+  /** Invite an email address (or renew its open invite). They need no account yet. */
+  readonly createInvite: (by: User, email: string) => Effect.Effect<Invite, AlreadyMember>
+  /** Every invite, newest first: pending, used and lapsed. */
+  readonly listInvites: Effect.Effect<ReadonlyArray<Invite>>
+  readonly revokeInvite: (inviteId: string) => Effect.Effect<void>
+  /** An unused, unexpired invite for this email. */
+  readonly hasOpenInvite: (email: string) => Effect.Effect<boolean>
   readonly settings: (user: User) => Effect.Effect<Settings>
   readonly updateSettings: (user: User, settings: Settings) => Effect.Effect<Settings>
   /** Use a sign-in token: creates the user on first sign-in, and a session. */
@@ -72,6 +80,8 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     const links = new Map<string, { email: string; expiresAt: number; passwordHash?: string }>()
     const passwords = new Map<string, string>()
     const settingsByUser = new Map<string, Settings>()
+    const invites = new Map<string, Invite>()
+    const open = (i: Invite, now: number) => i.usedAt === undefined && Date.parse(i.expiresAt) > now
     const failures: Array<{ email: string; at: number }> = []
     const sessions = new Map<string, { user: User; expiresAt: number }>()
     const requests: Array<{ email: string; at: number }> = []
@@ -93,6 +103,8 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
       if (!user) {
         user = { userId: `u_${newToken().slice(0, 16)}`, email, createdAt: new Date(now).toISOString() }
         usersByEmail.set(email, user)
+        // Joining uses up the invitation.
+        for (const [id, i] of invites) if (i.email === email && open(i, now)) invites.set(id, { ...i, usedAt: new Date(now).toISOString() })
       }
       const session = newToken()
       sessions.set(hash(session), { user, expiresAt: now + SESSION_MAX_AGE_SECONDS * 1000 })
@@ -136,6 +148,24 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           }
           return startSession(email, now)
         }),
+      userExists: (email) => Effect.sync(() => usersByEmail.has(normalizeEmail(email))),
+      createInvite: (by, rawEmail) =>
+        Effect.suspend(() => {
+          const email = normalizeEmail(rawEmail)
+          if (usersByEmail.has(email)) return Effect.fail(new AlreadyMember({ message: "They already have an account." }))
+          const now = Date.now()
+          const expiresAt = new Date(now + INVITE_DAYS * 24 * 60 * MINUTE).toISOString()
+          // A lapsed, unused invite is renewed rather than left beside a new one.
+          const existing = [...invites.values()].find((i) => i.email === email && i.usedAt === undefined)
+          const invite: Invite = existing
+            ? { ...existing, expiresAt }
+            : { inviteId: `inv_${newToken().slice(0, 12)}`, email, createdAt: new Date(now).toISOString(), createdBy: by.email, expiresAt }
+          invites.set(invite.inviteId, invite)
+          return Effect.succeed(invite)
+        }),
+      listInvites: Effect.sync(() => [...invites.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
+      revokeInvite: (inviteId) => Effect.sync(() => void invites.delete(inviteId)),
+      hasOpenInvite: (email) => Effect.sync(() => [...invites.values()].some((i) => i.email === normalizeEmail(email) && open(i, Date.now()))),
       settings: (user) => Effect.sync(() => settingsByUser.get(user.userId) ?? DEFAULT_SETTINGS),
       updateSettings: (user, settings) => Effect.sync(() => (settingsByUser.set(user.userId, settings), settings)),
       signIn: (token) =>

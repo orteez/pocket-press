@@ -166,3 +166,55 @@ export class SettingsApi extends HttpApiGroup.make("settings")
   .middleware(Authentication)
   .prefix("/settings")
 {}
+
+/** Who may create an account: anyone, only people who were invited (or run the server), or no one new. */
+export const SignUpMode = Schema.Literals(["open", "invite", "closed"])
+export type SignUpMode = typeof SignUpMode.Type
+
+/** An invitation is for one email address, works once, and lapses. */
+export const INVITE_DAYS = 14
+
+export const Invite = Schema.Struct({
+  inviteId: Schema.String,
+  email: Schema.String,
+  createdAt: Schema.String,
+  /** The email of the admin who invited them. */
+  createdBy: Schema.String,
+  expiresAt: Schema.String,
+  /** Set once they've signed up. */
+  usedAt: Schema.optional(Schema.String)
+})
+export type Invite = typeof Invite.Type
+
+export class NotAdmin extends Schema.TaggedError<NotAdmin>()(
+  "NotAdmin",
+  { message: Schema.String },
+  { httpApiStatus: 403 }
+) {}
+
+export class AlreadyMember extends Schema.TaggedError<AlreadyMember>()(
+  "AlreadyMember",
+  { message: Schema.String },
+  { httpApiStatus: 409 }
+) {}
+
+/** Admins (ADMIN_EMAILS) manage who can sign up. Everyone else gets NotAdmin. */
+export class AdminApi extends HttpApiGroup.make("admin")
+  .add(
+    // Always answers, so the app can ask "am I an admin?" without an error in the console for everyone else.
+    HttpApiEndpoint.get("access", "/access", { success: Schema.Struct({ admin: Schema.Boolean }) }),
+    HttpApiEndpoint.get("listInvites", "/invites", { success: Schema.Array(Invite), error: NotAdmin }),
+    HttpApiEndpoint.post("createInvite", "/invites", {
+      payload: Schema.Struct({ email: Email }),
+      success: Invite,
+      error: [NotAdmin, AlreadyMember]
+    }),
+    HttpApiEndpoint.delete("revokeInvite", "/invites/:inviteId", {
+      params: { inviteId: Schema.String },
+      success: HttpApiSchema.NoContent,
+      error: NotAdmin
+    })
+  )
+  .middleware(Authentication)
+  .prefix("/admin")
+{}

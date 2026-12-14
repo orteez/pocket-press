@@ -3,6 +3,7 @@ import { Config, Effect, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { Accounts, normalizeEmail, SESSION_MAX_AGE_SECONDS } from "./Accounts.ts"
 import { originOf, parseAllowlist } from "./auth.ts"
+import { SignUps } from "./signups.ts"
 import {
   appleClientSecret, authorizationUrl, discover, exchangeCode, IdTokenError, randomString, verifyIdToken, type ProviderId
 } from "./oidc.ts"
@@ -57,12 +58,13 @@ export const enabledProviders = providersFromEnv.pipe(
   Effect.orElseSucceed((): Array<ProviderId> => [])
 )
 
-type Failure = "cancelled" | "not_allowed" | "unverified_email" | "failed"
+type Failure = "cancelled" | "not_allowed" | "not_invited" | "unverified_email" | "failed"
 
 export const OAuthRoutes = HttpRouter.use(Effect.fnUntraced(function* (router) {
   const providers = yield* providersFromEnv
   if (providers.length === 0) return
   const accounts = yield* Accounts
+  const signUps = yield* SignUps
   const publicUrl = yield* Config.option(Config.String("PUBLIC_URL"))
   if (Option.isNone(publicUrl)) {
     return yield* Effect.die(new Error("PUBLIC_URL must be set when Google or Apple sign-in is on: it is the address registered with them."))
@@ -131,6 +133,7 @@ export const OAuthRoutes = HttpRouter.use(Effect.fnUntraced(function* (router) {
       )
       if (email === "unverified_email" || email === "failed") return back(request, email)
       if (!allowed(email)) return back(request, "not_allowed")
+      if (!(yield* signUps.canJoin(email))) return back(request, "not_invited")
 
       const { session } = yield* accounts.signInVerified(email)
       // One Set-Cookie: the session. The one-time state cookie just expires by itself.

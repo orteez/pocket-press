@@ -3,13 +3,10 @@ import { generateKeyPairSync, verify } from "node:crypto"
 import { HttpRouter, HttpServer } from "effect/http"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { OidcMock } from "../../../e2e/oidc-mock.ts"
-import { Accounts } from "../src/Accounts.ts"
 import { ApiRoutes } from "../src/handlers.ts"
 import { OAuthRoutes } from "../src/oauth.ts"
+import { stores } from "./layers.ts"
 import { Mailer } from "../src/Mailer.ts"
-import { FragmentStore } from "../src/FragmentStore.ts"
-import { PostStore } from "../src/PostStore.ts"
-import { Publishing } from "../src/Publishing.ts"
 import { BlogAddress } from "../src/blog.ts"
 
 let mock: OidcMock
@@ -28,7 +25,7 @@ const makeApp = (env: Record<string, string> = {}) => {
   const full = { GOOGLE_CLIENT_ID: "client-1", GOOGLE_CLIENT_SECRET: mock.clientSecret, GOOGLE_ISSUER: mock.url, PUBLIC_URL: PUBLIC, ...env }
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, OAuthRoutes).pipe(Layer.provide([
-      PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
+      stores, BlogAddress.layer, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: full }))
     ])),
     { disableLogger: true }

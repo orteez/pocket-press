@@ -1,0 +1,41 @@
+import { Effect, Layer } from "effect"
+import { Accounts } from "../src/Accounts.ts"
+import { accountsPg } from "../src/AccountsPg.ts"
+import { Db, layerFromUrl } from "../src/Db.ts"
+import { FragmentStore } from "../src/FragmentStore.ts"
+import { fragmentStorePg } from "../src/FragmentStorePg.ts"
+import { PostStore } from "../src/PostStore.ts"
+import { postStorePg } from "../src/PostStorePg.ts"
+import { Publishing } from "../src/Publishing.ts"
+import { SignUps } from "../src/signups.ts"
+import { publishingPg } from "../src/PublishingPg.ts"
+
+/**
+ * The stores the tests run against. In memory by default; with TEST_DATABASE_URL set, the same
+ * tests run against Postgres (emptied each time a store is built), so the two can't drift apart.
+ */
+const url = process.env.TEST_DATABASE_URL
+
+const cleanDb = url
+  ? Layer.effect(
+      Db,
+      Effect.gen(function* () {
+        const db = yield* Db
+        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, posts, fragments, blogs, series, publications cascade")
+        return db
+      })
+    ).pipe(Layer.provide(layerFromUrl(url, { max: 4 })))
+  : undefined
+
+export const usingPostgres = cleanDb !== undefined
+
+export const postStoreLayer = cleanDb ? postStorePg.pipe(Layer.provide(cleanDb)) : PostStore.layerMemory
+export const accountsLayer = cleanDb ? accountsPg.pipe(Layer.provide(cleanDb)) : Accounts.layerMemory
+/** All four stores sharing one (emptied) database. */
+const base = cleanDb
+  ? Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg).pipe(Layer.provide(cleanDb))
+  : Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory)
+/** Plus the sign-up policy (open unless a test sets SIGNUPS in its config). */
+export const stores = SignUps.layer.pipe(Layer.provideMerge(base))
+/** Accounts with the sign-up policy on top, for tests that build their own stores. */
+export const accountsWithPolicy = SignUps.layer.pipe(Layer.provideMerge(accountsLayer))

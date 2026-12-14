@@ -1,12 +1,9 @@
 import { ConfigProvider, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { afterEach, describe, expect, it } from "vitest"
-import { Accounts } from "../src/Accounts.ts"
 import { ApiRoutes } from "../src/handlers.ts"
+import { stores, usingPostgres } from "./layers.ts"
 import { Mailer } from "../src/Mailer.ts"
-import { FragmentStore } from "../src/FragmentStore.ts"
-import { PostStore } from "../src/PostStore.ts"
-import { Publishing } from "../src/Publishing.ts"
 import { BlogAddress } from "../src/blog.ts"
 
 /** The real routes, in-process, against fresh in-memory stores, over plain fetch Requests. */
@@ -18,7 +15,7 @@ afterEach(async () => {
 const makeApp = (env: Record<string, string> = {}) => {
   const app = HttpRouter.toWebHandler(
     ApiRoutes.pipe(Layer.provide([
-      PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer, Accounts.layerMemory, Mailer.layerLog, HttpServer.layerServices,
+      stores, BlogAddress.layer, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
     ])),
     { disableLogger: true }
@@ -59,7 +56,7 @@ describe("status", () => {
   it("is public and reports test-mode storage", async () => {
     const res = await makeApp().call("GET", "/api/status")
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({ storage: "memory" })
+    expect(await res.json()).toMatchObject({ storage: usingPostgres ? "postgres" : "memory" })
   })
 })
 

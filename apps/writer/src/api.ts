@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type AccessToken, type Blog, type BlogSettings, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -69,6 +69,22 @@ export const api = {
         })
       )
     ),
+  isAdmin: (): Promise<boolean> => run((c) => c.admin.access()).then((r) => r.admin),
+  /** The invites, or null when this account isn't an admin. */
+  listInvites: (): Promise<ReadonlyArray<Invite> | null> =>
+    run((c) => c.admin.listInvites().pipe(Effect.catchTag("NotAdmin", () => Effect.succeed(null)))),
+  createInvite: (email: string): Promise<Invite> =>
+    run((c) =>
+      c.admin.createInvite({ payload: { email } }).pipe(
+        Effect.catchTags({
+          AlreadyMember: (e) => Effect.fail(new AuthProblem(e.message)),
+          NotAdmin: (e) => Effect.fail(new AuthProblem(e.message)),
+          SchemaError: () => Effect.fail(new AuthProblem("That doesn't look like an email address."))
+        })
+      )
+    ),
+  revokeInvite: (inviteId: string): Promise<void> =>
+    run((c) => c.admin.revokeInvite({ params: { inviteId } }).pipe(Effect.catchTag("NotAdmin", () => Effect.void))),
   getSettings: (): Promise<Settings> => run((c) => c.settings.get()),
   updateSettings: (settings: Settings): Promise<Settings> => run((c) => c.settings.update({ payload: settings })),
   verify: (token: string): Promise<User> =>
