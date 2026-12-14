@@ -1,22 +1,21 @@
-import { useEffect, useState } from "react"
-
-export interface Viewport {
-  /** Where the visible area ends, in layout-viewport pixels from the top: just above the keyboard. */
-  readonly bottom: number | null
-  /** True while the on-screen keyboard is up (so the toolbar needn't clear the home indicator). */
-  readonly keyboard: boolean
-}
+import { useEffect, useState, type RefObject } from "react"
 
 /**
  * Where the toolbar should sit. On iOS the keyboard covers the page without resizing it, and
  * `window.innerHeight` also counts Safari's own bottom bar, so subtracting from it floats the
  * toolbar too high. The visual viewport knows exactly what is visible: its bottom edge is
- * `offsetTop + height` in the same coordinates `position: fixed` uses. `null` means no
- * visual viewport (the toolbar then rests at the bottom of the screen).
+ * `offsetTop + height` in the same coordinates `position: fixed` uses. Without a visual
+ * viewport the toolbar rests at the bottom of the screen (its CSS default).
  * Android Chrome with `interactive-widget=resizes-content` resizes the layout itself.
+ *
+ * The position is written straight to the element, in the same frame the viewport event
+ * fires. Going through React state instead re-rendered the whole editor on every scroll
+ * event and landed a frame or more late, which showed as the bar jittering while scrolling.
+ *
+ * Returns whether the on-screen keyboard is up (so the toolbar needn't clear the home indicator).
  */
-export const useVisibleBottom = (): Viewport => {
-  const [state, setState] = useState<Viewport>({ bottom: null, keyboard: false })
+export const useToolbarPosition = (toolbar: RefObject<HTMLElement | null>): boolean => {
+  const [keyboard, setKeyboard] = useState(false)
   useEffect(() => {
     const vv = window.visualViewport
     if (!vv) return
@@ -24,9 +23,12 @@ export const useVisibleBottom = (): Viewport => {
     const update = () => {
       frame = 0
       const bottom = Math.round(vv.offsetTop + vv.height)
+      const el = toolbar.current
+      // Written every time (cheap, and right even if the toolbar was just remounted).
+      if (el) el.style.transform = `translateY(calc(${bottom}px - 100%))`
       // A keyboard is far taller than any browser bar growing or shrinking.
-      const keyboard = window.screen.height > 0 && vv.height < Math.min(window.innerHeight, window.screen.height) * 0.75
-      setState((s) => (s.bottom === bottom && s.keyboard === keyboard ? s : { bottom, keyboard }))
+      const up = window.screen.height > 0 && vv.height < Math.min(window.innerHeight, window.screen.height) * 0.75
+      setKeyboard((k) => (k === up ? k : up))
     }
     const schedule = () => {
       if (frame === 0) frame = requestAnimationFrame(update)
@@ -39,6 +41,6 @@ export const useVisibleBottom = (): Viewport => {
       vv.removeEventListener("scroll", schedule)
       if (frame !== 0) cancelAnimationFrame(frame)
     }
-  }, [])
-  return state
+  }, [toolbar])
+  return keyboard
 }

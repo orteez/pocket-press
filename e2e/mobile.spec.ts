@@ -38,6 +38,31 @@ test("the toolbar sits just above the keyboard, wherever the browser puts it", a
   await expect.poll(async () => Math.abs((await bottomOf()) - innerHeight)).toBeLessThanOrEqual(2)
 })
 
+test("the toolbar keeps up with the keyboard-side viewport while scrolling, with no lag", async ({ device }) => {
+  const page = await device()
+  await openList(page)
+  await openPost(page, "Welcome")
+  const misses = await page.evaluate(async () => {
+    const vv = window.visualViewport!
+    const bar = document.querySelector(".toolbar")!
+    const innerHeight = window.innerHeight
+    Object.defineProperty(vv, "height", { value: innerHeight - 300, configurable: true })
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+    let misses = 0
+    // The visual viewport pans up and down (as iOS does when scrolling with the keyboard open).
+    for (let i = 0; i < 60; i++) {
+      const top = Math.round(40 + 40 * Math.sin(i / 4))
+      Object.defineProperty(vv, "offsetTop", { value: top, configurable: true })
+      vv.dispatchEvent(new Event("scroll"))
+      await frame()
+      const r = bar.getBoundingClientRect()
+      if (Math.abs(r.bottom - (top + innerHeight - 300)) > 1) misses++
+    }
+    return misses
+  })
+  expect(misses).toBe(0)
+})
+
 test("the blog address suggested from an email is never a reserved word, and says so if you type one", async ({ device }) => {
   const page = await device("test@demo.com")
   await page.goto("/?view=blog")
