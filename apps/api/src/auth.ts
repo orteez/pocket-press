@@ -58,23 +58,39 @@ export const AuthHandlers = HttpApiBuilder.group(
     const allowed = parseAllowlist(yield* Config.String("SIGN_IN_ALLOWLIST").pipe(Config.withDefault("")))
     const security = Authentication.security.session
 
+    const setSession = Effect.fn(function* (session: string) {
+      const request = yield* HttpServerRequest.HttpServerRequest
+      const secure = originOf(request, publicUrl).startsWith("https:")
+      yield* HttpApiBuilder.securitySetCookie(security, session, {
+        path: "/", httpOnly: true, sameSite: "lax", secure, maxAge: `${SESSION_MAX_AGE_SECONDS} seconds`
+      })
+    })
+    /** Email a link that signs in (and, with a password, sets it): one path for sign-in links, new accounts and resets. */
+    const sendLink = Effect.fn(function* (rawEmail: string, password?: string) {
+      const email = normalizeEmail(rawEmail)
+      if (!allowed(email)) return yield* new EmailNotAllowed({ message: "Sorry, we couldn't sign you in." })
+      const token = yield* accounts.createSignInToken(email, password)
+      const request = yield* HttpServerRequest.HttpServerRequest
+      const url = `${originOf(request, publicUrl)}/?signin=${encodeURIComponent(token)}`
+      yield* mailer.sendSignInLink(email, url)
+      return mailer.kind === "log" ? { devLink: url } : {}
+    })
+
     return handlers.handleAll({
       requestLink: Effect.fn(function* ({ payload }) {
-        const email = normalizeEmail(payload.email)
-        if (!allowed(email)) return yield* new EmailNotAllowed({ message: "Sorry, we couldn't sign you in." })
-        const token = yield* accounts.createSignInToken(email)
-        const request = yield* HttpServerRequest.HttpServerRequest
-        const url = `${originOf(request, publicUrl)}/?signin=${encodeURIComponent(token)}`
-        yield* mailer.sendSignInLink(email, url)
-        return mailer.kind === "log" ? { devLink: url } : {}
+        return yield* sendLink(payload.email)
+      }),
+      register: Effect.fn(function* ({ payload }) {
+        return yield* sendLink(payload.email, payload.password)
+      }),
+      signInWithPassword: Effect.fn(function* ({ payload }) {
+        const { user, session } = yield* accounts.signInWithPassword(payload.email, payload.password)
+        yield* setSession(session)
+        return user
       }),
       verify: Effect.fn(function* ({ payload }) {
         const { user, session } = yield* accounts.signIn(payload.token)
-        const request = yield* HttpServerRequest.HttpServerRequest
-        const secure = originOf(request, publicUrl).startsWith("https:")
-        yield* HttpApiBuilder.securitySetCookie(security, session, {
-          path: "/", httpOnly: true, sameSite: "lax", secure, maxAge: `${SESSION_MAX_AGE_SECONDS} seconds`
-        })
+        yield* setSession(session)
         return user
       }),
       signOut: Effect.fn(function* () {

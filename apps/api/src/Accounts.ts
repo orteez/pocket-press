@@ -1,20 +1,47 @@
 import {
-  ACCESS_TOKEN_PREFIX, InvalidSignInLink, MAX_ACCESS_TOKENS, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
-  type AccessToken, type NewAccessToken, type User
+  ACCESS_TOKEN_PREFIX, DEFAULT_SETTINGS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  type AccessToken, type NewAccessToken, type Settings, type User
 } from "@pocketpress/schema"
 import { Context, Effect, Layer, Option } from "effect"
-import { createHash, randomBytes } from "node:crypto"
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto"
+import { promisify } from "node:util"
+
+const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>
+const KEY_LENGTH = 32
+
+/** "salt:key", both base64url. scrypt is deliberately slow, so a stolen store can't be guessed at cheaply. */
+export const hashPassword = async (password: string): Promise<string> => {
+  const salt = randomBytes(16)
+  return `${salt.toString("base64url")}:${(await scryptAsync(password.normalize("NFKC"), salt, KEY_LENGTH)).toString("base64url")}`
+}
+export const checkPassword = async (password: string, stored: string): Promise<boolean> => {
+  const [salt, key] = stored.split(":")
+  if (!salt || !key) return false
+  const expected = Buffer.from(key, "base64url")
+  const actual = await scryptAsync(password.normalize("NFKC"), Buffer.from(salt, "base64url"), expected.length)
+  return timingSafeEqual(actual, expected)
+}
+/** Checked against when the email has no password, so "no such account" costs the same time as "wrong password". */
+const DUMMY_HASH = await hashPassword("not-a-real-password")
 
 const MINUTE = 60_000
 const SESSION_DAYS = 30
 export const SESSION_MAX_AGE_SECONDS = SESSION_DAYS * 24 * 60 * 60
 
 /** Sign-in link requests allowed per window: per email, and for the whole server. */
-export const RATE_LIMITS = { windowMs: 15 * MINUTE, perEmail: 5, total: 200 }
+export const RATE_LIMITS = { windowMs: 15 * MINUTE, perEmail: 5, total: 200, passwordFailures: 10 }
 
 export interface AccountsShape {
-  /** Make a one-time sign-in token for this email. The caller decides how the link travels. */
-  readonly createSignInToken: (email: string) => Effect.Effect<string, RateLimited>
+  /**
+   * Make a one-time sign-in token for this email. The caller decides how the link travels.
+   * With a password, using the link also sets it as the account's password: the emailed link is
+   * what proves the email is theirs, so this both creates accounts and resets passwords.
+   */
+  readonly createSignInToken: (email: string, password?: string) => Effect.Effect<string, RateLimited>
+  /** Email and password. Failures are counted per email, so a password can't be guessed at speed. */
+  readonly signInWithPassword: (email: string, password: string) => Effect.Effect<{ user: User; session: string }, InvalidCredentials | RateLimited>
+  readonly settings: (user: User) => Effect.Effect<Settings>
+  readonly updateSettings: (user: User, settings: Settings) => Effect.Effect<Settings>
   /** Use a sign-in token: creates the user on first sign-in, and a session. */
   readonly signIn: (token: string) => Effect.Effect<{ user: User; session: string }, InvalidSignInLink>
   /** Sign in someone a trusted provider has verified the email of (Google, Apple): same account as by link. */
@@ -42,7 +69,10 @@ export const normalizeEmail = (email: string) => email.trim().toLowerCase()
 export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocketpress/Accounts") {
   static readonly layerMemory = Layer.sync(Accounts, () => {
     const usersByEmail = new Map<string, User>()
-    const links = new Map<string, { email: string; expiresAt: number }>()
+    const links = new Map<string, { email: string; expiresAt: number; passwordHash?: string }>()
+    const passwords = new Map<string, string>()
+    const settingsByUser = new Map<string, Settings>()
+    const failures: Array<{ email: string; at: number }> = []
     const sessions = new Map<string, { user: User; expiresAt: number }>()
     const requests: Array<{ email: string; at: number }> = []
     /** hash -> token; tokenId is public, the hash is the lookup key. */
@@ -53,6 +83,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     const sweep = (now: number) => {
       for (const [k, v] of links) if (v.expiresAt <= now) links.delete(k)
       for (const [k, v] of sessions) if (v.expiresAt <= now) sessions.delete(k)
+      while (failures.length > 0 && failures[0]!.at <= now - RATE_LIMITS.windowMs) failures.shift()
       while (requests.length > 0 && requests[0]!.at <= now - RATE_LIMITS.windowMs) requests.shift()
     }
 
@@ -69,8 +100,10 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     }
 
     return Accounts.of({
-      createSignInToken: (rawEmail) =>
-        Effect.suspend(() => {
+      createSignInToken: (rawEmail, password) =>
+        Effect.gen(function* () {
+          const passwordHash = password === undefined ? undefined : yield* Effect.promise(() => hashPassword(password))
+          return yield* Effect.suspend(() => {
           const now = Date.now()
           sweep(now)
           const email = normalizeEmail(rawEmail)
@@ -82,9 +115,29 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           }
           requests.push({ email, at: now })
           const token = newToken()
-          links.set(hash(token), { email, expiresAt: now + SIGN_IN_LINK_MINUTES * MINUTE })
+          links.set(hash(token), { email, expiresAt: now + SIGN_IN_LINK_MINUTES * MINUTE, ...(passwordHash ? { passwordHash } : {}) })
           return Effect.succeed(token)
+          })
         }),
+      signInWithPassword: (rawEmail, password) =>
+        Effect.gen(function* () {
+          const now = Date.now()
+          sweep(now)
+          const email = normalizeEmail(rawEmail)
+          const recent = failures.filter((f) => f.email === email)
+          if (recent.length >= RATE_LIMITS.passwordFailures) {
+            return yield* new RateLimited({ retryAfterSeconds: Math.ceil((recent[0]!.at + RATE_LIMITS.windowMs - now) / 1000) })
+          }
+          const stored = passwords.get(email)
+          const ok = (yield* Effect.promise(() => checkPassword(password, stored ?? DUMMY_HASH))) && stored !== undefined
+          if (!ok) {
+            failures.push({ email, at: now })
+            return yield* new InvalidCredentials({ message: "Wrong email or password." })
+          }
+          return startSession(email, now)
+        }),
+      settings: (user) => Effect.sync(() => settingsByUser.get(user.userId) ?? DEFAULT_SETTINGS),
+      updateSettings: (user, settings) => Effect.sync(() => (settingsByUser.set(user.userId, settings), settings)),
       signIn: (token) =>
         Effect.suspend(() => {
           const now = Date.now()
@@ -95,6 +148,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
             return Effect.fail(new InvalidSignInLink({ message: "This sign-in link has expired or was already used. Ask for a new one." }))
           }
           links.delete(key)
+          if (link.passwordHash) passwords.set(link.email, link.passwordHash)
           return Effect.succeed(startSession(link.email, now))
         }),
       signInVerified: (rawEmail) =>
@@ -130,7 +184,8 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
         Effect.sync(() => {
           if (!token.startsWith(ACCESS_TOKEN_PREFIX)) return Option.none()
           const t = accessTokens.get(hash(token))
-          if (!t) return Option.none()
+          // Assistants switched off in settings: the token stays, but doesn't work until they're back on.
+          if (!t || settingsByUser.get(t.userId)?.ai === false) return Option.none()
           t.lastUsedAt = new Date().toISOString()
           return Option.some(t.user)
         })

@@ -93,21 +93,50 @@ const editor = onDemand(() => import("./EditorScreen.tsx").then((m) => m.EditorS
 const assistants = onDemand(() => import("./Assistants.tsx").then((m) => m.Assistants))
 const blog = onDemand(() => import("./BlogScreen.tsx").then((m) => m.BlogScreen))
 const account = onDemand(() => import("./AccountScreen.tsx").then((m) => m.AccountScreen))
+const settings = onDemand(() => import("./SettingsScreen.tsx").then((m) => m.SettingsScreen))
 const inbox = onDemand(() => import("./Inbox.tsx").then((m) => m.Inbox))
 const capture = onDemand(() => import("./Capture.tsx").then((m) => m.Capture))
 const EditorScreen = editor.Screen
 const Assistants = assistants.Screen
 const BlogScreen = blog.Screen
 const AccountScreen = account.Screen
+const SettingsScreen = settings.Screen
 const Inbox = inbox.Screen
 const Capture = capture.Screen
 
 /** Fetch the other screens once the list is up and the phone is idle (and cache them for offline). */
 const prefetchScreens = () => {
-  const go = () => void Promise.all([editor, assistants, blog, account, inbox, capture].map((x) => x.load().catch(() => {})))
+  const go = () => void Promise.all([editor, assistants, blog, account, settings, inbox, capture].map((x) => x.load().catch(() => {})))
   // Not right at launch: parsing the editor would compete with the first taps. A couple of seconds in,
   // when the phone is idle, is soon enough for anyone who opens a post.
   setTimeout(() => ("requestIdleCallback" in window ? window.requestIdleCallback(go, { timeout: 4000 }) : go()), 2000)
+}
+
+/**
+ * Whether AI features show. The server holds the answer (it also decides whether assistants may
+ * connect); this device remembers it so the app opens right, offline too. On by default.
+ */
+/** Only "off" is stored: on is the default, and nothing should be left behind for people who never touch it. */
+const remember = (key: string, on: boolean) => (on ? localStorage.removeItem(key) : localStorage.setItem(key, "off"))
+
+const useAiSetting = (email: string | null): [boolean, (on: boolean) => void] => {
+  const key = email ? `pp.${email}.ai` : null
+  const [ai, setAiState] = useState(true)
+  useEffect(() => {
+    if (!key) return
+    setAiState(localStorage.getItem(key) !== "off")
+    let live = true
+    api.getSettings().then((s) => {
+      if (!live) return
+      remember(key, s.ai)
+      setAiState(s.ai)
+    }, () => {})
+    return () => { live = false }
+  }, [key])
+  return [ai, (on) => {
+    if (key) remember(key, on)
+    setAiState(on)
+  }]
 }
 
 export const App = () => {
@@ -118,6 +147,8 @@ export const App = () => {
     return me ? { state: "signedIn", user: me } : { state: "loading" }
   })
   const [route, navigate] = useRoute()
+  const email = auth.state === "signedIn" ? auth.user.email : null
+  const [ai, setAi] = useAiSetting(email)
   const [ask, confirmSheet] = useConfirm()
 
   useEffect(() => {
@@ -159,12 +190,15 @@ export const App = () => {
       <Suspense fallback={<div className="app" />}>
       {route.kind === "post" ? (
         <EditorScreen key={route.postId} postId={route.postId} onBack={toList} />
+      ) : route.kind === "settings" || (route.kind === "assistants" && !ai) ? (
+        <SettingsScreen ai={ai} onAi={setAi} onBack={toList} />
       ) : route.kind === "assistants" ? (
         <Assistants onBack={toList} />
       ) : route.kind === "blog" ? (
         <BlogScreen onBack={toList} />
       ) : route.kind === "account" ? (
-        <AccountScreen memberSinceIso={user.createdAt} onBack={toList}
+        <AccountScreen memberSinceIso={user.createdAt} ai={ai} onBack={toList}
+          onSettings={() => navigate({ kind: "settings" })}
           onBlog={() => navigate({ kind: "blog" })}
           onAssistants={() => navigate({ kind: "assistants" })}
           onInbox={toInbox}
@@ -181,7 +215,7 @@ export const App = () => {
           onSaved={(fragmentId) => navigate({ kind: "capture", fragmentId }, { replace: true })}
           onNew={() => navigate({ kind: "capture" }, { replace: true })} />
       ) : (
-        <PostsList email={user.email}
+        <PostsList email={user.email} ai={ai}
           onOpen={(postId) => navigate({ kind: "post", postId })}
           onInbox={toInbox}
           onAssistants={() => navigate({ kind: "assistants" })}

@@ -89,3 +89,58 @@ describe("SIGN_IN_ALLOWLIST", () => {
     expect(allow("other@example.com")).toBe(false)
   })
 })
+
+describe("passwords", () => {
+  it("makes an account from the emailed link, then signs in with the password", async () => {
+    const out = await run((a) => Effect.gen(function* () {
+      const early = yield* Effect.flip(a.signInWithPassword("p@example.com", "correct horse"))
+      const token = yield* a.createSignInToken("P@example.com", "correct horse")
+      // Nothing works until the link is used: that's what proves the email is theirs.
+      const before = yield* Effect.flip(a.signInWithPassword("p@example.com", "correct horse"))
+      const viaLink = yield* a.signIn(token)
+      const wrong = yield* Effect.flip(a.signInWithPassword("p@example.com", "wrong horse"))
+      const right = yield* a.signInWithPassword("p@example.com", "correct horse")
+      return { early: early._tag, before: before._tag, wrong: wrong._tag, same: right.user.userId === viaLink.user.userId, email: right.user.email }
+    }))
+    expect(out).toEqual({ early: "InvalidCredentials", before: "InvalidCredentials", wrong: "InvalidCredentials", same: true, email: "p@example.com" })
+  })
+
+  it("a new password only takes effect through the link, so it can't be set for someone else", async () => {
+    const out = await run((a) => Effect.gen(function* () {
+      yield* a.signIn(yield* a.createSignInToken("v@example.com", "victim password"))
+      const pending = yield* a.createSignInToken("v@example.com", "attacker password")
+      const attacker = yield* Effect.flip(a.signInWithPassword("v@example.com", "attacker password"))
+      const victim = yield* a.signInWithPassword("v@example.com", "victim password")
+      yield* a.signIn(pending) // the real owner uses the reset link
+      const old = yield* Effect.flip(a.signInWithPassword("v@example.com", "victim password"))
+      return { attacker: attacker._tag, victim: victim.user.email, old: old._tag }
+    }))
+    expect(out).toEqual({ attacker: "InvalidCredentials", victim: "v@example.com", old: "InvalidCredentials" })
+  })
+
+  it("stops guessing after too many failures", async () => {
+    const out = await run((a) => Effect.gen(function* () {
+      yield* a.signIn(yield* a.createSignInToken("g@example.com", "the real one"))
+      for (let i = 0; i < RATE_LIMITS.passwordFailures; i++) yield* Effect.flip(a.signInWithPassword("g@example.com", `guess ${i}`))
+      return (yield* Effect.flip(a.signInWithPassword("g@example.com", "the real one")))._tag
+    }))
+    expect(out).toBe("RateLimited")
+  })
+})
+
+describe("settings", () => {
+  it("switching AI off stops assistant tokens working, and back on restores them", async () => {
+    const out = await run((a) => Effect.gen(function* () {
+      const { user } = yield* a.signIn(yield* a.createSignInToken("s@example.com"))
+      const defaults = yield* a.settings(user)
+      const { token } = yield* a.createAccessToken(user, "Claude")
+      const on = yield* a.accessTokenUser(token)
+      yield* a.updateSettings(user, { ai: false })
+      const off = yield* a.accessTokenUser(token)
+      yield* a.updateSettings(user, { ai: true })
+      const back = yield* a.accessTokenUser(token)
+      return { defaults, on: Option.isSome(on), off: Option.isSome(off), back: Option.isSome(back) }
+    }))
+    expect(out).toEqual({ defaults: { ai: true }, on: true, off: false, back: true })
+  })
+})
