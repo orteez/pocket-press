@@ -131,3 +131,9 @@ Short records of choices made while building, newest last. Open questions for th
 - The formatting toolbar is placed from the visual viewport's bottom edge (`offsetTop + height`) rather than `innerHeight` minus its height, which on iOS also counts Safari's own bottom bar and left the toolbar floating above the keyboard. It drops the home-indicator padding while the keyboard is up.
 - Blog address: the suggestion from an email never lands on a reserved word (`test@` suggests `test-blog`), and the field says why when an address is reserved or malformed instead of only turning red.
 - The posts-list footer stacks (email in full, actions below) and the test-mode banner is one short sentence.
+
+## Passwords and settings
+
+- Creating an account with a password goes through the same emailed link as everything else: `POST /auth/register` stores a scrypt hash with the link, and the hash becomes the account's password only when the link is used. So nobody can sign up (or reset) as an email they don't own, and a password set for an existing account needs the owner's link. "Forgot password" is just registering again.
+- Password sign-in counts failures per email (10 per 15 minutes) and does the same work whether or not the account exists, so it neither reveals which emails have accounts nor allows fast guessing. Google/Apple and links keep working for the same account.
+- Settings are per account on the server (`/settings`), because the AI switch must also govern assistants: with AI off, access tokens stop working (they are kept, and work again when it's back on). Versions an assistant already wrote stay in the post.

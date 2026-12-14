@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type AccessToken, type Blog, type BlogSettings, type Publication, type PublishRequest, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type Blog, type BlogSettings, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -48,6 +48,29 @@ export const api = {
         })
       )
     ),
+  /** Starts an account, or sets a new password: it takes effect when the emailed link is used. */
+  register: (email: string, password: string): Promise<SignInLinkSent> =>
+    run((c) =>
+      c.auth.register({ payload: { email, password } }).pipe(
+        Effect.catchTags({
+          RateLimited: (e) => Effect.fail(new AuthProblem(`Too many requests for now. Try again in ${minutes(e.retryAfterSeconds)} min.`)),
+          EmailNotAllowed: (e) => Effect.fail(new AuthProblem(e.message)),
+          SchemaError: () => Effect.fail(new AuthProblem("Use a real email address and a password of at least 8 characters."))
+        })
+      )
+    ),
+  signInWithPassword: (email: string, password: string): Promise<User> =>
+    run((c) =>
+      c.auth.signInWithPassword({ payload: { email, password } }).pipe(
+        Effect.catchTags({
+          InvalidCredentials: (e) => Effect.fail(new AuthProblem(e.message)),
+          RateLimited: (e) => Effect.fail(new AuthProblem(`Too many wrong passwords. Try again in ${minutes(e.retryAfterSeconds)} min, or email yourself a link.`)),
+          SchemaError: () => Effect.fail(new AuthProblem("That doesn't look like an email address."))
+        })
+      )
+    ),
+  getSettings: (): Promise<Settings> => run((c) => c.settings.get()),
+  updateSettings: (settings: Settings): Promise<Settings> => run((c) => c.settings.update({ payload: settings })),
   verify: (token: string): Promise<User> =>
     run((c) =>
       c.auth.verify({ payload: { token } }).pipe(

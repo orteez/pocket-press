@@ -1,0 +1,49 @@
+import { useState } from "react"
+import { api } from "./api.ts"
+
+/** Preferences that follow the writer to every device. For now: whether AI is part of PocketPress. */
+export const SettingsScreen = ({ ai, onAi, onBack }: { ai: boolean; onAi: (on: boolean) => void; onBack: () => void }) => {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const toggle = async (on: boolean) => {
+    setBusy(true)
+    setError(null)
+    try {
+      // The server decides: it's what lets assistants in or turns them away.
+      await api.updateSettings({ ai: on })
+      onAi(on)
+    } catch {
+      setError("Can't reach the server, so this didn't change. Connect and try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="app">
+      <div className="chrome">
+        <header className="topbar">
+          <button type="button" className="back-btn" onClick={onBack}>‹ Back</button>
+        </header>
+      </div>
+      <main className="page settings-screen">
+        <h1>Settings</h1>
+        <h2 className="section-title">AI</h2>
+        <label className="switch-row">
+          <span className="switch-text">
+            <span className="switch-title">AI assistants</span>
+            <span className="switch-hint">Let assistants like Claude connect to your posts and suggest versions.</span>
+          </span>
+          <input type="checkbox" role="switch" checked={ai} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
+        </label>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <p className="account-note">
+          {ai
+            ? "On: you can connect assistants from the Assistants screen. They read your posts and add versions; they never overwrite your words."
+            : "Off: the Assistants screen is hidden and connected assistants are turned away until you switch this back on. Your tokens are kept. Versions an assistant already added stay in your posts."}
+        </p>
+      </main>
+    </div>
+  )
+}

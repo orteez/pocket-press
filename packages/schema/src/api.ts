@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
-import { AuthApi, Authentication, TokensApi } from "./auth.ts"
+import { AuthApi, Authentication, SettingsApi, TokensApi } from "./auth.ts"
 import { Block } from "./content.ts"
 import { PostNotFound } from "./posts.ts"
 import { FragmentsApi } from "./fragments.ts"
@@ -134,4 +134,4 @@ export class PostsApi extends HttpApiGroup.make("posts")
 {}
 
 /** The writer <-> API contract, shared by server handlers and the typed client. */
-export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).prefix("/api") {}
+export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).prefix("/api") {}
