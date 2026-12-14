@@ -226,6 +226,15 @@ a.primary-btn { font-family: system-ui, -apple-system, sans-serif; display: flex
 .series-count { font-size: 0.85em; opacity: 0.7; white-space: nowrap; }
 .series-manager { margin-top: 32px; }
 
+.social { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 4px; }
+.social-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; border-radius: 10px;
+  border: 1px solid var(--line); background: #fff; color: var(--fg); font: 600 0.95rem system-ui, -apple-system, sans-serif;
+  text-decoration: none; -webkit-tap-highlight-color: transparent;
+}
+.social-btn.is-apple { background: #000; border-color: #000; color: #fff; }
+.social .or { text-align: center; font-size: 0.85rem; margin: 6px 0 0; }
+
 /* Theme cards: the real home page of each theme, shrunk. */
 .theme-cards { display: flex; gap: 10px; overflow-x: auto; margin: 0 -20px; padding: 4px 20px 10px; scrollbar-width: none; scroll-snap-type: x proximity; }
 .theme-card { position: relative; flex: none; width: 144px; scroll-snap-align: start; border: 2px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }

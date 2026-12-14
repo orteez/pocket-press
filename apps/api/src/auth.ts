@@ -61,7 +61,7 @@ export const AuthHandlers = HttpApiBuilder.group(
     return handlers.handleAll({
       requestLink: Effect.fn(function* ({ payload }) {
         const email = normalizeEmail(payload.email)
-        if (!allowed(email)) return yield* new EmailNotAllowed({ message: "This email can't sign in to this server." })
+        if (!allowed(email)) return yield* new EmailNotAllowed({ message: "Sorry, we couldn't sign you in." })
         const token = yield* accounts.createSignInToken(email)
         const request = yield* HttpServerRequest.HttpServerRequest
         const url = `${originOf(request, publicUrl)}/?signin=${encodeURIComponent(token)}`

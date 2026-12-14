@@ -17,6 +17,8 @@ export interface AccountsShape {
   readonly createSignInToken: (email: string) => Effect.Effect<string, RateLimited>
   /** Use a sign-in token: creates the user on first sign-in, and a session. */
   readonly signIn: (token: string) => Effect.Effect<{ user: User; session: string }, InvalidSignInLink>
+  /** Sign in someone a trusted provider has verified the email of (Google, Apple): same account as by link. */
+  readonly signInVerified: (email: string) => Effect.Effect<{ user: User; session: string }>
   /** The user behind a session token, if the session is live. */
   readonly session: (session: string) => Effect.Effect<Option.Option<User>>
   readonly endSession: (session: string) => Effect.Effect<void>
@@ -54,6 +56,18 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
       while (requests.length > 0 && requests[0]!.at <= now - RATE_LIMITS.windowMs) requests.shift()
     }
 
+    /** The user for this email (made on first sign-in) and a new session for them. */
+    const startSession = (email: string, now: number) => {
+      let user = usersByEmail.get(email)
+      if (!user) {
+        user = { userId: `u_${newToken().slice(0, 16)}`, email, createdAt: new Date(now).toISOString() }
+        usersByEmail.set(email, user)
+      }
+      const session = newToken()
+      sessions.set(hash(session), { user, expiresAt: now + SESSION_MAX_AGE_SECONDS * 1000 })
+      return { user, session }
+    }
+
     return Accounts.of({
       createSignInToken: (rawEmail) =>
         Effect.suspend(() => {
@@ -81,14 +95,13 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
             return Effect.fail(new InvalidSignInLink({ message: "This sign-in link has expired or was already used. Ask for a new one." }))
           }
           links.delete(key)
-          let user = usersByEmail.get(link.email)
-          if (!user) {
-            user = { userId: `u_${newToken().slice(0, 16)}`, email: link.email, createdAt: new Date(now).toISOString() }
-            usersByEmail.set(link.email, user)
-          }
-          const session = newToken()
-          sessions.set(hash(session), { user, expiresAt: now + SESSION_MAX_AGE_SECONDS * 1000 })
-          return Effect.succeed({ user, session })
+          return Effect.succeed(startSession(link.email, now))
+        }),
+      signInVerified: (rawEmail) =>
+        Effect.sync(() => {
+          const now = Date.now()
+          sweep(now)
+          return startSession(normalizeEmail(rawEmail), now)
         }),
       session: (session) =>
         Effect.sync(() => {

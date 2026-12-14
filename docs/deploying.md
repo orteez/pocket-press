@@ -45,6 +45,18 @@ People sign in with a one-time link (no passwords). No email service is wired up
 
 An email provider (Postmark or SES) plugs in behind the `Mailer` service in `apps/api/src/Mailer.ts`; once one is configured, links are only emailed.
 
+## Sign in with Google or Apple
+
+Each provider turns on when its settings are present; the sign-in screen then shows its button. Set `PUBLIC_URL` first (the server refuses to start without it): it is the address you register with them. The email link keeps working beside them, and the same verified email is the same account whichever way someone signs in. `SIGN_IN_ALLOWLIST` applies to all of them.
+
+| Setting | Notes |
+|---|---|
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Cloud console, APIs & Services, Credentials, OAuth client ID, type "Web application". Add `<PUBLIC_URL>/api/auth/google/callback` as an authorized redirect URI. |
+| `APPLE_CLIENT_ID` | A **Services ID** (not the app ID) with Sign in with Apple enabled. Its domain is your `PUBLIC_URL` host and its return URL is `<PUBLIC_URL>/api/auth/apple/callback`. Apple needs HTTPS and a real domain; it won't accept localhost. |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | From a Sign in with Apple key (a `.p8` file). Paste the file's text as `APPLE_PRIVATE_KEY` (`\n` for line breaks is fine). The server signs Apple's short-lived client secret from it, so nothing expires. |
+
+Keep the client secrets and the key in the host's secret store, never in the repository. Only an email the provider says is verified is accepted. `GOOGLE_ISSUER` and `APPLE_ISSUER` exist for testing against a stand-in provider and normally stay unset.
+
 ## Blogs
 
 Published posts are server-rendered HTML with an inline stylesheet and no JavaScript, about 10 KB a page.
