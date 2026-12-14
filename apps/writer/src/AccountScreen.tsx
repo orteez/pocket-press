@@ -1,0 +1,126 @@
+import type { AccessToken, Publication } from "@pocketpress/schema"
+import { useEffect, useState } from "react"
+import { useAccount, useEngineStatus } from "./account.tsx"
+import { api } from "./api.ts"
+import { ago } from "./ago.ts"
+import { download, markdownOf, wordsIn, wordsLabel } from "./postText.ts"
+
+interface Stats {
+  readonly posts: number
+  readonly archived: number
+  readonly words: number
+  readonly fragments: number
+  readonly unsynced: number
+}
+
+const memberSince = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "long", year: "numeric" })
+
+/** Who is signed in, what they've written, and the ways out: export and sign out. */
+export const AccountScreen = ({ memberSinceIso, onBack, onBlog, onAssistants, onInbox, onSignOut }: {
+  memberSinceIso: string
+  onBack: () => void
+  onBlog: () => void
+  onAssistants: () => void
+  onInbox: () => void
+  onSignOut: () => void
+}) => {
+  const { email, store } = useAccount()
+  const status = useEngineStatus()
+  const [stats, setStats] = useState<Stats | null>(null)
+  /** From the server: null while unknown or offline. */
+  const [published, setPublished] = useState<ReadonlyArray<Publication> | null>(null)
+  const [tokens, setTokens] = useState<ReadonlyArray<AccessToken> | null>(null)
+
+  useEffect(() => {
+    let live = true
+    const load = async () => {
+      const [records, fragments] = await Promise.all([store.all(), store.fragments()])
+      const posts = records.filter((r) => !r.deleted)
+      if (!live) return
+      setStats({
+        posts: posts.filter((r) => !r.archived).length,
+        archived: posts.filter((r) => r.archived).length,
+        words: posts.reduce((n, r) => n + wordsIn(r.blocks), 0),
+        fragments: fragments.filter((f) => f.usedIn === null && !f.deleted).length,
+        unsynced: posts.filter((r) => r.synced.serverEpoch === null || r.synced.remoteVersion === null).length
+      })
+    }
+    void load()
+    api.listPublished().then((p) => live && setPublished(p), () => {})
+    api.listTokens().then((t) => live && setTokens(t), () => {})
+    return () => { live = false }
+  }, [store])
+
+  const exportAll = async (format: "md" | "json") => {
+    const posts = (await store.all()).filter((r) => !r.deleted).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+    const day = new Date().toISOString().slice(0, 10)
+    if (format === "json") {
+      download(`pocketpress-${day}.json`, "application/json", JSON.stringify(posts.map((r) => ({
+        postId: r.postId, title: r.title, tags: r.tags ?? [], archived: r.archived ?? false, updatedAt: r.updatedAt,
+        markdown: markdownOf(r), blocks: r.blocks
+      })), null, 2))
+    } else {
+      download(`pocketpress-${day}.md`, "text/markdown", posts.map((r) => markdownOf(r)).join("\n---\n\n"))
+    }
+  }
+
+  const connection = status.connection === "online"
+    ? status.storage === "memory" ? "Connected · test mode (server drafts reset on restart)" : "Connected"
+    : status.connection === "offline" ? "Offline · changes are kept on this device" : "Connecting…"
+
+  const stat = (value: string | number | null, label: string) => (
+    <div className="stat"><span className="stat-value">{value ?? "–"}</span><span className="stat-label">{label}</span></div>
+  )
+
+  return (
+    <div className="app">
+      <div className="chrome">
+        <header className="topbar">
+          <button type="button" className="back-btn" onClick={onBack}>‹ Posts</button>
+        </header>
+      </div>
+      <main className="page account-screen">
+        <div className="profile">
+          <span className="avatar" aria-hidden="true">{email.slice(0, 1).toUpperCase()}</span>
+          <div className="profile-text">
+            <h1 className="profile-email">{email}</h1>
+            <p className="profile-meta">Member since {memberSince(memberSinceIso)}</p>
+          </div>
+        </div>
+
+        <h2 className="section-title">Your writing</h2>
+        <div className="stats">
+          {stat(stats?.posts ?? null, stats?.posts === 1 ? "post" : "posts")}
+          {stat(stats ? stats.words.toLocaleString() : null, "words")}
+          {stat(published?.length ?? null, "published")}
+          {stat(stats?.archived ?? null, "archived")}
+          {stat(stats?.fragments ?? null, stats?.fragments === 1 ? "idea in inbox" : "ideas in inbox")}
+          {stat(tokens?.length ?? null, tokens?.length === 1 ? "assistant" : "assistants")}
+        </div>
+
+        <h2 className="section-title">This device</h2>
+        <p className="account-note" role="status">{connection}</p>
+        {stats && stats.unsynced > 0 && <p className="account-note">{stats.unsynced === 1 ? "1 post hasn't" : `${stats.unsynced} posts haven't`} reached the server yet.</p>}
+        {published && published.length > 0 && (
+          <p className="account-note">Last published {ago(published.map((p) => p.updatedAt).sort().at(-1)!)}.</p>
+        )}
+
+        <h2 className="section-title">Go to</h2>
+        <ul className="menu-list">
+          <li><button type="button" onClick={onBlog}>Blog <span className="menu-hint">name, address, theme, series</span></button></li>
+          <li><button type="button" onClick={onInbox}>Inbox <span className="menu-hint">{stats ? `${stats.fragments} waiting` : ""}</span></button></li>
+          <li><button type="button" onClick={onAssistants}>Assistants <span className="menu-hint">{tokens ? `${tokens.length} connected` : "AI over MCP"}</span></button></li>
+        </ul>
+
+        <h2 className="section-title">Your data</h2>
+        <p className="account-note">Everything you've written, as it is on this device, archived posts included.</p>
+        <div className="export-row">
+          <button type="button" className="secondary-btn" onClick={() => void exportAll("md")}>Export Markdown</button>
+          <button type="button" className="secondary-btn" onClick={() => void exportAll("json")}>Export JSON</button>
+        </div>
+
+        <button type="button" className="secondary-btn sign-out-btn" onClick={onSignOut}>Sign out</button>
+      </main>
+    </div>
+  )
+}

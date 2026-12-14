@@ -98,7 +98,7 @@ test("the blog screen sets the name, address and theme", async ({ device, server
   await a.getByRole("radio", { name: "Night" }).tap()
   await a.getByRole("button", { name: "Create blog" }).tap()
   await expect(a.getByRole("status")).toHaveText("Saved.")
-  await expect(a.locator(".lede a")).toHaveText(/\/@night-owl$/)
+  await expect(a.locator(".info-url").first()).toHaveText(/\/@night-owl$/)
   expect((await api("/blog")).body).toMatchObject({ handle: "night-owl", title: "Night Notes", themeId: "night" })
 
   // A reserved address is refused before it's sent.
