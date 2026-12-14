@@ -291,7 +291,7 @@ const McpAuth = HttpRouter.middleware<{ provides: CurrentUser }>()(
         const user = token ? yield* accounts.accessTokenUser(token) : Option.none()
         if (Option.isNone(user)) {
           return HttpServerResponse.jsonUnsafe(
-            { error: "unauthorized", message: "Send a PocketPress access token: Authorization: Bearer ppat_…" },
+            { error: "unauthorized", message: "Send a PocketPress access token: Authorization: Bearer ppat_… (If you did, the writer may have switched assistants off in PocketPress settings.)" },
             { status: 401, headers: { "www-authenticate": 'Bearer realm="pocketpress"' } }
           )
         }

@@ -74,6 +74,19 @@ const TokensHandlers = HttpApiBuilder.group(
   })
 )
 
+const SettingsHandlers = HttpApiBuilder.group(
+  PocketPressApi,
+  "settings",
+  Effect.fn(function* (handlers) {
+    const accounts = yield* Accounts
+    const user = Effect.gen(function* () { return yield* CurrentUser })
+    return handlers.handleAll({
+      get: () => Effect.flatMap(user, accounts.settings),
+      update: ({ payload }) => Effect.flatMap(user, (u) => accounts.updateSettings(u, payload))
+    })
+  })
+)
+
 const PublishingHandlers = HttpApiBuilder.group(
   PocketPressApi,
   "publishing",
@@ -143,7 +156,7 @@ const PublishingHandlers = HttpApiBuilder.group(
 
 /** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts and a Mailer. */
 export const ApiRoutes = HttpApiBuilder.layer(PocketPressApi).pipe(
-  Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers]),
+  Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers]),
   Layer.provide(AuthenticationLive)
 )
 

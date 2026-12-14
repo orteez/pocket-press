@@ -2,7 +2,9 @@ import type { ServerStatus } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { api, AuthProblem } from "./api.ts"
 
-type Phase = { kind: "form" } | { kind: "sending" } | { kind: "sent"; email: string; devLink?: string }
+type Phase = { kind: "form" } | { kind: "sending" } | { kind: "sent"; email: string; devLink?: string; created: boolean }
+/** A link by email, email and password, or a new account (email and a new password, confirmed by link). */
+type Mode = "link" | "password" | "create"
 
 const GOOGLE_LOGO = (
   <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">
@@ -18,9 +20,11 @@ const APPLE_LOGO = (
   </svg>
 )
 
-/** A provider button, or the email box: either way no password. */
+/** Google or Apple, a link by email, or email and password. */
 export const SignIn = ({ notice }: { notice?: string | undefined }) => {
   const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [mode, setMode] = useState<Mode>("link")
   const [phase, setPhase] = useState<Phase>({ kind: "form" })
   const [error, setError] = useState<string | null>(null)
   const [providers, setProviders] = useState<ServerStatus["signIn"]>([])
@@ -28,17 +32,34 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
     api.status().then((s) => setProviders(s.signIn), () => {})
   }, [])
 
+  const fail = (err: unknown) => {
+    setError(err instanceof AuthProblem ? err.message : "Can't reach the server. Check your connection and try again.")
+    setPhase({ kind: "form" })
+  }
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
     setPhase({ kind: "sending" })
+    const address = email.trim()
     try {
-      const { devLink } = await api.requestLink(email.trim())
-      setPhase(devLink ? { kind: "sent", email: email.trim(), devLink } : { kind: "sent", email: email.trim() })
+      if (mode === "password") {
+        await api.signInWithPassword(address, password)
+        // The session cookie is set; load the app as that user.
+        window.location.assign("/")
+        return
+      }
+      const { devLink } = mode === "create" ? await api.register(address, password) : await api.requestLink(address)
+      setPhase({ kind: "sent", email: address, created: mode === "create", ...(devLink ? { devLink } : {}) })
     } catch (err) {
-      setError(err instanceof AuthProblem ? err.message : "Can't reach the server. Check your connection and try again.")
-      setPhase({ kind: "form" })
+      fail(err)
     }
+  }
+
+  const switchTo = (next: Mode) => {
+    setMode(next)
+    setError(null)
+    setPassword("")
   }
 
   return (
@@ -54,44 +75,62 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
           <>
             {phase.devLink ? (
               <>
-                <h1>Your sign-in link</h1>
-                <p>For <strong>{phase.email}</strong>. It works once, for 15 minutes.</p>
+                <h1>{phase.created ? "Confirm your email" : "Your sign-in link"}</h1>
+                <p>For <strong>{phase.email}</strong>. It works once, for 15 minutes.{phase.created && " Your account is ready the moment you use it."}</p>
                 <div className="dev-link" role="alert">
                   <p>
                     <strong>Test mode: no email service on this server.</strong> The link is shown here instead of
                     emailed. Anyone who can reach this server can sign in as any email, so don't use it for anything private.
                   </p>
-                  <a className="primary-btn" href={phase.devLink}>Open sign-in link</a>
+                  <a className="primary-btn" href={phase.devLink}>{phase.created ? "Confirm email and sign in" : "Open sign-in link"}</a>
                 </div>
               </>
             ) : (
               <>
                 <h1>Check your email</h1>
-                <p>We sent a sign-in link to <strong>{phase.email}</strong>. It works once, for 15 minutes.</p>
+                <p>
+                  We sent a {phase.created ? "link to confirm your email" : "sign-in link"} to <strong>{phase.email}</strong>. It works once, for 15 minutes.
+                  {phase.created && " Your account is ready the moment you use it."}
+                </p>
               </>
             )}
-            <button type="button" className="link-btn" onClick={() => setPhase({ kind: "form" })}>Use a different email</button>
+            <button type="button" className="link-btn" onClick={() => { setPhase({ kind: "form" }); setPassword("") }}>Use a different email</button>
           </>
         ) : (
           <form onSubmit={(e) => void submit(e)}>
-            <h1>Sign in</h1>
+            <h1>{mode === "create" ? "Create account" : "Sign in"}</h1>
             {providers.length > 0 && (
               <div className="social">
                 {providers.includes("google") && <a className="social-btn" href="/api/auth/google/start">{GOOGLE_LOGO}Continue with Google</a>}
                 {providers.includes("apple") && <a className="social-btn is-apple" href="/api/auth/apple/start">{APPLE_LOGO}Continue with Apple</a>}
-                <p className="or">or get a link by email</p>
+                <p className="or">{mode === "link" ? "or get a link by email" : mode === "create" ? "or create an account with a password" : "or use a password"}</p>
               </div>
             )}
-            {providers.length === 0 && <p>We'll email you a link. No password needed.</p>}
+            {providers.length === 0 && mode === "link" && <p>We'll email you a link. No password needed.</p>}
+            {mode === "create" && <p>Choose a password. We'll email a link to confirm it's you.</p>}
             <label className="field">
               <span>Email</span>
               <input type="email" inputMode="email" autoComplete="email" autoCapitalize="none" required
                 value={email} onChange={(e) => setEmail(e.target.value)} />
             </label>
+            {mode !== "link" && (
+              <label className="field">
+                <span>Password</span>
+                <input type="password" required minLength={mode === "create" ? 8 : undefined} maxLength={200}
+                  autoComplete={mode === "create" ? "new-password" : "current-password"}
+                  value={password} onChange={(e) => setPassword(e.target.value)} />
+                {mode === "create" && <span className="field-hint">At least 8 characters. A few random words is stronger than symbols.</span>}
+              </label>
+            )}
             {error && <p className="form-error" role="alert">{error}</p>}
             <button type="submit" className="primary-btn" disabled={phase.kind === "sending"}>
-              {phase.kind === "sending" ? "Sending…" : "Send sign-in link"}
+              {phase.kind === "sending" ? (mode === "password" ? "Signing in…" : "Sending…") : mode === "create" ? "Create account" : mode === "password" ? "Sign in" : "Send sign-in link"}
             </button>
+            <div className="sign-in-mode">
+              {mode !== "link" && <button type="button" className="link-btn" onClick={() => switchTo("link")}>{mode === "password" ? "Forgot password? Email me a link" : "Email me a sign-in link instead"}</button>}
+              {mode !== "password" && <button type="button" className="link-btn" onClick={() => switchTo("password")}>Sign in with a password</button>}
+              {mode !== "create" && <button type="button" className="link-btn" onClick={() => switchTo("create")}>Create an account</button>}
+            </div>
           </form>
         )}
       </main>

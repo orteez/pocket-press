@@ -16,7 +16,9 @@ interface Stats {
 const memberSince = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "long", year: "numeric" })
 
 /** Who is signed in, what they've written, and the ways out: export and sign out. */
-export const AccountScreen = ({ memberSinceIso, onBack, onBlog, onAssistants, onInbox, onSignOut }: {
+export const AccountScreen = ({ memberSinceIso, ai, onBack, onBlog, onAssistants, onInbox, onSettings, onSignOut }: {
+  ai: boolean
+  onSettings: () => void
   memberSinceIso: string
   onBack: () => void
   onBlog: () => void
@@ -47,9 +49,9 @@ export const AccountScreen = ({ memberSinceIso, onBack, onBlog, onAssistants, on
     }
     void load()
     api.listPublished().then((p) => live && setPublished(p), () => {})
-    api.listTokens().then((t) => live && setTokens(t), () => {})
+    if (ai) api.listTokens().then((t) => live && setTokens(t), () => {})
     return () => { live = false }
-  }, [store])
+  }, [store, ai])
 
   const exportAll = async (format: "md" | "json") => {
     const posts = (await store.all()).filter((r) => !r.deleted).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
@@ -95,7 +97,7 @@ export const AccountScreen = ({ memberSinceIso, onBack, onBlog, onAssistants, on
           {stat(published?.length ?? null, "published")}
           {stat(stats?.archived ?? null, "archived")}
           {stat(stats?.fragments ?? null, stats?.fragments === 1 ? "idea in inbox" : "ideas in inbox")}
-          {stat(tokens?.length ?? null, tokens?.length === 1 ? "assistant" : "assistants")}
+          {ai && stat(tokens?.length ?? null, tokens?.length === 1 ? "assistant" : "assistants")}
         </div>
 
         <h2 className="section-title">This device</h2>
@@ -109,7 +111,8 @@ export const AccountScreen = ({ memberSinceIso, onBack, onBlog, onAssistants, on
         <ul className="menu-list">
           <li><button type="button" onClick={onBlog}>Blog <span className="menu-hint">name, address, theme, series</span></button></li>
           <li><button type="button" onClick={onInbox}>Inbox <span className="menu-hint">{stats ? `${stats.fragments} waiting` : ""}</span></button></li>
-          <li><button type="button" onClick={onAssistants}>Assistants <span className="menu-hint">{tokens ? `${tokens.length} connected` : "AI over MCP"}</span></button></li>
+          {ai && <li><button type="button" onClick={onAssistants}>Assistants <span className="menu-hint">{tokens ? `${tokens.length} connected` : "AI over MCP"}</span></button></li>}
+          <li><button type="button" onClick={onSettings}>Settings <span className="menu-hint">{ai ? "AI on" : "AI off"}</span></button></li>
         </ul>
 
         <h2 className="section-title">Your data</h2>

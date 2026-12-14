@@ -98,7 +98,7 @@ test("no text is cut off or pushed off screen", async ({ device, server }) => {
   await check(page, "publish: published")
   await page.keyboard.press("Escape")
 
-  for (const [view, label] of [["blog", "blog screen"], ["account", "account"], ["assistants", "assistants"], ["inbox", "inbox"], ["capture", "capture"]] as const) {
+  for (const [view, label] of [["blog", "blog screen"], ["account", "account"], ["settings", "settings"], ["assistants", "assistants"], ["inbox", "inbox"], ["capture", "capture"]] as const) {
     await page.goto(`/?view=${view}`)
     await page.waitForTimeout(500)
     await check(page, label)

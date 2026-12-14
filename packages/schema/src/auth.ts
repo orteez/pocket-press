@@ -32,6 +32,12 @@ export class EmailNotAllowed extends Schema.TaggedError<EmailNotAllowed>()(
   { httpApiStatus: 403 }
 ) {}
 
+export class InvalidCredentials extends Schema.TaggedError<InvalidCredentials>()(
+  "InvalidCredentials",
+  { message: Schema.String },
+  { httpApiStatus: 401 }
+) {}
+
 export class InvalidSignInLink extends Schema.TaggedError<InvalidSignInLink>()(
   "InvalidSignInLink",
   { message: Schema.String },
@@ -52,6 +58,18 @@ export class Authentication extends HttpApiMiddleware.Service<Authentication, { 
 
 export const Email = Schema.String.check(Schema.isMaxLength(254), Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/))
 
+/** Long enough to resist guessing, with no composition rules (length matters, symbols don't). */
+export const MIN_PASSWORD = 8
+export const Password = Schema.String.check(Schema.isMinLength(MIN_PASSWORD), Schema.isMaxLength(200))
+
+/** What a writer can switch on or off. Kept on the server, so it covers every device and assistant. */
+export const Settings = Schema.Struct({
+  /** Assistants (AI over MCP) may connect and add versions. Off: their tokens stop working. */
+  ai: Schema.Boolean
+})
+export type Settings = typeof Settings.Type
+export const DEFAULT_SETTINGS: Settings = { ai: true }
+
 export const SignInLinkSent = Schema.Struct({
   /**
    * Only when the server has no email service (testing): the link itself, so the writer can
@@ -67,6 +85,17 @@ export class AuthApi extends HttpApiGroup.make("auth")
       payload: Schema.Struct({ email: Email }),
       success: SignInLinkSent,
       error: [RateLimited, EmailNotAllowed]
+    }),
+    // Starts an account (or sets a new password on one): nothing changes until the emailed link is used.
+    HttpApiEndpoint.post("register", "/register", {
+      payload: Schema.Struct({ email: Email, password: Password }),
+      success: SignInLinkSent,
+      error: [RateLimited, EmailNotAllowed]
+    }),
+    HttpApiEndpoint.post("signInWithPassword", "/password", {
+      payload: Schema.Struct({ email: Email, password: Schema.String.check(Schema.isMaxLength(200)) }),
+      success: User,
+      error: [InvalidCredentials, RateLimited]
     }),
     HttpApiEndpoint.post("verify", "/verify", {
       payload: Schema.Struct({ token: Schema.String }),
@@ -127,4 +156,13 @@ export class TokensApi extends HttpApiGroup.make("tokens")
   )
   .middleware(Authentication)
   .prefix("/tokens")
+{}
+
+export class SettingsApi extends HttpApiGroup.make("settings")
+  .add(
+    HttpApiEndpoint.get("get", "/", { success: Settings }),
+    HttpApiEndpoint.put("update", "/", { payload: Settings, success: Settings })
+  )
+  .middleware(Authentication)
+  .prefix("/settings")
 {}
