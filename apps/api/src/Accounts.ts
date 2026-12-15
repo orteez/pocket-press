@@ -1,5 +1,5 @@
 import {
-  ACCESS_TOKEN_PREFIX, AlreadyMember, DEFAULT_SETTINGS, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  ACCESS_TOKEN_PREFIX, AlreadyMember, DEFAULT_SETTINGS, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
   type AccessToken, type Invite, type NewAccessToken, type Settings, type User
 } from "@pocketpress/schema"
 import { Context, Effect, Layer, Option } from "effect"
@@ -22,6 +22,9 @@ export const checkPassword = async (password: string, stored: string): Promise<b
   return timingSafeEqual(actual, expected)
 }
 /** Checked against when the email has no password, so "no such account" costs the same time as "wrong password". */
+/** What a link that sets a password asks for before it signs anyone in. */
+export const PASSWORD_NEEDED = "This link also sets your password. Type the password you chose to finish."
+
 export const DUMMY_HASH = await hashPassword("not-a-real-password")
 
 const MINUTE = 60_000
@@ -51,7 +54,7 @@ export interface AccountsShape {
   readonly settings: (user: User) => Effect.Effect<Settings>
   readonly updateSettings: (user: User, settings: Settings) => Effect.Effect<Settings>
   /** Use a sign-in token: creates the user on first sign-in, and a session. */
-  readonly signIn: (token: string) => Effect.Effect<{ user: User; session: string }, InvalidSignInLink>
+  readonly signIn: (token: string, password?: string) => Effect.Effect<{ user: User; session: string }, InvalidSignInLink | PasswordNeeded>
   /** Sign in someone a trusted provider has verified the email of (Google, Apple): same account as by link. */
   readonly signInVerified: (email: string) => Effect.Effect<{ user: User; session: string }>
   /** The user behind a session token, if the session is live. */
@@ -114,22 +117,18 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     return Accounts.of({
       createSignInToken: (rawEmail, password) =>
         Effect.gen(function* () {
-          const passwordHash = password === undefined ? undefined : yield* Effect.promise(() => hashPassword(password))
-          return yield* Effect.suspend(() => {
           const now = Date.now()
           sweep(now)
           const email = normalizeEmail(rawEmail)
           const forEmail = requests.filter((r) => r.email === email)
           const limited = forEmail.length >= RATE_LIMITS.perEmail ? forEmail[0] : requests.length >= RATE_LIMITS.total ? requests[0] : undefined
-          if (limited) {
-            const retryAfterSeconds = Math.ceil((limited.at + RATE_LIMITS.windowMs - now) / 1000)
-            return Effect.fail(new RateLimited({ retryAfterSeconds }))
-          }
+          if (limited) return yield* new RateLimited({ retryAfterSeconds: Math.ceil((limited.at + RATE_LIMITS.windowMs - now) / 1000) })
           requests.push({ email, at: now })
+          // Hash only once the request is allowed: scrypt is the expensive part.
+          const passwordHash = password === undefined ? undefined : yield* Effect.promise(() => hashPassword(password))
           const token = newToken()
           links.set(hash(token), { email, expiresAt: now + SIGN_IN_LINK_MINUTES * MINUTE, ...(passwordHash ? { passwordHash } : {}) })
-          return Effect.succeed(token)
-          })
+          return token
         }),
       signInWithPassword: (rawEmail, password) =>
         Effect.gen(function* () {
@@ -140,12 +139,14 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           if (recent.length >= RATE_LIMITS.passwordFailures) {
             return yield* new RateLimited({ retryAfterSeconds: Math.ceil((recent[0]!.at + RATE_LIMITS.windowMs - now) / 1000) })
           }
+          // Counted before the (slow) check, so parallel guesses can't all slip under the limit.
+          const attempt = { email, at: now }
+          failures.push(attempt)
           const stored = passwords.get(email)
           const ok = (yield* Effect.promise(() => checkPassword(password, stored ?? DUMMY_HASH))) && stored !== undefined
-          if (!ok) {
-            failures.push({ email, at: now })
-            return yield* new InvalidCredentials({ message: "Wrong email or password." })
-          }
+          if (!ok) return yield* new InvalidCredentials({ message: "Wrong email or password." })
+          const at = failures.indexOf(attempt)
+          if (at >= 0) failures.splice(at, 1)
           return startSession(email, now)
         }),
       userExists: (email) => Effect.sync(() => usersByEmail.has(normalizeEmail(email))),
@@ -168,18 +169,31 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
       hasOpenInvite: (email) => Effect.sync(() => [...invites.values()].some((i) => i.email === normalizeEmail(email) && open(i, Date.now()))),
       settings: (user) => Effect.sync(() => settingsByUser.get(user.userId) ?? DEFAULT_SETTINGS),
       updateSettings: (user, settings) => Effect.sync(() => (settingsByUser.set(user.userId, settings), settings)),
-      signIn: (token) =>
-        Effect.suspend(() => {
+      signIn: (token, password) =>
+        Effect.gen(function* () {
           const now = Date.now()
           sweep(now)
           const key = hash(token)
           const link = links.get(key)
           if (!link) {
-            return Effect.fail(new InvalidSignInLink({ message: "This sign-in link has expired or was already used. Ask for a new one." }))
+            return yield* new InvalidSignInLink({ message: "This sign-in link has expired or was already used. Ask for a new one." })
           }
-          links.delete(key)
-          if (link.passwordHash) passwords.set(link.email, link.passwordHash)
-          return Effect.succeed(startSession(link.email, now))
+          if (link.passwordHash) {
+            // The link stays usable until the right password is typed.
+            if (password === undefined || !(yield* Effect.promise(() => checkPassword(password, link.passwordHash!)))) {
+              return yield* new PasswordNeeded({ message: password === undefined ? PASSWORD_NEEDED : "That isn't the password you chose. Try again." })
+            }
+            if (!links.delete(key)) {
+              return yield* new InvalidSignInLink({ message: "This sign-in link has expired or was already used. Ask for a new one." })
+            }
+            passwords.set(link.email, link.passwordHash)
+            // A new password ends every other session: whoever had the old one is out.
+            const user = usersByEmail.get(link.email)
+            if (user) for (const [k, v] of sessions) if (v.user.userId === user.userId) sessions.delete(k)
+          } else {
+            links.delete(key)
+          }
+          return startSession(link.email, now)
         }),
       signInVerified: (rawEmail) =>
         Effect.sync(() => {

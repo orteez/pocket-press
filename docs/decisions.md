@@ -135,7 +135,8 @@ Short records of choices made while building, newest last. Open questions for th
 ## Passwords and settings
 
 - Creating an account with a password goes through the same emailed link as everything else: `POST /auth/register` stores a scrypt hash with the link, and the hash becomes the account's password only when the link is used. So nobody can sign up (or reset) as an email they don't own, and a password set for an existing account needs the owner's link. "Forgot password" is just registering again.
-- Password sign-in counts failures per email (10 per 15 minutes) and does the same work whether or not the account exists, so it neither reveals which emails have accounts nor allows fast guessing. Google/Apple and links keep working for the same account.
+- A link that sets a password (marked `&password=1`) also needs that password typed when it's opened (`PasswordNeeded` until it is). Otherwise anyone could register *your* email with *their* password, and your one click on an ordinary-looking email would hand them the account. Setting a password ends every other session for the account.
+- Password sign-in counts failures per email (10 per 15 minutes; an attempt is counted before the slow check, so parallel guesses can't all slip under the limit), applies `SIGN_IN_ALLOWLIST` like every other way in, and does the same work whether or not the account exists, so it neither reveals which emails have accounts nor allows fast guessing. Google/Apple and links keep working for the same account.
 - Settings are per account on the server (`/settings`), because the AI switch must also govern assistants: with AI off, access tokens stop working (they are kept, and work again when it's back on). Versions an assistant already wrote stay in the post.
 
 ## Controlling sign-ups

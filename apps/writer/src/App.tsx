@@ -1,7 +1,7 @@
 import type { User } from "@pocketpress/schema"
 import { type ComponentType, Suspense, use, useEffect, useState } from "react"
 import { useConfirm } from "./Confirm.tsx"
-import { api, AuthProblem, SIGNED_OUT_EVENT } from "./api.ts"
+import { api, AuthProblem, PasswordNeededProblem, SIGNED_OUT_EVENT } from "./api.ts"
 import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
 import { SignIn } from "./SignIn.tsx"
@@ -10,7 +10,7 @@ import { LocalStore } from "./local/store.ts"
 
 type Auth =
   | { state: "loading" }
-  | { state: "signedOut"; notice?: string }
+  | { state: "signedOut"; notice?: string; passwordLink?: string }
   | { state: "signedIn"; user: User }
 
 /** Last signed-in user, so the app opens offline. The session itself is an httpOnly cookie. */
@@ -23,15 +23,20 @@ const cachedMe = (): User | null => {
   }
 }
 
-/** Read and remove `?signin=<token>` from the address bar, so it isn't bookmarked or reused. */
-const takeSignInToken = (): string | null => {
+/**
+ * Read and remove `?signin=<token>` from the address bar, so it isn't bookmarked or reused.
+ * `&password=1` marks a link that also sets a password: it needs that password typed first.
+ */
+const takeSignInToken = (): { token: string; setsPassword: boolean } | null => {
   const url = new URL(window.location.href)
   const token = url.searchParams.get("signin")
+  const setsPassword = url.searchParams.get("password") === "1"
   if (token) {
     url.searchParams.delete("signin")
+    url.searchParams.delete("password")
     history.replaceState(null, "", url)
   }
-  return token
+  return token ? { token, setsPassword } : null
 }
 
 const SIGN_IN_ERRORS: Record<string, string> = {
@@ -53,13 +58,17 @@ const takeSignInError = (): string | undefined => {
 }
 
 const start = async (): Promise<Auth> => {
-  const token = takeSignInToken()
+  const link = takeSignInToken()
+  const token = link?.token
   let notice: string | undefined = takeSignInError()
+  if (link?.setsPassword) return { state: "signedOut", passwordLink: link.token }
   try {
     if (token) {
       try {
         return { state: "signedIn", user: await api.verify(token) }
       } catch (err) {
+        // A link that sets a password: ask for it (the sign-in screen finishes the job).
+        if (err instanceof PasswordNeededProblem) return { state: "signedOut", notice: err.message, passwordLink: token }
         if (!(err instanceof AuthProblem)) throw err
         // A stale link: say so, but an existing session still counts.
         notice = err.message
@@ -171,7 +180,7 @@ export const App = () => {
   }, [])
 
   if (auth.state === "loading") return <div className="app"><p className="loading-note">Loading…</p></div>
-  if (auth.state === "signedOut") return <SignIn notice={auth.notice} />
+  if (auth.state === "signedOut") return <SignIn notice={auth.notice} passwordLink={auth.passwordLink} />
 
   const { user } = auth
 

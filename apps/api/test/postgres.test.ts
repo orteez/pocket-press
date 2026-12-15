@@ -36,7 +36,7 @@ describe.skipIf(!url)("Postgres", () => {
       yield* frags.save(U, `${U}_f1`, { text: "an idea", createdAt: t, updatedAt: t } as never)
       yield* publishing.saveBlog(U, { handle: `h${Date.now()}`, title: "Blog", description: "d", themeId: null } as never)
       const token = yield* accounts.createSignInToken(`${U}@example.com`, "long enough password")
-      yield* accounts.signIn(token)
+      yield* accounts.signIn(token, "long enough password")
     }))
     await boot(Effect.gen(function* () {
       const posts = yield* PostStore
@@ -52,6 +52,25 @@ describe.skipIf(!url)("Postgres", () => {
       const again = yield* accounts.signInWithPassword(`${U}@example.com`, "long enough password")
       expect(again.user.email).toBe(`${U}@example.com`)
     }))
+  })
+
+  it("remembers the newest ops, not the shortest ids, once a post has seen more than 1000", async () => {
+    const owner = `seen_${Date.now()}`
+    const post = `${owner}_p`
+    const op = (id: string) => ({ opId: id, blockId: `b_${id}`, baseRev: 0, block: block(`b_${id}`, id) })
+    const out = await boot(Effect.gen(function* () {
+      const posts = yield* PostStore
+      const sync = (ids: ReadonlyArray<string>) => posts.sync(owner, post, { title: "Busy", ops: ids.map(op) })
+      const ids = Array.from({ length: 999 }, (_, i) => `o${String(i).padStart(4, "0")}`)
+      yield* sync(ids.slice(0, 500))
+      yield* sync(ids.slice(500))
+      // A short id (jsonb sorts object keys by length) arrives last but one.
+      const first = yield* sync(["x"])
+      yield* sync(["o9999"])
+      const retry = yield* sync(["x"])
+      return { first: first.results[0], retry: retry.results[0] }
+    }))
+    expect(out.retry).toEqual(out.first)
   })
 
   it("survives a burst of syncs for one writer without losing or duplicating anything", async () => {

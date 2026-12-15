@@ -25,6 +25,8 @@ const run = <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknow
 
 /** A failure the user should read, as opposed to the network being down. */
 export class AuthProblem extends Error {}
+/** The sign-in link also sets a password, and wants it typed before it signs in. */
+export class PasswordNeededProblem extends AuthProblem {}
 
 /** Publishing was refused for a reason the writer can act on. */
 export class PublishProblem extends Error {
@@ -87,10 +89,13 @@ export const api = {
     run((c) => c.admin.revokeInvite({ params: { inviteId } }).pipe(Effect.catchTag("NotAdmin", () => Effect.void))),
   getSettings: (): Promise<Settings> => run((c) => c.settings.get()),
   updateSettings: (settings: Settings): Promise<Settings> => run((c) => c.settings.update({ payload: settings })),
-  verify: (token: string): Promise<User> =>
+  verify: (token: string, password?: string): Promise<User> =>
     run((c) =>
-      c.auth.verify({ payload: { token } }).pipe(
-        Effect.catchTag("InvalidSignInLink", (e) => Effect.fail(new AuthProblem(e.message)))
+      c.auth.verify({ payload: password === undefined ? { token } : { token, password } }).pipe(
+        Effect.catchTags({
+          InvalidSignInLink: (e) => Effect.fail(new AuthProblem(e.message)),
+          PasswordNeeded: (e) => Effect.fail(new PasswordNeededProblem(e.message))
+        })
       )
     ),
   /** null when not signed in. Rejects when the server can't be reached. */

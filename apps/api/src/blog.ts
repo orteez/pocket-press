@@ -1,7 +1,7 @@
 import {
   renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, renderSeriesPage, themeCss, excerpt, type BlogInfo, type SeriesPlace
 } from "@pocketpress/renderer"
-import { isServableHandle, isValidHandle, tagSlug, type ThemeId } from "@pocketpress/schema"
+import { isServableHandle, tagSlug, type ThemeId } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createHash } from "node:crypto"
@@ -205,7 +205,8 @@ const PathRoute = Effect.gen(function* () {
   const pathname = URL.parse(request.url, "http://x")?.pathname ?? "/"
   const m = /^\/@([^/]+)(\/.*)?$/.exec(pathname)
   const handle = m?.[1]?.toLowerCase()
-  if (!handle || !isValidHandle(handle)) return notFound(request)
+  // Servable, not "claimable": an admin's `docs` blog must be reachable here too.
+  if (!handle || !isServableHandle(handle)) return notFound(request)
   if (address.subdomains) {
     return HttpServerResponse.redirect(`${address.urlFor(handle, request)}${m?.[2] ?? "/"}`, { status: 301 })
   }
