@@ -13,20 +13,47 @@ export const DEFAULT_THEME: ThemeId = "paper"
 /** Handles become subdomains (`handle.<blog domain>`), so they follow hostname rules. */
 export const HANDLE_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/
 
-/** Names a blog can't take: they'd look official or collide with the platform's own hosts. */
-export const RESERVED_HANDLES: ReadonlySet<string> = new Set([
-  "www", "api", "app", "mcp", "admin", "administrator", "root", "blog", "blogs", "mail", "email", "smtp",
-  "help", "support", "status", "assets", "static", "cdn", "media", "images", "img", "files", "docs",
-  "about", "login", "signin", "signup", "account", "accounts", "billing", "pay", "security", "abuse",
-  "official", "staff", "team", "pocketpress", "pocket-press", "write", "writer", "dev", "test", "staging"
+/**
+ * Names nobody can claim, not even an admin: they're hosts, protocols or routes the platform
+ * itself relies on (mail, DNS, the app, sign-in), or words that read as "no one" (null, me).
+ */
+export const INFRASTRUCTURE_HANDLES: ReadonlySet<string> = new Set([
+  "www", "api", "app", "mcp", "mail", "email", "smtp", "imap", "pop", "pop3", "ftp", "ns", "ns1", "ns2", "dns", "mx",
+  "vpn", "webmail", "autodiscover", "autoconfig", "cdn", "static", "assets", "media", "images", "img", "files",
+  "localhost", "admin", "administrator", "root", "staging", "feed", "feeds", "rss", "atom", "sitemap",
+  "login", "signin", "signup", "auth", "oauth", "sso", "account", "accounts", "register", "settings", "dashboard",
+  "billing", "pay", "payments", "secure", "abuse", "security", "postmaster", "webmaster", "hostmaster",
+  "noreply", "no-reply", "me", "user", "users", "null", "undefined", "anonymous", "nobody", "everyone", "all",
+  "invite", "invites"
 ])
 
-export const isValidHandle = (handle: string): boolean =>
-  HANDLE_PATTERN.test(handle) && !handle.includes("--") && !RESERVED_HANDLES.has(handle)
+/**
+ * Names that speak for the service: only an admin (ADMIN_EMAILS) can use them, for the service's
+ * own blog (`docs` for technical releases, `blog` for news, ...).
+ */
+export const OFFICIAL_HANDLES: ReadonlySet<string> = new Set([
+  "docs", "blog", "blogs", "help", "support", "status", "about", "team", "staff", "official", "pocketpress",
+  "pocket-press", "write", "writer", "news", "changelog", "releases", "legal", "terms", "privacy", "contact",
+  "press", "info", "hello", "dev", "test"
+])
 
+/** Every name an ordinary writer can't take. */
+export const RESERVED_HANDLES: ReadonlySet<string> = new Set([...INFRASTRUCTURE_HANDLES, ...OFFICIAL_HANDLES])
+
+/** The shape of a handle, whatever it's called. */
+export const isHandleFormat = (handle: string): boolean => HANDLE_PATTERN.test(handle) && !handle.includes("--")
+
+/** Whether a blog with this handle can be reached on a subdomain (everything but infrastructure). */
+export const isServableHandle = (handle: string): boolean => isHandleFormat(handle) && !INFRASTRUCTURE_HANDLES.has(handle)
+
+/** Whether a writer can claim the handle; admins may also take the official names. */
+export const isValidHandle = (handle: string, o: { admin?: boolean } = {}): boolean =>
+  isServableHandle(handle) && (o.admin === true || !OFFICIAL_HANDLES.has(handle))
+
+/** Format only. Reserved names are decided where the writer is known (see HandleReserved). */
 export const Handle = Schema.String.check(
   Schema.makeFilter((s: string) =>
-    isValidHandle(s) ? undefined : "3 to 30 lowercase letters, digits or single dashes, not starting or ending with a dash"
+    isHandleFormat(s) ? undefined : "3 to 30 lowercase letters, digits or single dashes, not starting or ending with a dash"
   )
 )
 
@@ -127,6 +154,13 @@ export class HandleTaken extends Schema.TaggedError<HandleTaken>()(
   { httpApiStatus: 409 }
 ) {}
 
+/** A name kept for the service, or one that would shadow the app's own address. */
+export class HandleReserved extends Schema.TaggedError<HandleReserved>()(
+  "HandleReserved",
+  { handle: Schema.String, official: Schema.Boolean },
+  { httpApiStatus: 403 }
+) {}
+
 export class BlogNotSetUp extends Schema.TaggedError<BlogNotSetUp>()(
   "BlogNotSetUp",
   { message: Schema.String },
@@ -164,7 +198,7 @@ export class PublishingApi extends HttpApiGroup.make("publishing")
     HttpApiEndpoint.put("saveBlog", "/blog", {
       payload: BlogSettings,
       success: Blog,
-      error: HandleTaken
+      error: [HandleTaken, HandleReserved]
     }),
     /** Every published post of the writer's. */
     HttpApiEndpoint.get("listPublished", "/published", { success: Schema.Array(Publication) }),

@@ -1,5 +1,5 @@
 import { enabledProviders } from "./oauth.ts"
-import { CurrentUser, NotAdmin, PocketPressApi, PostNotFound, type BlogSettings } from "@pocketpress/schema"
+import { CurrentUser, HandleReserved, isValidHandle, NotAdmin, PocketPressApi, PostNotFound, type BlogSettings } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
@@ -117,6 +117,7 @@ const PublishingHandlers = HttpApiBuilder.group(
     const store = yield* PostStore
     const publishing = yield* Publishing
     const address = yield* BlogAddress
+    const signUps = yield* SignUps
     const owner = Effect.gen(function* () { return (yield* CurrentUser).userId })
     const withUrl = Effect.fnUntraced(function* (blog: BlogSettings) {
       const request = yield* HttpServerRequest.HttpServerRequest
@@ -141,7 +142,18 @@ const PublishingHandlers = HttpApiBuilder.group(
           const blog = yield* publishing.getBlog(yield* owner)
           return Option.isSome(blog) ? yield* withUrl(blog.value) : null
         }),
-      saveBlog: ({ payload }) => Effect.flatMap(owner, (o) => publishing.saveBlog(o, payload)).pipe(Effect.flatMap(withUrl)),
+      saveBlog: ({ payload }) =>
+        Effect.gen(function* () {
+          const user = yield* CurrentUser
+          const admin = signUps.isAdmin(user.email)
+          // The blog you already have keeps working if a name is reserved later; only changes are checked.
+          const current = yield* publishing.getBlog(user.userId)
+          const keeping = Option.isSome(current) && current.value.handle === payload.handle
+          if (!keeping && (!isValidHandle(payload.handle, { admin }) || payload.handle === address.appHandle)) {
+            return yield* new HandleReserved({ handle: payload.handle, official: admin ? false : isValidHandle(payload.handle, { admin: true }) })
+          }
+          return yield* withUrl(yield* publishing.saveBlog(user.userId, payload))
+        }),
       listPublished: () =>
         Effect.gen(function* () {
           const o = yield* owner
