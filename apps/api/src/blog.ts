@@ -1,7 +1,7 @@
 import {
   renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, renderSeriesPage, themeCss, excerpt, type BlogInfo, type SeriesPlace
 } from "@pocketpress/renderer"
-import { isValidHandle, tagSlug, type ThemeId } from "@pocketpress/schema"
+import { isServableHandle, isValidHandle, tagSlug, type ThemeId } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createHash } from "node:crypto"
@@ -19,6 +19,8 @@ export interface BlogAddressShape {
   readonly urlFor: (handle: string, request: HttpServerRequest.HttpServerRequest) => string
   /** The handle a request's Host names, when it's a blog subdomain. */
   readonly handleFromHost: (host: string | undefined) => string | undefined
+  /** The subdomain label the app itself is served on under BLOG_DOMAIN (if any); no blog may take it. */
+  readonly appHandle: string | undefined
   /** True when blogs have their own subdomains. */
   readonly subdomains: boolean
 }
@@ -37,7 +39,15 @@ export class BlogAddress extends Context.Service<BlogAddress, BlogAddressShape>(
       const publicUrl = yield* Config.option(Config.String("PUBLIC_URL"))
       const domain = parseBlogDomain(yield* Config.String("BLOG_DOMAIN").pipe(Config.withDefault("")))
       const bare = (host: string) => host.replace(/:\d+$/, "")
+      // "app.pocketpress.blog" with BLOG_DOMAIN "pocketpress.blog": the app owns the label "app".
+      const appHandle = (() => {
+        const host = Option.isSome(publicUrl) ? parseBlogDomain(publicUrl.value)?.host : undefined
+        if (!domain || !host) return undefined
+        const label = host.endsWith(`.${domain.host}`) ? host.slice(0, -domain.host.length - 1) : host.endsWith(`.${bare(domain.host)}`) ? host.slice(0, -bare(domain.host).length - 1) : ""
+        return label !== "" && !label.includes(".") ? label : undefined
+      })()
       return BlogAddress.of({
+        appHandle,
         subdomains: domain !== undefined,
         urlFor: (handle, request) =>
           domain ? `${domain.protocol}//${handle}.${domain.host}` : `${originOf(request, publicUrl)}/@${handle}`,
@@ -50,7 +60,8 @@ export class BlogAddress extends Context.Service<BlogAddress, BlogAddressShape>(
             const h = s.includes(":") ? host : bare(host)
             if (!h.endsWith(s)) continue
             const label = h.slice(0, -s.length)
-            return isValidHandle(label) ? label : undefined
+            // Names the platform's infrastructure uses never get a blog, so "docs" can; the app's own label never does.
+            return isServableHandle(label) && label !== appHandle ? label : undefined
           }
           return undefined
         }

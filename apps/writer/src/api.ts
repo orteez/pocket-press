@@ -120,6 +120,10 @@ export const api = {
     run((c) =>
       c.publishing.saveBlog({ payload: settings }).pipe(
         Effect.catchTags({
+          HandleReserved: (e) => Effect.fail(new PublishProblem(
+            e.official ? `“${e.handle}” is kept for the PocketPress team. Try another address.` : `“${e.handle}” can't be used as an address. Try another.`,
+            "handleTaken"
+          )),
           HandleTaken: (e) => Effect.fail(new PublishProblem(`“${e.handle}” is taken. Try another address.`, "handleTaken")),
           SchemaError: () => Effect.fail(new PublishProblem("Check the address: 3 to 30 lowercase letters, digits or dashes, and not a reserved word like “www”.", "invalid"))
         })

@@ -16,7 +16,7 @@ const makeApp = (env: Record<string, string> = {}) => {
   const config = ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, BlogRoutes).pipe(Layer.provide([
-      stores, BlogAddress.layer.pipe(Layer.provide(config)),
+      stores.pipe(Layer.provide(config)), BlogAddress.layer.pipe(Layer.provide(config)),
       Mailer.layerLog, HttpServer.layerServices, config
     ])),
     { disableLogger: !process.env.DEBUG_API }
@@ -118,9 +118,40 @@ describe("blog settings", () => {
   it("refuses bad and reserved handles", async () => {
     const app = makeApp()
     const cookie = await app.signIn("amy@example.com")
-    for (const handle of ["A", "ab", "-amy", "amy-", "am--y", "www", "api", "a".repeat(31)]) {
+    for (const handle of ["A", "ab", "-amy", "amy-", "am--y", "a".repeat(31)]) {
       expect((await app.call("PUT", "/api/blog", { cookie, body: { ...settings, handle } })).status, handle).toBe(400)
     }
+    for (const handle of ["www", "api", "ns1", "oauth", "docs", "blog", "privacy"]) {
+      const res = await app.call("PUT", "/api/blog", { cookie, body: { ...settings, handle } })
+      expect(res.status, handle).toBe(403)
+      expect(await res.json()).toMatchObject({ _tag: "HandleReserved", handle })
+    }
+  })
+
+  it("lets an admin take the service's own names, but nobody the infrastructure ones", async () => {
+    const app = makeApp({ ADMIN_EMAILS: "boss@example.com", BLOG_DOMAIN: "blogs.test", PUBLIC_URL: "https://app.blogs.test" })
+    const boss = await app.signIn("boss@example.com")
+    const docs = await app.call("PUT", "/api/blog", { cookie: boss, body: { ...settings, handle: "docs" } })
+    expect(docs.status).toBe(200)
+    expect(await docs.json()).toMatchObject({ url: "https://docs.blogs.test" })
+    for (const handle of ["www", "ns1", "app"]) {
+      expect((await app.call("PUT", "/api/blog", { cookie: boss, body: { ...settings, handle } })).status, handle).toBe(403)
+    }
+    // docs.<domain> is a blog now; app.<domain> and www stay the app / unrouted.
+    expect((await app.call("GET", "/", { host: "docs.blogs.test" })).status).toBe(200)
+    expect(await (await app.call("GET", "/api/status", { host: "app.blogs.test" })).json()).toMatchObject({ storage: expect.any(String) })
+    expect((await app.call("GET", "/api/status", { host: "www.blogs.test" })).status).toBe(200)
+    // An ordinary writer still can't.
+    const amy = await app.signIn("amy@example.com")
+    expect((await app.call("PUT", "/api/blog", { cookie: amy, body: { ...settings, handle: "docs" } })).status).toBe(403)
+  })
+
+  it("never lets a blog shadow the app's own subdomain", async () => {
+    const app = makeApp({ BLOG_DOMAIN: "blogs.test", PUBLIC_URL: "https://writer.blogs.test" })
+    const cookie = await app.signIn("amy@example.com")
+    const res = await app.call("PUT", "/api/blog", { cookie, body: { ...settings, handle: "writer" } })
+    expect(res.status).toBe(403)
+    expect((await app.call("GET", "/api/status", { host: "writer.blogs.test" })).status).toBe(200)
   })
 
   it("gives a handle to one writer only", async () => {

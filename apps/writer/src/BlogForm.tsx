@@ -1,5 +1,5 @@
-import { DEFAULT_THEME, isValidHandle, RESERVED_HANDLES, type Blog, type BlogSettings, type ThemeId } from "@pocketpress/schema"
-import { useState } from "react"
+import { DEFAULT_THEME, isHandleFormat, isValidHandle, RESERVED_HANDLES, type Blog, type BlogSettings, type ThemeId } from "@pocketpress/schema"
+import { useEffect, useState } from "react"
 import { api, PublishProblem } from "./api.ts"
 import { ThemePicker } from "./ThemePicker.tsx"
 
@@ -27,12 +27,20 @@ export const BlogForm = ({ blog, email, compact = false, onSaved }: {
   const [themeId, setThemeId] = useState<ThemeId>(blog?.themeId ?? DEFAULT_THEME)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // Admins can take the names kept for the service (like “docs”); the server decides in the end.
+  const [admin, setAdmin] = useState(false)
+  useEffect(() => {
+    let live = true
+    api.isAdmin().then((a) => live && setAdmin(a), () => {})
+    return () => { live = false }
+  }, [])
 
   const cleanHandle = handle.trim().toLowerCase()
-  const handleOk = isValidHandle(cleanHandle)
+  // The address the blog already has stays fine even if it's a reserved name.
+  const handleOk = isValidHandle(cleanHandle, { admin }) || (cleanHandle === blog?.handle && isHandleFormat(cleanHandle))
   const handleProblem = handleOk || cleanHandle === ""
     ? null
-    : RESERVED_HANDLES.has(cleanHandle) ? `“${cleanHandle}” is kept for the service. Try another.`
+    : isHandleFormat(cleanHandle) && RESERVED_HANDLES.has(cleanHandle) ? `“${cleanHandle}” is kept for the service. Try another.`
     : "Use 3 to 30 lowercase letters, digits or single dashes."
 
   const save = async (e: React.FormEvent) => {
