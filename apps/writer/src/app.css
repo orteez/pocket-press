@@ -32,9 +32,23 @@ button:active:not(:disabled) { opacity: 0.65; }
 
 .page { max-width: 40rem; margin: 0 auto; padding: 20px 20px calc(80px + env(safe-area-inset-bottom)); }
 
+/*
+ * The editor is a fixed frame over exactly what's visible (sized by useViewportFrame): the page
+ * never scrolls, only the content inside, so the toolbar (a plain row at the bottom) never moves
+ * while scrolling. See useKeyboardInset.ts for why.
+ */
+html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: none; height: 100%; }
+.editor-frame { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.editor-frame > .chrome { position: relative; flex: none; }
+.page.editor-scroll {
+  max-width: none; margin: 0; flex: 1 1 auto; min-height: 0; width: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  /* The toolbar is in the flow now: a little room under the last line is enough. */
+  padding-bottom: 40px;
+}
+.page.editor-scroll > * { max-width: 40rem; margin-left: auto; margin-right: auto; }
+
 .toolbar {
-  /* Placed from the top by the visual viewport (see useKeyboardInset); resting at the bottom without it. */
-  position: fixed; top: 0; left: 0; right: 0; z-index: 10; transform: translateY(calc(100dvh - 100%)); will-change: transform; display: flex; align-items: center; gap: 2px;
+  position: relative; flex: none; z-index: 10; display: flex; align-items: center; gap: 2px;
   padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); justify-content: space-between; /* one row of icons that always fits: buttons share the width */
   background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0,0,0,.04);
 }
