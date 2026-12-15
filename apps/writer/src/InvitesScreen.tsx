@@ -77,7 +77,7 @@ export const InvitesScreen = ({ onBack }: { onBack: () => void }) => {
         {justInvited && (
           <div className="invite-done" role="status">
             <p><strong>{justInvited}</strong> is invited. Send them this address and ask them to sign in with that email:</p>
-            <button type="button" className="secondary-btn" onClick={() => void copyText(address).then(() => setCopied(true))}>{copied ? "Copied" : `Copy ${address.replace(/^https?:\/\//, "")}`}</button>
+            <button type="button" className="secondary-btn" onClick={() => void copyText(address).then(setCopied)}>{copied ? "Copied" : `Copy ${address.replace(/^https?:\/\//, "")}`}</button>
           </div>
         )}
         <h2 className="section-title">All invites</h2>

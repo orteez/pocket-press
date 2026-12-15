@@ -11,6 +11,10 @@ test("create an account with a password, confirm the email, then sign in with th
   await a.getByRole("button", { name: "Create account" }).click()
   await expect(a.getByRole("heading", { name: "Confirm your email" })).toBeVisible()
   await a.getByRole("link", { name: "Confirm email and sign in" }).click()
+  // The link only works with the password that was chosen, so nobody can set one for someone else.
+  await expect(a.getByRole("heading", { name: "Finish with your password" })).toBeVisible()
+  await a.getByLabel("Password").fill("a long enough password")
+  await a.getByRole("button", { name: "Finish" }).click()
   await expect(a.locator(".account-email")).toHaveText("Signed in as new@example.com")
 
   // A second device, no link: just the password.
@@ -36,6 +40,11 @@ test("a wrong password says so, and a short one is caught before sending", async
   await a.getByLabel("Password").fill("long enough pw")
   await a.getByRole("button", { name: "Create account" }).click()
   await a.getByRole("link", { name: "Confirm email and sign in" }).click()
+  await a.getByLabel("Password").fill("some other password")
+  await a.getByRole("button", { name: "Finish" }).click()
+  await expect(a.locator(".form-error")).toHaveText("That isn't the password you chose. Try again.")
+  await a.getByLabel("Password").fill("long enough pw")
+  await a.getByRole("button", { name: "Finish" }).click()
   await expect(a.locator(".account-email")).toBeVisible()
 
   const b = await device(null)

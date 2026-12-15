@@ -1,10 +1,10 @@
 import {
-  ACCESS_TOKEN_PREFIX, AlreadyMember, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  ACCESS_TOKEN_PREFIX, AlreadyMember, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
   type AccessToken, type Invite, type User
 } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { createHash, randomBytes } from "node:crypto"
-import { Accounts, checkPassword, hashPassword, normalizeEmail, RATE_LIMITS, SESSION_MAX_AGE_SECONDS, DUMMY_HASH } from "./Accounts.ts"
+import { Accounts, checkPassword, hashPassword, normalizeEmail, RATE_LIMITS, SESSION_MAX_AGE_SECONDS, DUMMY_HASH, PASSWORD_NEEDED } from "./Accounts.ts"
 import { Db, type Query } from "./Db.ts"
 
 const MINUTE = 60_000
@@ -45,8 +45,12 @@ export const accountsPg = Layer.effect(
         )
         // Joining uses up the invitation.
         if (created[0]) yield* q("update invites set used_at = $2 where email = $1 and used_at is null and expires_at > $3", [email, new Date(now).toISOString(), now])
-        if (passwordHash) yield* q("update users set password_hash = $2 where email = $1", [email, passwordHash])
         const user = userOf((yield* q("select user_id, email, created_at from users where email = $1", [email]))[0]!)
+        if (passwordHash) {
+          yield* q("update users set password_hash = $2 where email = $1", [email, passwordHash])
+          // A new password ends every other session: whoever had the old one is out.
+          yield* q("delete from sessions where user_id = $1", [user.userId])
+        }
         const session = newToken()
         yield* q("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)", [hash(session), user.userId, now + SESSION_MAX_AGE_SECONDS * 1000])
         return { user, session }
@@ -55,7 +59,6 @@ export const accountsPg = Layer.effect(
     return Accounts.of({
       createSignInToken: (rawEmail, password) =>
         Effect.gen(function* () {
-          const passwordHash = password === undefined ? undefined : yield* Effect.promise(() => hashPassword(password))
           const now = Date.now()
           sweepLimits(now)
           const email = normalizeEmail(rawEmail)
@@ -63,6 +66,8 @@ export const accountsPg = Layer.effect(
           const limited = forEmail.length >= RATE_LIMITS.perEmail ? forEmail[0] : requests.length >= RATE_LIMITS.total ? requests[0] : undefined
           if (limited) return yield* new RateLimited({ retryAfterSeconds: Math.ceil((limited.at + RATE_LIMITS.windowMs - now) / 1000) })
           requests.push({ email, at: now })
+          // Hash only once the request is allowed: scrypt is the expensive part.
+          const passwordHash = password === undefined ? undefined : yield* Effect.promise(() => hashPassword(password))
           const token = newToken()
           yield* db.query("delete from sign_in_links where expires_at <= $1", [now])
           yield* db.query("delete from sessions where expires_at <= $1", [now])
@@ -72,18 +77,26 @@ export const accountsPg = Layer.effect(
           )
           return token
         }),
-      signIn: (token) =>
-        db.tx((q) =>
-          Effect.gen(function* () {
-            const now = Date.now()
-            const rows = yield* q("delete from sign_in_links where token_hash = $1 returning email, password_hash, expires_at", [hash(token)])
-            const link = rows[0]
-            if (!link || Number(link.expires_at) <= now) {
-              return yield* new InvalidSignInLink({ message: "This sign-in link has expired or was already used. Ask for a new one." })
-            }
-            return yield* startSession(q, link.email, now, link.password_hash ?? undefined)
-          })
-        ),
+      signIn: (token, password) =>
+        Effect.gen(function* () {
+          // A link that sets a password needs that password typed, so nobody can choose someone else's.
+          const peek = (yield* db.query("select password_hash from sign_in_links where token_hash = $1", [hash(token)]))[0]
+          const wanted = peek?.password_hash as string | null | undefined
+          if (wanted && (password === undefined || !(yield* Effect.promise(() => checkPassword(password, wanted))))) {
+            return yield* new PasswordNeeded({ message: password === undefined ? PASSWORD_NEEDED : "That isn't the password you chose. Try again." })
+          }
+          return yield* db.tx((q) =>
+            Effect.gen(function* () {
+              const now = Date.now()
+              const rows = yield* q("delete from sign_in_links where token_hash = $1 returning email, password_hash, expires_at", [hash(token)])
+              const link = rows[0]
+              if (!link || Number(link.expires_at) <= now || (link.password_hash ?? undefined) !== (wanted ?? undefined)) {
+                return yield* new InvalidSignInLink({ message: "This sign-in link has expired or was already used. Ask for a new one." })
+              }
+              return yield* startSession(q, link.email, now, link.password_hash ?? undefined)
+            })
+          )
+        }),
       signInVerified: (rawEmail) => db.tx((q) => startSession(q, normalizeEmail(rawEmail), Date.now())),
       signInWithPassword: (rawEmail, password) =>
         Effect.gen(function* () {
@@ -94,13 +107,15 @@ export const accountsPg = Layer.effect(
           if (recent.length >= RATE_LIMITS.passwordFailures) {
             return yield* new RateLimited({ retryAfterSeconds: Math.ceil((recent[0]!.at + RATE_LIMITS.windowMs - now) / 1000) })
           }
+          // Counted before the (slow) check, so parallel guesses can't all slip under the limit.
+          const attempt = { email, at: now }
+          failures.push(attempt)
           const stored = (yield* db.query("select password_hash from users where email = $1", [email]))[0]?.password_hash as string | null | undefined
           // Same work whether or not the account (or its password) exists.
           const ok = (yield* Effect.promise(() => checkPassword(password, stored ?? DUMMY_HASH))) && stored != null
-          if (!ok) {
-            failures.push({ email, at: now })
-            return yield* new InvalidCredentials({ message: "Wrong email or password." })
-          }
+          if (!ok) return yield* new InvalidCredentials({ message: "Wrong email or password." })
+          const at = failures.indexOf(attempt)
+          if (at >= 0) failures.splice(at, 1)
           return yield* db.tx((q) => startSession(q, email, now))
         }),
       session: (session) =>

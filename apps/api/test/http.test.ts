@@ -111,6 +111,18 @@ describe("sign-in", () => {
     expect(await no.json()).toMatchObject({ _tag: "EmailNotAllowed" })
   })
 
+  it("a link that sets a password asks for it, and password sign-in follows the allowlist", async () => {
+    const { call } = makeApp({ SIGN_IN_ALLOWLIST: "@team.org" })
+    const { devLink } = (await (await call("POST", "/api/auth/register", { body: { email: "me@team.org", password: "long enough" } })).json()) as { devLink: string }
+    const token = new URL(devLink).searchParams.get("signin")
+    const bare = await call("POST", "/api/auth/verify", { body: { token } })
+    expect(bare.status).toBe(401)
+    expect(await bare.json()).toMatchObject({ _tag: "PasswordNeeded" })
+    expect((await call("POST", "/api/auth/verify", { body: { token, password: "long enough" } })).status).toBe(200)
+    expect((await call("POST", "/api/auth/password", { body: { email: "me@team.org", password: "long enough" } })).status).toBe(200)
+    expect((await call("POST", "/api/auth/password", { body: { email: "me@else.org", password: "long enough" } })).status).toBe(401)
+  })
+
   it("rate-limits link requests with 429", async () => {
     const { call } = makeApp()
     const statuses = []

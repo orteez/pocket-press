@@ -1,5 +1,5 @@
 import {
-  Authentication, CurrentUser, EmailNotAllowed, PocketPressApi, SESSION_COOKIE, Unauthorized
+  Authentication, CurrentUser, EmailNotAllowed, InvalidCredentials, PocketPressApi, SESSION_COOKIE, Unauthorized
 } from "@pocketpress/schema"
 import { Config, Effect, Layer, Option, Redacted } from "effect"
 import { HttpServerRequest } from "effect/http"
@@ -78,7 +78,7 @@ export const AuthHandlers = HttpApiBuilder.group(
       }
       const token = yield* accounts.createSignInToken(email, password)
       const request = yield* HttpServerRequest.HttpServerRequest
-      const url = `${originOf(request, publicUrl)}/?signin=${encodeURIComponent(token)}`
+      const url = `${originOf(request, publicUrl)}/?signin=${encodeURIComponent(token)}${password === undefined ? "" : "&password=1"}`
       yield* mailer.sendSignInLink(email, url)
       return mailer.kind === "log" ? { devLink: url } : {}
     })
@@ -91,12 +91,14 @@ export const AuthHandlers = HttpApiBuilder.group(
         return yield* sendLink(payload.email, payload.password)
       }),
       signInWithPassword: Effect.fn(function* ({ payload }) {
+        // Same gate as links and Google/Apple: someone taken off the allowlist can't use an old password.
+        if (!allowed(normalizeEmail(payload.email))) return yield* new InvalidCredentials({ message: "Wrong email or password." })
         const { user, session } = yield* accounts.signInWithPassword(payload.email, payload.password)
         yield* setSession(session)
         return user
       }),
       verify: Effect.fn(function* ({ payload }) {
-        const { user, session } = yield* accounts.signIn(payload.token)
+        const { user, session } = yield* accounts.signIn(payload.token, payload.password)
         yield* setSession(session)
         return user
       }),

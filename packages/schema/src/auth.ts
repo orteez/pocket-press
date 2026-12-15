@@ -38,6 +38,13 @@ export class InvalidCredentials extends Schema.TaggedError<InvalidCredentials>()
   { httpApiStatus: 401 }
 ) {}
 
+/** The link sets a password: whoever opens it must type that password, so nobody can choose someone else's. */
+export class PasswordNeeded extends Schema.TaggedError<PasswordNeeded>()(
+  "PasswordNeeded",
+  { message: Schema.String },
+  { httpApiStatus: 401 }
+) {}
+
 export class InvalidSignInLink extends Schema.TaggedError<InvalidSignInLink>()(
   "InvalidSignInLink",
   { message: Schema.String },
@@ -98,9 +105,9 @@ export class AuthApi extends HttpApiGroup.make("auth")
       error: [InvalidCredentials, RateLimited]
     }),
     HttpApiEndpoint.post("verify", "/verify", {
-      payload: Schema.Struct({ token: Schema.String }),
+      payload: Schema.Struct({ token: Schema.String, password: Schema.optional(Schema.String.check(Schema.isMaxLength(200))) }),
       success: User,
-      error: InvalidSignInLink
+      error: [InvalidSignInLink, PasswordNeeded]
     }),
     HttpApiEndpoint.post("signOut", "/sign-out", {
       success: HttpApiSchema.NoContent

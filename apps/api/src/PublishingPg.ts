@@ -39,6 +39,8 @@ export const publishingPg = Layer.effect(
         db.tx((q) =>
           Effect.gen(function* () {
             yield* lock(q, userId)
+            // Two writers claiming the same new handle at once: the second waits, then sees it taken.
+            yield* q("select pg_advisory_xact_lock(hashtext($1))", [`handle:${settings.handle}`])
             const owner = (yield* q("select user_id from blogs where handle = $1", [settings.handle]))[0]?.user_id
             if (owner !== undefined && owner !== userId) return yield* new HandleTaken({ handle: settings.handle })
             // One row per writer: a new handle frees the old one, and the old address stops working.

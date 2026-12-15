@@ -6,7 +6,9 @@ import { applyUpdate, BlockMoved, blocksOf, draftOf, newEntry, PostStore, summar
 const toEntry = (r: Record<string, any>): Entry => ({
   ownerId: r.owner_id, title: r.title, tags: r.tags, archived: r.archived, slug: r.slug, createdAt: r.created_at, updatedAt: r.updated_at,
   version: r.version, blocks: new Map(Object.entries(r.blocks as Record<string, Block>)), order: r.block_order,
-  seen: new Map(Object.entries(r.seen as Record<string, OpResult>))
+  // An array of [opId, result] in the order they arrived (jsonb objects don't keep key order,
+  // and the oldest is what gets dropped). Older rows hold an object; read those as they come.
+  seen: new Map(Array.isArray(r.seen) ? (r.seen as Array<[string, OpResult]>) : Object.entries(r.seen as Record<string, OpResult>))
 })
 
 const save = (q: Query, postId: string, e: Entry) =>
@@ -16,7 +18,7 @@ const save = (q: Query, postId: string, e: Entry) =>
      on conflict (post_id) do update set title=$3, slug=$4, excerpt=$5, tags=$6, archived=$7, updated_at=$9, version=$10, blocks=$11, block_order=$12, seen=$13`,
     [
       postId, e.ownerId, e.title, e.slug, excerptOf(blocksOf(e)), JSON.stringify(e.tags), e.archived, e.createdAt, e.updatedAt, e.version,
-      JSON.stringify(Object.fromEntries(e.blocks)), JSON.stringify(e.order), JSON.stringify(Object.fromEntries(e.seen))
+      JSON.stringify(Object.fromEntries(e.blocks)), JSON.stringify(e.order), JSON.stringify([...e.seen])
     ]
   )
 

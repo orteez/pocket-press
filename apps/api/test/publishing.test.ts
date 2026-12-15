@@ -146,6 +146,14 @@ describe("blog settings", () => {
     expect((await app.call("PUT", "/api/blog", { cookie: amy, body: { ...settings, handle: "docs" } })).status).toBe(403)
   })
 
+  it("serves an admin's official blog at /@docs without a blog domain", async () => {
+    const app = makeApp({ ADMIN_EMAILS: "boss@example.com" })
+    const boss = await app.signIn("boss@example.com")
+    expect((await app.call("PUT", "/api/blog", { cookie: boss, body: { ...settings, handle: "docs" } })).status).toBe(200)
+    expect((await app.call("GET", "/@docs")).status).toBe(200)
+    expect((await app.call("GET", "/@www")).status).toBe(404)
+  })
+
   it("never lets a blog shadow the app's own subdomain", async () => {
     const app = makeApp({ BLOG_DOMAIN: "blogs.test", PUBLIC_URL: "https://writer.blogs.test" })
     const cookie = await app.signIn("amy@example.com")

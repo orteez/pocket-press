@@ -52,8 +52,43 @@ const Hero = () => (
   </section>
 )
 
+/**
+ * The last step of creating an account or resetting a password: the emailed link only works with
+ * the password that was chosen, so a link someone else asked for can't set a password on your account.
+ */
+const FinishPassword = ({ token, notice }: { token: string; notice?: string | undefined }) => {
+  const [password, setPassword] = useState("")
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await api.verify(token, password)
+      window.location.assign("/")
+    } catch (err) {
+      setError(err instanceof AuthProblem ? err.message : "Can't reach the server. Check your connection and try again.")
+      setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={(e) => void submit(e)}>
+      <h1>Finish with your password</h1>
+      <p>{notice ?? "This link also sets your password. Type the password you chose to finish."} If you didn't ask to set a password, close this page: nothing changes.</p>
+      <label className="field">
+        <span>Password</span>
+        <input type="password" required maxLength={200} autoComplete="new-password" autoFocus
+          value={password} onChange={(e) => setPassword(e.target.value)} />
+      </label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Signing in…" : "Finish"}</button>
+    </form>
+  )
+}
+
 /** Google or Apple, a link by email, or email and password. */
-export const SignIn = ({ notice }: { notice?: string | undefined }) => {
+export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; passwordLink?: string | undefined }) => {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [mode, setMode] = useState<Mode>("link")
@@ -103,6 +138,7 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
         </header>
       </div>
       <main className="page sign-in">
+        {passwordLink ? <FinishPassword token={passwordLink} notice={notice} /> : <>
         {notice && <p className="notice" role="status">{notice}</p>}
         {phase.kind !== "sent" && <Hero />}
         {phase.kind === "sent" ? (
@@ -110,7 +146,7 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
             {phase.devLink ? (
               <>
                 <h1>{phase.created ? "Confirm your email" : "Your sign-in link"}</h1>
-                <p>For <strong>{phase.email}</strong>. It works once, for 15 minutes.{phase.created && " Your account is ready the moment you use it."}</p>
+                <p>For <strong>{phase.email}</strong>. It works once, for 15 minutes.{phase.created && " Open it, then type your password again to finish."}</p>
                 <div className="dev-link" role="alert">
                   <p>
                     <strong>Test mode: no email service on this server.</strong> The link is shown here instead of
@@ -124,7 +160,7 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
                 <h1>Check your email</h1>
                 <p>
                   We sent a {phase.created ? "link to confirm your email" : "sign-in link"} to <strong>{phase.email}</strong>. It works once, for 15 minutes.
-                  {phase.created && " Your account is ready the moment you use it."}
+                  {phase.created && " Open it, then type your password again to finish."}
                 </p>
               </>
             )}
@@ -174,6 +210,7 @@ export const SignIn = ({ notice }: { notice?: string | undefined }) => {
             </div>
           </form>
         )}
+        </>}
       </main>
     </div>
   )
