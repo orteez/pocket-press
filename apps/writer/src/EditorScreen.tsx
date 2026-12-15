@@ -13,7 +13,7 @@ import { PublishSheet } from "./PublishSheet.tsx"
 import { TagsField } from "./TagsField.tsx"
 import { Sheet } from "./Sheet.tsx"
 import { StatusBanner } from "./StatusBanner.tsx"
-import { useToolbarPosition } from "./useKeyboardInset.ts"
+import { useViewportFrame } from "./useKeyboardInset.ts"
 import { VariantSheet } from "./VariantSheet.tsx"
 
 type SheetState =
@@ -100,8 +100,8 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   const saveTimer = useRef<number | undefined>(undefined)
   /** Edits not yet written to the store. */
   const dirty = useRef(false)
-  const toolbarRef = useRef<HTMLElement>(null)
-  const keyboardUp = useToolbarPosition(toolbarRef)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const keyboardUp = useViewportFrame(frameRef)
   const close = useCallback(() => setSheet({ kind: "none" }), [])
 
   // Callbacks from inside ProseMirror plugins are wired once; route them through a ref.
@@ -287,7 +287,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   }
 
   return (
-    <div className="app">
+    <div className="app editor-frame" ref={frameRef}>
       <div className="chrome">
       <header className="topbar">
         <button type="button" className="back-btn" onClick={() => void back()}>‹ Posts</button>
@@ -301,7 +301,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
       <StatusBanner status={sync} />
       </div>
 
-      <main className="page">
+      <main className="page editor-scroll">
         {preview ? (
           <Preview title={title} tags={tags} blocks={saved} themeId={theme.id} blogTitle={blogTitle}
             onTheme={(id) => setTheme({ id, chosen: true })} />
@@ -324,7 +324,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
       </main>
 
       {!preview && (
-        <nav ref={toolbarRef} className={`toolbar${keyboardUp ? " is-docked" : ""}`} onPointerDown={keep} onMouseDown={keep} aria-label="Formatting">
+        <nav className={`toolbar${keyboardUp ? " is-docked" : ""}`} onPointerDown={keep} onMouseDown={keep} aria-label="Formatting">
           <button type="button" className={ui.bold ? "is-on" : ""} onClick={() => editor.chain().focus().toggleBold().run()} aria-label="Bold"><b>B</b></button>
           <button type="button" className={ui.italic ? "is-on" : ""} onClick={() => editor.chain().focus().toggleItalic().run()} aria-label="Italic"><i>I</i></button>
           <button type="button" onClick={() => setKind(editor, nextKind[ui.kind])} aria-label="Change block type">
