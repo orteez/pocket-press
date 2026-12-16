@@ -48,9 +48,26 @@ export interface PublishingShape {
   readonly forget: (userId: string, postId: string) => Effect.Effect<void>
   /** The account is being deleted: the blog, its address, series and every publication go, and the address is free again. */
   readonly purge: (userId: string) => Effect.Effect<void>
-  /** The writer's live posts, newest first (by first publish). */
-  readonly listLive: (userId: string) => Effect.Effect<ReadonlyArray<Published>>
+  /** The writer's live posts, newest first (by first publish); at most `limit` of them when given. */
+  readonly listLive: (userId: string, limit?: number) => Effect.Effect<ReadonlyArray<Published>>
   readonly liveBySlug: (userId: string, slug: string) => Effect.Effect<Option.Option<Published>>
+  /**
+   * A counter that goes up whenever something a public page shows changes in this process, so a
+   * render cache can tell its entry is out of date. Keys: `u:<userId>` (posts, series, the blog)
+   * and `h:<handle>` (the address: it moved, was freed, or the blog was taken down or put back).
+   */
+  readonly stamp: (key: string) => number
+  /** The blog's public pages changed for a reason the store can't see (an admin took it down, or put it back). */
+  readonly touch: (userId: string, handle: string) => Effect.Effect<void>
+}
+
+/** In-process change counters for `PublishingShape.stamp`. */
+export const makeStamps = () => {
+  const counts = new Map<string, number>()
+  return {
+    get: (key: string) => counts.get(key) ?? 0,
+    bump: (...keys: Array<string>) => { for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1) }
+  }
 }
 
 const newId = (prefix: string) => `${prefix}${randomBytes(9).toString("base64url")}`
@@ -74,6 +91,9 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
     }
     const posts = new Map<string, Entry>() // postId ->
     const seriesByUser = new Map<string, Array<SeriesRecord>>() // userId ->
+    const postsOf = new Map<string, Set<string>>() // userId -> postIds, so one blog's pages never scan everyone's posts
+    const stamps = makeStamps()
+    const own = (userId: string) => [...(postsOf.get(userId) ?? [])].flatMap((id) => { const e = posts.get(id); return e ? [[id, e] as const] : [] })
     const seriesOf = (userId: string) => seriesByUser.get(userId) ?? []
 
     const record = (postId: string, e: Entry): PublicationRecord => {
@@ -83,10 +103,12 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
         publishedAt: e.publishedAt, updatedAt: r.createdAt, draftVersion: r.draftVersion
       }
     }
-    const live = (userId: string): Array<Published> =>
-      [...posts].filter(([, e]) => e.userId === userId && e.live)
+    const live = (userId: string, limit?: number): Array<Published> => {
+      const all = own(userId).filter(([, e]) => e.live)
         .map(([id, e]) => ({ publication: record(id, e), revision: e.revisions[e.revisions.length - 1]! }))
         .sort((a, b) => b.publication.publishedAt.localeCompare(a.publication.publishedAt))
+      return limit === undefined ? all : all.slice(0, limit)
+    }
 
     return Publishing.of({
       getBlog: (userId) => Effect.sync(() => Option.fromNullishOr(blogs.get(userId))),
@@ -104,6 +126,7 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           // A new handle frees the old one: the blog moves, and its old address stops working.
           if (before && before.handle !== settings.handle) handles.delete(before.handle)
           handles.set(settings.handle, userId)
+          stamps.bump(`u:${userId}`, `h:${settings.handle}`, ...(before ? [`h:${before.handle}`] : []))
           const saved = { ...settings, title: settings.title.trim(), description: settings.description.trim() }
           blogs.set(userId, saved)
           return Effect.succeed(saved)
@@ -125,9 +148,11 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           let e = posts.get(draft.postId)
           if (e && e.userId !== userId) return Effect.fail(new NothingToPublish({ message: "This post can't be published." }))
           if (!e) {
-            const taken = new Set([...posts.values()].filter((o) => o.userId === userId).map((o) => o.slug))
+            const taken = new Set(own(userId).map(([, o]) => o.slug))
             e = { userId, slug: uniqueSlug(slugify(title), taken), publishedAt: now, live: true, themeId: null, seriesId: null, revisions: [] }
             posts.set(draft.postId, e)
+            if (!postsOf.has(userId)) postsOf.set(userId, new Set())
+            postsOf.get(userId)!.add(draft.postId)
           }
           // Back after being taken down: it keeps its address, and readers see the first publish date.
           e.live = true
@@ -135,6 +160,7 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           if (request.seriesId !== undefined) e.seriesId = request.seriesId
           // Publishing again without editing replaces the last revision; only the latest few are kept.
           if (e.revisions[e.revisions.length - 1]?.draftVersion === draft.version) e.revisions.pop()
+          stamps.bump(`u:${userId}`)
           e.revisions.push({
             revisionId: newId("rev_"), postId: draft.postId, title, tags: normalizeTags(draft.tags), blocks,
             themeId: request.themeId, createdAt: now, draftVersion: draft.version
@@ -155,6 +181,7 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
             slug: uniqueSlug(slugify(title), new Set(mine.map((s) => s.slug)))
           }
           seriesByUser.set(userId, [...mine, created])
+          stamps.bump(`u:${userId}`)
           return Effect.succeed(created)
         }),
       saveSeries: (userId, seriesId, settings) =>
@@ -164,21 +191,25 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           if (!found) return Effect.fail(new SeriesNotFound({ seriesId }))
           const saved = { ...found, title: settings.title.trim(), description: settings.description.trim() }
           seriesByUser.set(userId, mine.map((s) => (s === found ? saved : s)))
+          stamps.bump(`u:${userId}`)
           return Effect.succeed(saved)
         }),
       deleteSeries: (userId, seriesId) =>
         Effect.sync(() => {
           seriesByUser.set(userId, seriesOf(userId).filter((s) => s.seriesId !== seriesId))
-          for (const e of posts.values()) if (e.userId === userId && e.seriesId === seriesId) e.seriesId = null
+          for (const [, e] of own(userId)) if (e.seriesId === seriesId) e.seriesId = null
+          stamps.bump(`u:${userId}`)
         }),
       unpublish: (userId, postId) =>
         Effect.sync(() => {
           const e = posts.get(postId)
           if (e?.userId === userId) e.live = false
+          stamps.bump(`u:${userId}`)
         }),
       forget: (userId, postId) =>
         Effect.sync(() => {
-          if (posts.get(postId)?.userId === userId) posts.delete(postId)
+          if (posts.get(postId)?.userId === userId) { posts.delete(postId); postsOf.get(userId)?.delete(postId) }
+          stamps.bump(`u:${userId}`)
         }),
       purge: (userId) =>
         Effect.sync(() => {
@@ -186,10 +217,18 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           if (blog && handles.get(blog.handle) === userId) handles.delete(blog.handle)
           blogs.delete(userId)
           seriesByUser.delete(userId)
-          for (const [id, e] of posts) if (e.userId === userId) posts.delete(id)
+          for (const [id] of own(userId)) posts.delete(id)
+          postsOf.delete(userId)
+          stamps.bump(`u:${userId}`, ...(blog ? [`h:${blog.handle}`] : []))
         }),
-      listLive: (userId) => Effect.sync(() => live(userId)),
-      liveBySlug: (userId, slug) => Effect.sync(() => Option.fromNullishOr(live(userId).find((p) => p.publication.slug === slug)))
+      listLive: (userId, limit) => Effect.sync(() => live(userId, limit)),
+      liveBySlug: (userId, slug) =>
+        Effect.sync(() => {
+          const found = own(userId).find(([, e]) => e.live && e.slug === slug)
+          return found ? Option.some({ publication: record(found[0], found[1]), revision: found[1].revisions[found[1].revisions.length - 1]! }) : Option.none()
+        }),
+      stamp: stamps.get,
+      touch: (userId, handle) => Effect.sync(() => stamps.bump(`u:${userId}`, `h:${handle}`))
     })
   })
 }

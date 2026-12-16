@@ -125,6 +125,8 @@ const AdminHandlers = HttpApiBuilder.group(
           const blog = yield* publishing.blogByHandle(handle)
           if (Option.isNone(blog)) return yield* new NoSuchBlog({ handle })
           yield* moderation.setTakenDown(blog.value.userId, handle, payload.takenDown)
+          // Public pages (and the cache in front of them) must notice at once.
+          yield* publishing.touch(blog.value.userId, handle)
         })
     })
   })
