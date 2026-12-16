@@ -27,6 +27,7 @@ Layout:
 - `e2e/offline.spec.ts`: posts readable offline without being opened, live refresh of the open post (another phone, an assistant), offline edits going up on reconnect, edits surviving the app being closed.
 - `e2e/inbox.spec.ts`: quick capture (shortcut URL, share-sheet URL), capture with the app started offline through the service worker, starting a post from fragments, fragments syncing and deleting between phones.
 - `e2e/accounts.spec.ts`: sign-in links, privacy between writers, sign out, opening offline.
+- `e2e/platform.spec.ts`: the static server (JSON 404 under `/api` and `/mcp`, compression) and the service worker starting the cached app when the server answers 502 during a deploy.
 - `e2e/assistants.spec.ts`: tokens made in the app, an assistant (`e2e/mcp.ts`) adding versions, alternatives and drafts over MCP, revoking.
 
 ## API tests

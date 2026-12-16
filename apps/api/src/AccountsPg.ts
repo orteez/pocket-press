@@ -150,7 +150,14 @@ export const accountsPg = Layer.effect(
           })
         ),
       listInvites: Effect.map(db.query("select * from invites order by created_at desc"), (rows) => rows.map(inviteOf)),
-      revokeInvite: (inviteId) => Effect.asVoid(db.query("delete from invites where invite_id = $1", [inviteId])),
+      revokeInvite: (inviteId) =>
+        db.tx((q) =>
+          Effect.gen(function* () {
+            const gone = yield* q("delete from invites where invite_id = $1 returning email", [inviteId])
+            // A sign-in link already sent to someone with no account yet would otherwise still let them in.
+            if (gone[0]) yield* q("delete from sign_in_links where email = $1 and not exists (select 1 from users where email = $1)", [gone[0].email])
+          })
+        ),
       hasOpenInvite: (rawEmail) =>
         Effect.map(db.query("select 1 from invites where email = $1 and used_at is null and expires_at > $2", [normalizeEmail(rawEmail), Date.now()]), (rows) => rows.length > 0),
       settings: (user) =>

@@ -3,6 +3,7 @@ import { CurrentUser, HandleReserved, isValidHandle, NotAdmin, PocketPressApi, P
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
+import { SecurityMiddleware } from "./security.ts"
 import { SignUps } from "./signups.ts"
 import { BlogAddress } from "./blog.ts"
 import { HttpServerRequest } from "effect/http"
@@ -190,8 +191,11 @@ const PublishingHandlers = HttpApiBuilder.group(
 )
 
 /** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts and a Mailer. */
-export const ApiRoutes = HttpApiBuilder.layer(PocketPressApi).pipe(
-  Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers]),
-  Layer.provide(AuthenticationLive)
+export const ApiRoutes = Layer.mergeAll(
+  HttpApiBuilder.layer(PocketPressApi).pipe(
+    Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers]),
+    Layer.provide(AuthenticationLive)
+  ),
+  SecurityMiddleware
 )
 

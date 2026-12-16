@@ -264,7 +264,9 @@ const blockIntegrityPlugin = () =>
           const vid = newId("v_")
           tr.setNodeMarkup(pos, undefined, {
             blockId: newId("b_"),
-            blockType: a.blockType === "heading" ? "paragraph" : a.blockType,
+            // Enter at the end of a heading starts a paragraph (the split copies the id). A block
+            // with no id at all was pasted, and keeps the type it came in with.
+            blockType: id && a.blockType === "heading" ? "paragraph" : a.blockType,
             level: a.level,
             ordered: a.ordered,
             variants: [{ id: vid, content: [], source: "human", createdAt: nowIso() }],

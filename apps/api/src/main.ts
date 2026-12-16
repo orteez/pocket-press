@@ -1,6 +1,6 @@
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { Config, Effect, Layer, Option } from "effect"
-import { HttpRouter, HttpStaticServer } from "effect/http"
+import { HttpMiddleware, HttpRouter, HttpServerResponse, HttpStaticServer } from "effect/http"
 import { createServer } from "node:http"
 import { fileURLToPath } from "node:url"
 import { ApiRoutes } from "./handlers.ts"
@@ -24,6 +24,8 @@ const StaticRoutes = Layer.unwrap(
       return Layer.empty
     }
     return Layer.mergeAll(
+      // A browser opening an unknown /api or /mcp address gets a JSON 404, not the app.
+      NotFoundJson,
       // Vite fingerprints everything under /assets, so it can be cached for good.
       HttpStaticServer.layer({ root: `${root}/assets`, prefix: "/assets", cacheControl: "public, max-age=31536000, immutable" }),
       // Everything else falls back to index.html, which must never be cached stale.
@@ -32,11 +34,22 @@ const StaticRoutes = Layer.unwrap(
   })
 )
 
+/** Anything under /api or /mcp that no route claimed: JSON 404, never the single-page app. */
+const NotFoundJson = Layer.mergeAll(
+  HttpRouter.add("*", "/api/*", Effect.succeed(HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 }))),
+  HttpRouter.add("*", "/mcp/*", Effect.succeed(HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 })))
+)
+
+/** Compress the app's own text files (the writer's script is ~475 KB); never JSON, which carries sessions and tokens. */
+const compressible = (type: string) => /^(text\/html|text\/css|(text|application)\/javascript|image\/svg\+xml|application\/manifest\+json)\b/.test(type)
+
 const port = Config.Port("PORT").pipe(Config.withDefault(8787))
 
 const Server = Layer.unwrap(
   Effect.map(port, (port) =>
-    HttpRouter.serve(Layer.mergeAll(ApiRoutes, OAuthRoutes, McpRoutes, BlogRoutes, StaticRoutes)).pipe(
+    HttpRouter.serve(Layer.mergeAll(ApiRoutes, OAuthRoutes, McpRoutes, BlogRoutes, StaticRoutes), {
+      middleware: HttpMiddleware.compression({ compressible })
+    }).pipe(
       Layer.provide([StoresFromEnv, BlogAddress.layer, Mailer.layerFromEnv]),
       Layer.provide(NodeHttpServer.layer(createServer, { port, host: "0.0.0.0" })),
       Layer.provide(NodeServices.layer)

@@ -1,6 +1,6 @@
 import { newId, nowIso } from "@pocketpress/editor/ids"
 import {
-  mergeBlocks, sameTags, type Block, type Fragment, type FragmentPayload, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
+  MAX_OPS_PER_SYNC, mergeBlocks, sameTags, type Block, type Fragment, type FragmentPayload, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
   type SyncResponse
 } from "@pocketpress/schema"
 import {
@@ -137,9 +137,19 @@ export class SyncEngine {
     // Pull first: local edits get merged with the server's before they're sent, and posts the
     // server lost or deleted are sorted out before anything is pushed to them.
     await this.pull(epoch, status.storage)
-    for (const record of await this.store.all()) await this.push(record.postId, epoch)
+    // One post the server refuses (too long a title, say) must not hold back the others: carry on
+    // past it, and report the first failure at the end so the cycle is retried.
+    let failure: { readonly error: unknown } | undefined
+    for (const record of await this.store.all()) {
+      try {
+        await this.push(record.postId, epoch)
+      } catch (error) {
+        failure ??= { error }
+      }
+    }
     await this.pullFragments(epoch, status.storage)
     await this.pushFragments(epoch)
+    if (failure) throw failure.error
   }
 
   /**
@@ -180,7 +190,10 @@ export class SyncEngine {
       }
       const stored = await this.api.saveFragment(f.fragmentId, { text: f.text, createdAt: f.createdAt, updatedAt: f.updatedAt, usedIn: f.usedIn })
       await this.store.updateFragment(f.fragmentId, (cur) => {
-        if (!cur || cur.deleted) return undefined
+        // Deleted here while it was being sent (a never-sent one is dropped outright): the server
+        // has it now, so leave a tombstone for the next cycle to delete it there too.
+        if (!cur) return { ...f, deleted: true, synced: { updatedAt: stored.updatedAt, serverEpoch: epoch } }
+        if (cur.deleted) return undefined
         // Typed into again while sending: keep that, it goes next time.
         if (cur.updatedAt !== f.updatedAt && cur.updatedAt > stored.updatedAt) return { ...cur, synced: { updatedAt: stored.updatedAt, serverEpoch: epoch } }
         return fragmentFromServer(stored, epoch)
@@ -215,18 +228,33 @@ export class SyncEngine {
     const tagsChanged = !sameTags(tags, synced.tags ?? undefined)
     const archived = record.archived ?? false
     const archivedChanged = archived !== (synced.archived ?? false)
-    const { results, post } = await this.api.sync(postId, { order, ops, ...(titleChanged ? { title } : {}), ...(tagsChanged ? { tags } : {}), ...(archivedChanged ? { archived } : {}) })
+    // The server takes at most MAX_OPS_PER_SYNC ops a request: a long post goes in batches. Each
+    // batch carries the full order (the server ignores ids it doesn't have yet); the title, tags
+    // and archive flag ride on the first.
+    const meta = { ...(titleChanged ? { title } : {}), ...(tagsChanged ? { tags } : {}), ...(archivedChanged ? { archived } : {}) }
+    const batches = Math.max(1, Math.ceil(ops.length / MAX_OPS_PER_SYNC))
+    const results: SyncResponse["results"][number][] = []
+    let post: SyncResponse["post"] | undefined
+    for (let i = 0; i < batches; i++) {
+      const res = await this.api.sync(postId, { order, ops: ops.slice(i * MAX_OPS_PER_SYNC, (i + 1) * MAX_OPS_PER_SYNC), ...(i === 0 ? meta : {}) })
+      results.push(...res.results)
+      post = res.post
+    }
+    if (!post) return
     // The server's version goes up by one per sync that changed something. If it moved by
     // exactly that and everything was accepted, the server now holds just what we have, so
     // remember its version and skip downloading our own push. Anything else means another
     // device wrote too: keep the old version so the next pull fetches the post.
     const before = synced.remoteVersion ?? 0
-    const ownVersion = results.every((r) => r.status === "Accepted") && (post.version === before + 1 || post.version === synced.remoteVersion)
+    const ownVersion = batches === 1 && results.every((r) => r.status === "Accepted") && (post.version === before + 1 || post.version === synced.remoteVersion)
     const remoteVersion = ownVersion ? post.version : synced.remoteVersion
 
     const now = nowIso()
     await this.store.update(postId, (cur) => {
-      if (!cur || cur.deleted) return undefined
+      // Deleted here while this was on its way (a never-sent post is dropped outright): the server
+      // has it now, so leave a tombstone for the next cycle to delete it there too.
+      if (!cur) return { postId, title: "", blocks: [], updatedAt: now, synced: { ...neverSynced, serverEpoch: epoch }, deleted: true }
+      if (cur.deleted) return undefined
       const revs: Record<string, number> = {}
       const blocks: Record<string, string> = {}
       for (const id of order) {

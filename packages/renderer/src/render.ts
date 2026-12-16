@@ -14,6 +14,7 @@ export const escapeHtml = (s: string): string =>
 export const safeHref = (href: string): string | null => {
   const h = href.trim()
   if (/^(https?:|mailto:)/i.test(h)) return h
+  if (/^\/[\\]/.test(h)) return null
   if (/^(\/(?!\/)|#)/.test(h)) return h
   if (/^[a-z][a-z0-9+.-]*:/i.test(h) || h.startsWith("//")) return null
   return h ? `https://${h}` : null
@@ -87,7 +88,8 @@ export const excerpt = (blocks: ReadonlyArray<ResolvedBlock>, max = 180): string
     if (text.length >= max) break
   }
   if (text.length <= max) return text
-  const cut = text.slice(0, max)
+  // Cut by code point, so an emoji at the boundary is never split into a lone surrogate.
+  const cut = [...text].slice(0, max).join("")
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 20)).trimEnd()}…`
 }
 
@@ -139,12 +141,25 @@ export const links = (blog: Pick<BlogInfo, "url">) => ({
   feed: `${blog.url}/feed.xml`
 })
 
+const og = (o: { blog: BlogInfo; title: string; ogTitle?: string; ogType?: string; description: string; canonical?: string }): string => {
+  if (!o.ogType) return ""
+  const tags: Array<[string, string]> = [
+    ["og:site_name", o.blog.title], ["og:type", o.ogType], ["og:title", o.ogTitle ?? o.title],
+    ...(o.description ? [["og:description", o.description] as [string, string]] : []),
+    ...(o.canonical ? [["og:url", o.canonical] as [string, string]] : [])
+  ]
+  return tags.map(([k, v]) => `<meta property="${k}" content="${escapeHtml(v)}">\n`).join("")
+}
+
 const page = (o: {
   themeId: ThemeId
   blog: BlogInfo
   title: string
   description: string
   canonical?: string
+  /** Open Graph: the page's own title (without the blog's name) and what kind of page it is. */
+  ogType?: "website" | "article"
+  ogTitle?: string
   body: string
 }): string => {
   const l = links(o.blog)
@@ -154,7 +169,7 @@ const page = (o: {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(o.title)}</title>
-${o.description ? `<meta name="description" content="${escapeHtml(o.description)}">\n` : ""}${o.canonical ? `<link rel="canonical" href="${escapeHtml(o.canonical)}">\n` : ""}<link rel="alternate" type="application/rss+xml" title="${escapeHtml(o.blog.title)}" href="${escapeHtml(l.feed)}">
+${o.description ? `<meta name="description" content="${escapeHtml(o.description)}">\n` : ""}${o.canonical ? `<link rel="canonical" href="${escapeHtml(o.canonical)}">\n` : ""}${og(o)}<link rel="alternate" type="application/rss+xml" title="${escapeHtml(o.blog.title)}" href="${escapeHtml(l.feed)}">
 <style>${themeCss(o.themeId)}</style>
 </head>
 <body>
@@ -196,6 +211,8 @@ export const renderPostPage = (o: { themeId: ThemeId; blog: BlogInfo; post: Post
     title: `${post.title} · ${blog.title}`,
     description: excerpt(post.blocks, 160),
     canonical: url,
+    ogType: "article",
+    ogTitle: post.title,
     body: `<main>
 <article>
 ${seriesNote}<h1>${escapeHtml(post.title)}</h1>
@@ -244,6 +261,7 @@ export const renderIndexPage = (o: {
     title: o.tag === undefined ? blog.title : `#${o.tag} · ${blog.title}`,
     description: o.tag === undefined ? blog.description : "",
     canonical: o.tag === undefined ? l.home : l.tag(o.tag),
+    ogType: "website",
     body: `<main class="index">\n${heading}\n${seriesList}${list}\n</main>`
   })
 }
@@ -266,6 +284,7 @@ export const renderSeriesPage = (o: {
     title: `${series.title} · ${blog.title}`,
     description: series.description,
     canonical: l.series(series.slug),
+    ogType: "website",
     body: `<main class="index">\n<p class="series-note">A series on <a href="${escapeHtml(l.home)}">${escapeHtml(blog.title)}</a></p>\n<h1>${escapeHtml(series.title)}</h1>${series.description ? `<p class="lede">${escapeHtml(series.description)}</p>` : ""}\n${list}\n</main>`
   })
 }
@@ -279,7 +298,9 @@ export const renderNotFoundPage = (o: { themeId: ThemeId; blog: BlogInfo }): str
     body: `<main class="index"><h1>Not found</h1><p class="empty">This page doesn't exist, or it was taken down. <a href="${escapeHtml(links(o.blog).home)}">See all posts</a>.</p></main>`
   })
 
-const xml = (s: string) => escapeHtml(s)
+/** XML 1.0 can't carry most control characters or unpaired surrogates; one in a feed makes readers reject all of it. */
+const xml = (s: string) =>
+  escapeHtml(s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, ""))
 
 /** RSS 2.0 with the full post in content:encoded. Entries newest first. */
 export const renderFeed = (o: { blog: BlogInfo; posts: ReadonlyArray<PostInfo>; updatedAt?: string }): string => {

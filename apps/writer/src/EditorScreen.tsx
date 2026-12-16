@@ -1,5 +1,5 @@
 import { docToBlocks, blocksToDoc, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
-import { DEFAULT_THEME, excerptOf, sameTags, type Block, type ThemeId } from "@pocketpress/schema"
+import { DEFAULT_THEME, excerptOf, MAX_TITLE_LENGTH, sameTags, type Block, type ThemeId } from "@pocketpress/schema"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
@@ -128,11 +128,11 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   })
 
   /** Show what's in the store, if it differs from the editor (a sync landed, or a merge). */
-  const show = (r: { title: string; tags?: ReadonlyArray<string> | undefined; blocks: ReadonlyArray<Block> }) => {
+  const show = (r: { title: string; tags?: ReadonlyArray<string> | undefined; blocks: ReadonlyArray<Block> }, withTags = true) => {
     base.current = { title: r.title, blocks: r.blocks }
     applyBlocks(editor, r.blocks)
     if (r.title !== titleRef.current) setTitle(r.title)
-    setTagsState(r.tags ?? [])
+    if (withTags) setTagsState(r.tags ?? [])
     setSaved(r.blocks)
   }
 
@@ -148,7 +148,8 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
       // Typed again while saving: next save merges against what was just stored.
       base.current = { title: stored.title, blocks: stored.blocks }
     } else {
-      show(stored)
+      // An edit save doesn't touch tags; a tag added while it was in flight is newer than `stored`.
+      show(stored, false)
     }
     engine.kick()
   }
@@ -307,7 +308,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
             onTheme={(id) => setTheme({ id, chosen: true })} />
         ) : (
           <>
-            <textarea ref={titleEl} className="title-input" rows={1} placeholder="Title" value={title}
+            <textarea ref={titleEl} className="title-input" rows={1} maxLength={MAX_TITLE_LENGTH} placeholder="Title" value={title}
               aria-label="Post title" tabIndex={-1} enterKeyHint="next" autoCapitalize="words"
               onChange={(e) => { setTitle(e.target.value.replace(/\n/g, " ")); scheduleSave() }}
               onKeyDown={(e) => {
@@ -330,7 +331,6 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
           <button type="button" onClick={() => setKind(editor, nextKind[ui.kind])} aria-label="Change block type">
             {kindGlyph[ui.kind]}
           </button>
-          <span className="toolbar-sep" />
           <button type="button" className={ui.link ? "is-on" : ""} disabled={!ui.hasSelection && !ui.link} onClick={() => setSheet({ kind: "link" })} aria-label="Link">🔗</button>
           <button type="button" disabled={!ui.hasSelection} onClick={() => { editor.chain().focus().setAlt().run(); haptic() }}>Alt</button>
           <button type="button" onClick={() => { editor.chain().focus().addVariant().run() }} aria-label="+ Version" title="Add a version">
@@ -339,7 +339,6 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
           <button type="button" disabled={!ui.blockId} onClick={() => ui.blockId && setSheet({ kind: "variants", blockId: ui.blockId, limit: false })} aria-label="Versions" title="Versions">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="7.5" y="3.5" width="13" height="13" rx="3" /><path d="M4.5 8v9a3 3 0 0 0 3 3h9" /></svg>
           </button>
-          <span className="toolbar-sep" />
           <button type="button" disabled={!ui.canUndo} onClick={() => editor.chain().focus().undo().run()} aria-label="Undo">↶</button>
           <button type="button" disabled={!ui.canRedo} onClick={() => editor.chain().focus().redo().run()} aria-label="Redo">↷</button>
         </nav>

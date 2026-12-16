@@ -75,6 +75,18 @@ describe("invite only", () => {
     expect((await app.signIn("a@example.com")).status).toBe(403)
   })
 
+  it("revoking an invite also kills a sign-in link already sent to that address", async () => {
+    const app = makeApp(invite)
+    const boss = (await app.signIn(BOSS)).cookie!
+    const sent = (await (await app.call("POST", "/api/admin/invites", { cookie: boss, body: { email: "late@example.com" } })).json()) as { inviteId: string }
+    const asked = await app.call("POST", "/api/auth/link", { body: { email: "late@example.com" } })
+    const { devLink } = (await asked.json()) as { devLink: string }
+    await app.call("DELETE", `/api/admin/invites/${sent.inviteId}`, { cookie: boss })
+    const res = await app.call("POST", "/api/auth/verify", { body: { token: new URL(devLink).searchParams.get("signin") } })
+    expect(res.status).toBe(400)
+    expect(res.headers.get("set-cookie")).toBeNull()
+  })
+
   it("only admins manage invites", async () => {
     const app = makeApp(invite)
     const boss = (await app.signIn(BOSS)).cookie!
