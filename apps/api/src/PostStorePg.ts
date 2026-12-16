@@ -31,8 +31,8 @@ export const postStorePg = Layer.effect(
     // One writer per owner holds the owner's advisory lock inside a transaction, and each waiting
     // sync would hold a pool connection while it waited: a handful of concurrent syncs from one
     // account could use up the whole pool. Queue them here, before taking a connection, and turn
-    // away an account that has this many waiting already (429).
-    const perOwner = makeKeyedGate(1, 6, "syncs for one account")
+    // away an account that has 50 waiting already (429; the HTTP layer admits far fewer).
+    const perOwner = makeKeyedGate(1, 50, "syncs for one account")
 
     /** Apply an update inside a transaction, after taking this owner's lock: syncs for one writer queue up, as in memory. */
     const apply = (ownerId: string, postId: string, request: StoreUpdate, strict: boolean) =>

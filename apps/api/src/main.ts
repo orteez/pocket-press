@@ -61,6 +61,12 @@ const makeServer = () => {
   server.maxHeadersCount = 100
   server.maxRequestsPerSocket = 1000 // a socket can't be held open for ever by an endless stream of requests
   server.maxConnections = Number(process.env.MAX_CONNECTIONS) || 2000 // beyond this, new sockets are refused at accept
+  // On shutdown, close connections as soon as they go idle (a kept-alive browser connection would otherwise hold the drain open until its timeout).
+  // Sockets that never sent a request don't count as idle to Node: give in-flight requests 8 s, then cut whatever is left.
+  process.once("SIGTERM", () => {
+    setInterval(() => server.closeIdleConnections(), 200).unref()
+    setTimeout(() => server.closeAllConnections(), 8_000).unref()
+  })
   return server
 }
 
