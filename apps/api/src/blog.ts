@@ -1,6 +1,7 @@
 import {
   escapeHtml, links, renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, renderSeriesPage, themeCss, excerpt, type BlogInfo, type SeriesPlace
 } from "@pocketpress/renderer"
+import { makeGate } from "./overload.ts"
 import { isServableHandle, tagSlug, type ThemeId } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
@@ -28,8 +29,15 @@ export interface BlogAddressShape {
   readonly subdomains: boolean
 }
 
+/** Without trailing slashes. (A regex like /\/+$/ takes quadratic time on a long run of slashes: 16 KB of them blocked the server for half a second.) */
+export const trimSlashes = (s: string): string => {
+  let end = s.length
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--
+  return s.slice(0, end)
+}
+
 export const parseBlogDomain = (raw: string): { protocol: string; host: string } | undefined => {
-  const value = raw.trim().replace(/\/+$/, "")
+  const value = trimSlashes(raw.trim())
   if (!value) return undefined
   const url = URL.parse(value.includes("://") ? value : `https://${value}`)
   return url ? { protocol: url.protocol, host: url.host.toLowerCase() } : undefined
@@ -119,7 +127,7 @@ const takenDown = (request: HttpServerRequest.HttpServerRequest) =>
   })
 
 /** Render one blog request: `rest` is the path inside the blog ("/", "/slug", "/tags/x", "/feed.xml"). */
-export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
+const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const request = yield* HttpServerRequest.HttpServerRequest
   const publishing = yield* Publishing
   const address = yield* BlogAddress
@@ -128,7 +136,7 @@ export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: stri
   const { userId, blog: settings } = found.value
   // A blog an admin took down: gone from the web for readers and search engines, nothing kept private about why.
   if (yield* (yield* Moderation).isTakenDown(userId)) return takenDown(request)
-  const path = rest.replace(/\/+$/, "") || "/"
+  const path = trimSlashes(rest) || "/"
   const blog: BlogInfo = {
     title: settings.title, description: settings.description, url: address.urlFor(handle, request),
     reportUrl: `${address.appUrl(request)}/report?blog=${encodeURIComponent(handle)}${path === "/" ? "" : `&page=${encodeURIComponent(path.slice(1))}`}`
@@ -231,6 +239,10 @@ export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: stri
 
   return page404()
 })
+
+/** Public pages are rendered on every view (no server cache), which blocks the event loop for as long as the post is long. A few at a time; the rest wait briefly or get a 503 and Retry-After. */
+const renderGate = makeGate(4, 40, "page views")
+export const serveBlog = (handle: string, rest: string) => renderGate.run(renderBlog(handle, rest))
 
 /** `/@handle/...` on this server. With blog subdomains it redirects there instead. */
 const PathRoute = Effect.gen(function* () {
