@@ -39,5 +39,7 @@ COPY apps/api/src apps/api/src
 COPY --from=writer /repo/apps/writer/dist apps/writer/dist
 USER node
 EXPOSE 8080
+# The same address the host's health check should use; busybox wget ships with alpine.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/api/status" || exit 1
 # Node 22 runs the TypeScript sources directly (type stripping), so the API has no build step.
 CMD ["node", "apps/api/src/main.ts"]
