@@ -1,0 +1,26 @@
+import { block, expect, openList, openPost, test } from "./fixtures.ts"
+
+/** Pretend a keyboard of `height` px is up, as iOS reports it. */
+const raiseKeyboard = async (page: import("@playwright/test").Page, height = 300) => {
+  const innerHeight = await page.evaluate(() => window.innerHeight)
+  await page.evaluate((h) => {
+    const vv = window.visualViewport!
+    Object.defineProperty(vv, "height", { value: h, configurable: true })
+    vv.dispatchEvent(new Event("resize"))
+  }, innerHeight - height)
+  return innerHeight - height
+}
+
+test("a sheet opened while the keyboard is up sits above the keyboard, not behind it", async ({ device }) => {
+  const page = await device()
+  await openList(page)
+  await openPost(page, "Welcome")
+  const visibleBottom = await raiseKeyboard(page)
+  await page.locator(".pp-editor .ProseMirror").tap()
+  await block(page, "b_intro").locator(".pp-pager").tap()
+  const sheet = page.locator(".sheet-root.is-open .sheet")
+  await expect(sheet).toBeVisible()
+  await page.waitForTimeout(400)
+  const box = (await sheet.boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual(visibleBottom + 1)
+})

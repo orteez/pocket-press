@@ -69,6 +69,9 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
   transform: translateY(105%); transition: transform .24s cubic-bezier(.2,.8,.2,1);
   font-family: system-ui, -apple-system, sans-serif;
 }
+/* In the editor, sheets follow the frame (the visible area), so they sit above the keyboard rather than behind it. */
+.editor-frame .sheet-root { position: absolute; }
+.editor-frame .sheet { max-height: 75%; }
 .sheet-root.is-open { pointer-events: auto; }
 .sheet-root.is-open .sheet-backdrop { opacity: 1; }
 .sheet-root.is-open .sheet { transform: none; }
