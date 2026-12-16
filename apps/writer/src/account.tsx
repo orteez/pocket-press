@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+import { refreshAdmin } from "./adminCache.ts"
 import { api } from "./api.ts"
 import { SyncEngine, type EngineStatus } from "./local/engine.ts"
 import { migrateFromLocalStorage } from "./local/migrate.ts"
@@ -72,6 +73,7 @@ export const AccountProvider = ({ email, children }: { email: string; children: 
           engine.dispose()
           store.close()
         }
+        void refreshAdmin(email)
         setAccount({ email, store, engine })
       } catch {
         setFailed(true)
