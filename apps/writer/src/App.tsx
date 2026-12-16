@@ -4,9 +4,12 @@ import { useConfirm } from "./Confirm.tsx"
 import { api, AuthProblem, PasswordNeededProblem, SIGNED_OUT_EVENT } from "./api.ts"
 import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
+import { registerScreen } from "./transition.ts"
 import { SignIn } from "./SignIn.tsx"
+import { flushUndos, ToastHost } from "./Toast.tsx"
 import { AccountProvider } from "./account.tsx"
 import { LocalStore } from "./local/store.ts"
+import { LoadingShell } from "./LoadingShell.tsx"
 
 type Auth =
   | { state: "loading" }
@@ -107,6 +110,14 @@ const settings = onDemand(() => import("./SettingsScreen.tsx").then((m) => m.Set
 const invites = onDemand(() => import("./InvitesScreen.tsx").then((m) => m.InvitesScreen))
 const inbox = onDemand(() => import("./Inbox.tsx").then((m) => m.Inbox))
 const capture = onDemand(() => import("./Capture.tsx").then((m) => m.Capture))
+registerScreen("post", editor.load)
+registerScreen("assistants", assistants.load)
+registerScreen("blog", blog.load)
+registerScreen("account", account.load)
+registerScreen("settings", settings.load)
+registerScreen("invites", invites.load)
+registerScreen("inbox", inbox.load)
+registerScreen("capture", capture.load)
 const EditorScreen = editor.Screen
 const Assistants = assistants.Screen
 const BlogScreen = blog.Screen
@@ -179,7 +190,7 @@ export const App = () => {
     return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut)
   }, [])
 
-  if (auth.state === "loading") return <div className="app"><p className="loading-note">Loading…</p></div>
+  if (auth.state === "loading") return <LoadingShell />
   if (auth.state === "signedOut") return <SignIn notice={auth.notice} passwordLink={auth.passwordLink} />
 
   const { user } = auth
@@ -240,6 +251,7 @@ export const App = () => {
       )}
       </Suspense>
       {confirmSheet}
+      <ToastHost routeKey={route.kind} />
     </AccountProvider>
   )
 }

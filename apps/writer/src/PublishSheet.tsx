@@ -1,10 +1,10 @@
 import type { Blog, Publication, Series, ThemeId } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
-import { useConfirm } from "./Confirm.tsx"
 import { api, PublishProblem } from "./api.ts"
 import { ago } from "./ago.ts"
 import { BlogForm } from "./BlogForm.tsx"
 import { ThemePicker } from "./ThemePicker.tsx"
+import { undoable } from "./Toast.tsx"
 
 type State =
   | { kind: "loading" }
@@ -25,7 +25,6 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
   prepare: () => Promise<boolean>
   onPublished: (p: Publication | null, blog: Blog) => void
 }) => {
-  const [ask, confirmSheet] = useConfirm()
   const [state, setState] = useState<State>({ kind: "loading" })
   const [themeId, setThemeId] = useState<ThemeId | null>(null)
   const [seriesId, setSeriesId] = useState<string | null>(null)
@@ -106,14 +105,23 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
       setSeriesId(created.seriesId)
       setNewTitle("")
     })
-  const unpublish = async () => {
-    if (!(await ask({ title: "Take this post off your blog?", message: "You can publish it again at the same address.", action: "Take down" }))) return
-    void run(async () => {
+  const unpublish = () =>
+    run(async () => {
+      const was = publication
       await api.unpublish(postId)
       setState({ ...state, publication: null })
       onPublished(null, blog)
+      if (!was) return
+      // Same address: the server keeps the slug for this post.
+      undoable({
+        message: "Taken off your blog",
+        undo: async () => {
+          const back = await api.publish(postId, { expectedVersion: version, themeId: was.themeId ?? null, seriesId: was.seriesId ?? null })
+          onPublished(back, blog)
+          setState((now) => (now.kind === "ready" ? { ...now, publication: back } : now))
+        }
+      })
     })
-  }
 
   return (
     <div className="publish-sheet">
@@ -152,7 +160,6 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
         {busy ? "Working…" : publication === null ? "Publish" : upToDate ? "Up to date" : "Publish changes"}
       </button>
       {publication && <button type="button" className="link-btn unpublish-btn" disabled={busy} onClick={() => void unpublish()}>Unpublish</button>}
-      {confirmSheet}
     </div>
   )
 }

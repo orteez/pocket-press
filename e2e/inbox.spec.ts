@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test"
-import { apiAs, expect, openList, test, confirmSheet } from "./fixtures.ts"
+import { apiAs, expect, openList, test } from "./fixtures.ts"
 
 interface Fragment { fragmentId: string; text: string; usedIn: string | null }
 interface Draft { blocks: Array<{ variants: Array<{ content: Array<{ text: string }> }> }> }
@@ -139,9 +139,31 @@ test("fragments sync between phones, deletes too", async ({ device }) => {
   await b.goto("/?view=inbox")
   await expect(fragmentTexts(b)).toHaveText(["Written on A"])
   await b.getByRole("button", { name: "Delete “Written on A”" }).click()
-  await confirmSheet(b, "Delete")
   await expect(b.getByText("Nothing waiting.")).toBeVisible()
+  await expect(b.locator(".undo-bar")).toContainText("Fragment deleted")
 
+  // The delete goes out once the Undo runs out.
   await a.getByRole("button", { name: "Done" }).click()
-  await expect(a.getByText("Nothing waiting.")).toBeVisible()
+  await expect(a.getByText("Nothing waiting.")).toBeVisible({ timeout: 20_000 })
+})
+
+test("deleting several fragments is one toast, and Undo brings them all back", async ({ device, server }) => {
+  const a = await device()
+  const api = apiAs(server, a)
+  for (const text of ["First", "Second", "Third"]) {
+    await jot(a)
+    await a.keyboard.type(text)
+    await expect(state(a)).toHaveText(/^Saved/)
+  }
+  await a.goto("/?view=inbox")
+  await expect(fragmentTexts(a)).toHaveCount(3)
+  for (const t of ["First", "Second", "Third"]) await a.getByRole("checkbox", { name: new RegExp(t) }).check()
+  await a.locator(".selection-bar").getByRole("button", { name: "Delete" }).click()
+  await expect(a.locator(".undo-bar")).toContainText("3 fragments deleted")
+  await expect(fragmentTexts(a)).toHaveCount(0)
+  await a.getByRole("button", { name: "Undo" }).click()
+  await expect(fragmentTexts(a)).toHaveCount(3)
+  await a.waitForTimeout(7000)
+  await expect(fragmentTexts(a)).toHaveCount(3)
+  expect((await api<Array<Fragment>>("/fragments")).body).toHaveLength(3)
 })

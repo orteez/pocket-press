@@ -203,7 +203,7 @@ export class SyncEngine {
 
   /** Send one post's unconfirmed changes. */
   private async push(postId: string, epoch: string) {
-    const record = (await this.store.all()).find((r) => r.postId === postId)
+    const record = await this.store.getAny(postId)
     if (!record) return
 
     if (record.deleted) {

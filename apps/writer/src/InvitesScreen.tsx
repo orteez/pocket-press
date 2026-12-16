@@ -1,9 +1,9 @@
 import type { Invite } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
-import { useConfirm } from "./Confirm.tsx"
 import { api, AuthProblem } from "./api.ts"
 import { ago } from "./ago.ts"
 import { copyText } from "./postText.ts"
+import { undoable } from "./Toast.tsx"
 
 const daysLeft = (iso: string) => Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000)
 
@@ -12,8 +12,9 @@ const status = (i: Invite) =>
 
 /** Admins: who may sign up while PocketPress is by invitation. */
 export const InvitesScreen = ({ onBack }: { onBack: () => void }) => {
-  const [ask, confirmSheet] = useConfirm()
-  const [invites, setInvites] = useState<ReadonlyArray<Invite> | null>(null)
+  const [stored, setInvites] = useState<ReadonlyArray<Invite> | null>(null)
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
+  const invites = stored && hidden.size > 0 ? stored.filter((i) => !hidden.has(i.inviteId)) : stored
   const [email, setEmail] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -48,10 +49,20 @@ export const InvitesScreen = ({ onBack }: { onBack: () => void }) => {
     }
   }
 
-  const revoke = async (i: Invite) => {
-    if (!(await ask({ title: `Cancel the invite for ${i.email}?`, message: "They won't be able to sign up unless you invite them again.", action: "Cancel invite" }))) return
-    await api.revokeInvite(i.inviteId).catch(() => setError("Can't reach the server. Try again."))
-    await load()
+  /** Gone at once; the invite is only cancelled on the server once the Undo runs out. */
+  const revoke = (i: Invite) => {
+    const show = () => setHidden((h) => new Set([...h].filter((x) => x !== i.inviteId)))
+    setHidden((h) => new Set(h).add(i.inviteId))
+    undoable({
+      key: i.inviteId,
+      message: `Invite for ${i.email} cancelled`,
+      undo: show,
+      commit: async () => {
+        await api.revokeInvite(i.inviteId).catch(() => setError("Can't reach the server. Try again."))
+        await load().catch(() => {})
+        show()
+      }
+    })
   }
 
   return (
@@ -90,14 +101,13 @@ export const InvitesScreen = ({ onBack }: { onBack: () => void }) => {
                   <span className="invite-email">{i.email}</span>
                   <span className="invite-meta">{status(i)}</span>
                 </div>
-                {i.usedAt === undefined && <button type="button" className="link-btn" onClick={() => void revoke(i)} aria-label={`Cancel invite for ${i.email}`}>Cancel</button>}
+                {i.usedAt === undefined && <button type="button" className="link-btn" onClick={() => revoke(i)} aria-label={`Cancel invite for ${i.email}`}>Cancel</button>}
               </li>
             ))}
           </ul>
         )}
         </>}
       </main>
-      {confirmSheet}
     </div>
   )
 }

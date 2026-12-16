@@ -1,4 +1,4 @@
-import { apiAs, backToList, expect, openList, openPost, test, confirmSheet } from "./fixtures.ts"
+import { apiAs, backToList, expect, openList, openPost, test } from "./fixtures.ts"
 
 interface Summary { postId: string; title: string; slug: string; excerpt: string }
 
@@ -69,21 +69,63 @@ test("deleting a post removes it here and on the server, but only from the archi
   await a.getByRole("button", { name: "Archive Welcome to PocketPress" }).dispatchEvent("click")
   await a.getByRole("button", { name: "Archived (1)" }).click()
   await a.getByRole("button", { name: "Delete Welcome to PocketPress" }).click()
-  await confirmSheet(a, "Delete")
+  // Gone at once; the server hears about it when the Undo runs out.
   await expect(a.locator(".posts-empty")).toBeVisible()
-  await expect.poll(async () => (await api<Array<Summary>>("/posts")).body).toEqual([])
+  await expect(a.locator(".undo-bar")).toContainText("Deleted “Welcome to PocketPress”")
+  await expect.poll(async () => (await api<Array<Summary>>("/posts")).body, { timeout: 15_000 }).toEqual([])
 })
 
-test("cancelling a delete keeps the post", async ({ device, server }) => {
+test("undoing a delete brings the post back and sends nothing", async ({ device, server }) => {
+  const a = await device()
+  const api = apiAs(server, a)
+  await openList(a)
+  await a.getByRole("button", { name: "Archive Welcome to PocketPress" }).dispatchEvent("click")
+  await a.getByRole("button", { name: "Archived (1)" }).click()
+  const deletes: string[] = []
+  await a.route("**/api/**", (r) => (r.request().method() === "DELETE" ? (deletes.push(r.request().url()), r.continue()) : r.continue()))
+  await a.getByRole("button", { name: "Delete Welcome to PocketPress" }).click()
+  await expect(a.locator(".post-title")).toHaveCount(0)
+  await a.getByRole("button", { name: "Undo" }).click()
+  await expect(a.locator(".post-title")).toHaveText(["Welcome to PocketPress"])
+  await a.waitForTimeout(7000) // longer than the toast
+  await expect(a.locator(".post-title")).toHaveText(["Welcome to PocketPress"])
+  expect((await api<Array<Summary>>("/posts")).body).toHaveLength(1)
+  expect(deletes).toEqual([])
+  await a.reload()
+  await a.getByRole("button", { name: "Archived (1)" }).click()
+  await expect(a.locator(".post-title")).toHaveText(["Welcome to PocketPress"])
+})
+
+test("leaving the list or hiding the page during the Undo window deletes exactly once", async ({ device, server }) => {
+  const a = await device()
+  const api = apiAs(server, a)
+  await openList(a)
+  await a.getByRole("button", { name: "Archive Welcome to PocketPress" }).dispatchEvent("click")
+  await a.getByRole("button", { name: "Archived (1)" }).click()
+  let deletes = 0
+  await a.route("**/api/**", (r) => (r.request().method() === "DELETE" && deletes++, r.continue()))
+  // A double tap lands both clicks before the row is gone.
+  await a.getByRole("button", { name: "Delete Welcome to PocketPress" }).evaluate((el: HTMLElement) => { el.click(); el.click() })
+  // Leaving the screen commits at once, without waiting for the toast.
+  await a.getByRole("button", { name: "Blog" }).click()
+  await expect.poll(async () => (await api<Array<Summary>>("/posts")).body, { timeout: 5000 }).toEqual([])
+  await a.waitForTimeout(7000)
+  expect(deletes).toBeLessThanOrEqual(1)
+})
+
+test("hiding the page during the Undo window commits the delete", async ({ device, server }) => {
   const a = await device()
   const api = apiAs(server, a)
   await openList(a)
   await a.getByRole("button", { name: "Archive Welcome to PocketPress" }).dispatchEvent("click")
   await a.getByRole("button", { name: "Archived (1)" }).click()
   await a.getByRole("button", { name: "Delete Welcome to PocketPress" }).click()
-  await confirmSheet(a, "Cancel")
-  await expect(a.locator(".post-title")).toHaveText(["Welcome to PocketPress"])
-  expect((await api<Array<Summary>>("/posts")).body).toHaveLength(1)
+  await a.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true })
+    document.dispatchEvent(new Event("visibilitychange"))
+  })
+  await expect.poll(async () => (await api<Array<Summary>>("/posts")).body, { timeout: 5000 }).toEqual([])
+  await expect(a.locator(".undo-bar")).toHaveCount(0)
 })
 
 test("with the server unreachable the list still shows this device's posts", async ({ device }) => {

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react"
-import { useConfirm } from "./Confirm.tsx"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { ago, useMinute } from "./ago.ts"
 import { fragmentUnsynced, type FragmentRecord } from "./local/store.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
+import { undoable } from "./Toast.tsx"
+import { lastRows, useScrollRestore } from "./useScrollRestore.ts"
 
 /**
  * Fragments waiting to be shaped into posts. Tap one to edit it; select some and "Start a post"
@@ -15,16 +16,20 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
   onEdit: (fragmentId: string) => void
   onOpenPost: (postId: string) => void
 }) => {
-  const [ask, confirmSheet] = useConfirm()
-  const { store, engine } = useAccount()
+  const { store, engine, email } = useAccount()
   const status = useEngineStatus()
-  const [fragments, setFragments] = useState<ReadonlyArray<FragmentRecord> | null>(null)
+  const [readRows, writeRows] = lastRows<ReadonlyArray<FragmentRecord>>(store, "fragments")
+  const [stored, setFragments] = useState<ReadonlyArray<FragmentRecord> | null>(readRows)
+  /** Fragments deleted a moment ago: gone from view, still in the store until the Undo runs out. */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
+  const fragments = useMemo(() => (stored && hidden.size > 0 ? stored.filter((f) => !hidden.has(f.fragmentId)) : stored), [stored, hidden])
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map())
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
 
   useEffect(() => {
     const refresh = () => {
       void store.fragments().then((all) => {
+        writeRows(all)
         setFragments(all)
         // Forget selections of fragments that went away (deleted or used on another phone).
         setSelected((s) => new Set([...s].filter((id) => all.some((f) => f.fragmentId === id && f.usedIn === null))))
@@ -41,6 +46,7 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
     }
   }, [store, engine])
 
+  useScrollRestore(`inbox.${email}`, fragments !== null)
   const waiting = fragments?.filter((f) => f.usedIn === null) ?? []
   const used = fragments?.filter((f) => f.usedIn !== null) ?? []
 
@@ -66,18 +72,25 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
     }
   }
 
-  const removeSelected = async () => {
-    const n = selected.size
-    if (!(await ask({ title: `Delete ${n === 1 ? "this fragment" : `${n} fragments`}?`, message: "This can't be undone.", action: "Delete" }))) return
-    for (const id of selected) await store.removeFragment(id)
+  /** Gone at once; the real delete (which syncs as a tombstone) waits for the Undo to run out. */
+  const remove = (ids: ReadonlyArray<string>) => {
+    const drop = (set: ReadonlySet<string>, on: boolean) => {
+      const next = new Set(set)
+      for (const id of ids) on ? next.add(id) : next.delete(id)
+      return next
+    }
+    setHidden((h) => drop(h, true))
     setSelected(new Set())
-    engine.kick()
-  }
-
-  const removeOne = async (f: FragmentRecord) => {
-    if (!(await ask({ title: "Delete this fragment?", message: "This can't be undone.", action: "Delete" }))) return
-    await store.removeFragment(f.fragmentId)
-    engine.kick()
+    undoable({
+      key: ids.join(),
+      message: ids.length === 1 ? "Fragment deleted" : `${ids.length} fragments deleted`,
+      undo: () => setHidden((h) => drop(h, false)),
+      commit: async () => {
+        for (const id of ids) await store.removeFragment(id)
+        engine.kick()
+        setHidden((h) => drop(h, false))
+      }
+    })
   }
 
   const meta = (f: FragmentRecord) => (
@@ -119,7 +132,7 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
                     <span className="fragment-text">{f.text}</span>
                     {meta(f)}
                   </button>
-                  <button type="button" className="post-delete" aria-label={`Delete “${f.text.slice(0, 40)}”`} onClick={() => void removeOne(f)}>Delete</button>
+                  <button type="button" className="post-delete" aria-label={`Delete “${f.text.slice(0, 40)}”`} onClick={() => remove([f.fragmentId])}>Delete</button>
                 </li>
               ))}
             </ul>
@@ -137,7 +150,7 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
                       In <button type="button" className="inline-link" onClick={() => onOpenPost(f.usedIn!)}>{titles.get(f.usedIn!) ?? "a deleted post"}</button>
                     </span>
                   </div>
-                  <button type="button" className="post-delete" aria-label={`Delete “${f.text.slice(0, 40)}”`} onClick={() => void removeOne(f)}>Delete</button>
+                  <button type="button" className="post-delete" aria-label={`Delete “${f.text.slice(0, 40)}”`} onClick={() => remove([f.fragmentId])}>Delete</button>
                 </li>
               ))}
             </ul>
@@ -146,13 +159,12 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
       </main>
       {selected.size > 0 && (
         <div className="selection-bar">
-          <button type="button" className="secondary-btn" onClick={() => void removeSelected()}>Delete</button>
+          <button type="button" className="secondary-btn" onClick={() => remove([...selected])}>Delete</button>
           <button type="button" className="primary-btn" onClick={() => void startPost()}>
             Start a post ({selected.size})
           </button>
         </div>
       )}
-      {confirmSheet}
     </div>
   )
 }

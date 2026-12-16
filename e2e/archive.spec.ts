@@ -70,3 +70,18 @@ test("an archived post can still be opened and edited", async ({ device }) => {
   await a.locator(".post-open").click()
   await expect(a.locator(".title-input")).toHaveValue("Welcome to PocketPress")
 })
+
+test("archiving a second post keeps both archived, and the latest Undo works", async ({ device, server }) => {
+  const a = await device()
+  const api = apiAs(server, a)
+  await openList(a)
+  await a.getByRole("button", { name: "New post" }).click()
+  await a.locator(".title-input").fill("Second")
+  await a.getByRole("button", { name: /Posts/ }).first().click()
+  await a.getByRole("button", { name: "Archive Welcome to PocketPress" }).dispatchEvent("click")
+  await a.getByRole("button", { name: "Archive Second" }).dispatchEvent("click")
+  await expect(a.locator(".undo-bar")).toContainText("Archived “Second”")
+  await a.locator(".undo-bar button").click()
+  await expect(a.locator(".post-title")).toHaveText(["Second"])
+  await expect.poll(async () => (await api<Array<Summary>>("/posts")).body.filter((p) => p.archived).map((p) => p.title)).toEqual(["Welcome to PocketPress"])
+})

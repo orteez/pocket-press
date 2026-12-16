@@ -44,7 +44,8 @@ export const test = base.extend<{
     const contexts: Array<Awaited<ReturnType<typeof browser.newContext>>> = []
     await use(async (email = DEFAULT_EMAIL) => {
       const { defaultBrowserType: _, ...phone } = devices["iPhone 14"]
-      const context = await browser.newContext({ ...phone, baseURL: server.url })
+      // Reduced motion: screen transitions are off, so taps and swipes never land on a mid-slide screen (transitions.spec.ts turns them back on).
+      const context = await browser.newContext({ ...phone, baseURL: server.url, reducedMotion: "reduce" })
       contexts.push(context)
       const page = await context.newPage()
       page.on("pageerror", (e) => errors.push(String(e)))

@@ -171,6 +171,11 @@ export class LocalStore {
     return r?.deleted ? undefined : r
   }
 
+  /** One record, tombstone included. For the sync engine (reading every record to find one is O(n) per post). */
+  async getAny(postId: string): Promise<PostRecord | undefined> {
+    return (await request(this.db.transaction(POSTS).objectStore(POSTS).get(postId))) as PostRecord | undefined
+  }
+
   /** Every record, tombstones included. For the sync engine. */
   async all(): Promise<Array<PostRecord>> {
     return (await request(this.db.transaction(POSTS).objectStore(POSTS).getAll())) as Array<PostRecord>
