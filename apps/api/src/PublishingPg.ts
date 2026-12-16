@@ -133,6 +133,15 @@ export const publishingPg = Layer.effect(
         ),
       unpublish: (userId, postId) => Effect.asVoid(db.query("update publications set live = false where post_id = $1 and user_id = $2", [postId, userId])),
       forget: (userId, postId) => Effect.asVoid(db.query("delete from publications where post_id = $1 and user_id = $2", [postId, userId])),
+      purge: (userId) =>
+        db.tx((q) =>
+          Effect.gen(function* () {
+            yield* lock(q, userId)
+            yield* q("delete from publications where user_id = $1", [userId])
+            yield* q("delete from series where user_id = $1", [userId])
+            yield* q("delete from blogs where user_id = $1", [userId])
+          })
+        ),
       listLive: (userId) =>
         Effect.map(db.query("select * from publications where user_id = $1 and live order by published_at desc", [userId]), (rows) => rows.map(publishedOf)),
       liveBySlug: (userId, slug) =>

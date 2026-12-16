@@ -108,6 +108,7 @@ const blog = onDemand(() => import("./BlogScreen.tsx").then((m) => m.BlogScreen)
 const account = onDemand(() => import("./AccountScreen.tsx").then((m) => m.AccountScreen))
 const settings = onDemand(() => import("./SettingsScreen.tsx").then((m) => m.SettingsScreen))
 const invites = onDemand(() => import("./InvitesScreen.tsx").then((m) => m.InvitesScreen))
+const reports = onDemand(() => import("./ReportsScreen.tsx").then((m) => m.ReportsScreen))
 const inbox = onDemand(() => import("./Inbox.tsx").then((m) => m.Inbox))
 const capture = onDemand(() => import("./Capture.tsx").then((m) => m.Capture))
 registerScreen("post", editor.load)
@@ -116,6 +117,7 @@ registerScreen("blog", blog.load)
 registerScreen("account", account.load)
 registerScreen("settings", settings.load)
 registerScreen("invites", invites.load)
+registerScreen("reports", reports.load)
 registerScreen("inbox", inbox.load)
 registerScreen("capture", capture.load)
 const EditorScreen = editor.Screen
@@ -124,12 +126,13 @@ const BlogScreen = blog.Screen
 const AccountScreen = account.Screen
 const SettingsScreen = settings.Screen
 const InvitesScreen = invites.Screen
+const ReportsScreen = reports.Screen
 const Inbox = inbox.Screen
 const Capture = capture.Screen
 
 /** Fetch the other screens once the list is up and the phone is idle (and cache them for offline). */
 const prefetchScreens = () => {
-  const go = () => void Promise.all([editor, assistants, blog, account, settings, invites, inbox, capture].map((x) => x.load().catch(() => {})))
+  const go = () => void Promise.all([editor, assistants, blog, account, settings, invites, reports, inbox, capture].map((x) => x.load().catch(() => {})))
   // Not right at launch: parsing the editor would compete with the first taps. A couple of seconds in,
   // when the phone is idle, is soon enough for anyone who opens a post.
   setTimeout(() => ("requestIdleCallback" in window ? window.requestIdleCallback(go, { timeout: 4000 }) : go()), 2000)
@@ -197,7 +200,12 @@ export const App = () => {
 
   const signOut = async () => {
     if (!(await ask({ title: "Sign out?", message: "Your drafts and inbox will be removed from this device. Anything that hasn't synced yet will be lost.", action: "Sign out" }))) return
-    await api.signOut().catch(() => {})
+    await leave(true)
+  }
+  /** Leave this device: forget the session (unless the account is already gone) and delete the local copy. */
+  const leave = async (endSession: boolean) => {
+    await flushUndos()
+    if (endSession) await api.signOut().catch(() => {})
     localStorage.removeItem(ME)
     navigate({ kind: "list" })
     // Unmount first so the store closes, then delete it.
@@ -217,6 +225,8 @@ export const App = () => {
         <SettingsScreen ai={ai} onAi={setAi} onBack={toList} />
       ) : route.kind === "invites" ? (
         <InvitesScreen onBack={() => navigate({ kind: "account" })} />
+      ) : route.kind === "reports" ? (
+        <ReportsScreen onBack={() => navigate({ kind: "account" })} />
       ) : route.kind === "assistants" ? (
         <Assistants onBack={toList} />
       ) : route.kind === "blog" ? (
@@ -225,6 +235,8 @@ export const App = () => {
         <AccountScreen memberSinceIso={user.createdAt} ai={ai} onBack={toList}
           onSettings={() => navigate({ kind: "settings" })}
           onInvites={() => navigate({ kind: "invites" })}
+          onReports={() => navigate({ kind: "reports" })}
+          onDeleted={() => void leave(false)}
           onBlog={() => navigate({ kind: "blog" })}
           onAssistants={() => navigate({ kind: "assistants" })}
           onInbox={toInbox}

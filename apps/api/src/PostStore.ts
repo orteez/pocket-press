@@ -136,6 +136,8 @@ export interface PostStoreShape {
   ) => Effect.Effect<{ results: ReadonlyArray<OpResult>; post: PostSummary }, PostNotFound | BlockMoved>
   /** Delete one of the owner's posts. Deleting a missing post (or someone else's) is a no-op. */
   readonly remove: (ownerId: string, postId: string) => Effect.Effect<void>
+  /** Every post this owner has: the account is being deleted. */
+  readonly purge: (ownerId: string) => Effect.Effect<void>
 }
 
 /**
@@ -177,6 +179,9 @@ export class PostStore extends Context.Service<PostStore, PostStoreShape>()("poc
       ),
       remove: (ownerId, postId) => Effect.sync(() => {
         if (posts.get(postId)?.ownerId === ownerId) posts.delete(postId)
+      }),
+      purge: (ownerId) => Effect.sync(() => {
+        for (const [id, e] of posts) if (e.ownerId === ownerId) posts.delete(id)
       }),
       get: (ownerId, postId) =>
         Effect.sync(() => {

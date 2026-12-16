@@ -1,3 +1,4 @@
+import { Moderation } from "../src/Moderation.ts"
 import { Option } from "effect"
 import { ConfigProvider, Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
@@ -27,7 +28,7 @@ const storeWith = (beforeUpdate: (s: Store, ownerId: string, postId: string) => 
 const makeApp = (posts: Layer.Layer<PostStore> = postStoreLayer) => {
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, McpRoutes).pipe(Layer.provide([
-      posts, FragmentStore.layerMemory, Publishing.layerMemory, BlogAddress.layer, accountsWithPolicy, Mailer.layerLog, HttpServer.layerServices,
+      posts, FragmentStore.layerMemory, Publishing.layerMemory, Moderation.layerMemory, BlogAddress.layer, accountsWithPolicy, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))
     ])),
     { disableLogger: true }

@@ -4,6 +4,7 @@ import { accountsPg } from "../src/AccountsPg.ts"
 import { Db, layerFromUrl } from "../src/Db.ts"
 import { FragmentStore } from "../src/FragmentStore.ts"
 import { fragmentStorePg } from "../src/FragmentStorePg.ts"
+import { Moderation, moderationPg } from "../src/Moderation.ts"
 import { PostStore } from "../src/PostStore.ts"
 import { postStorePg } from "../src/PostStorePg.ts"
 import { Publishing } from "../src/Publishing.ts"
@@ -21,7 +22,7 @@ const cleanDb = url
       Db,
       Effect.gen(function* () {
         const db = yield* Db
-        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, posts, fragments, blogs, series, publications cascade")
+        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, posts, fragments, blogs, series, publications, reports, takedowns cascade")
         return db
       })
     ).pipe(Layer.provide(layerFromUrl(url, { max: 4 })))
@@ -31,10 +32,10 @@ export const usingPostgres = cleanDb !== undefined
 
 export const postStoreLayer = cleanDb ? postStorePg.pipe(Layer.provide(cleanDb)) : PostStore.layerMemory
 export const accountsLayer = cleanDb ? accountsPg.pipe(Layer.provide(cleanDb)) : Accounts.layerMemory
-/** All four stores sharing one (emptied) database. */
+/** All the stores sharing one (emptied) database. */
 const base = cleanDb
-  ? Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg).pipe(Layer.provide(cleanDb))
-  : Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory)
+  ? Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg).pipe(Layer.provide(cleanDb))
+  : Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory)
 /** Plus the sign-up policy (open unless a test sets SIGNUPS in its config). */
 export const stores = SignUps.layer.pipe(Layer.provideMerge(base))
 /** Accounts with the sign-up policy on top, for tests that build their own stores. */

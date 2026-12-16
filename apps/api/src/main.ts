@@ -9,6 +9,7 @@ import { StoresFromEnv } from "./stores.ts"
 import { Mailer } from "./Mailer.ts"
 import { OAuthRoutes } from "./oauth.ts"
 import { McpRoutes } from "./mcp.ts"
+import { LegalRoutes } from "./legal.ts"
 
 /**
  * One process serves the API under /api and, when the writer has been built, the writer app
@@ -47,7 +48,7 @@ const port = Config.Port("PORT").pipe(Config.withDefault(8787))
 
 const Server = Layer.unwrap(
   Effect.map(port, (port) =>
-    HttpRouter.serve(Layer.mergeAll(ApiRoutes, OAuthRoutes, McpRoutes, BlogRoutes, StaticRoutes), {
+    HttpRouter.serve(Layer.mergeAll(ApiRoutes, OAuthRoutes, McpRoutes, BlogRoutes, LegalRoutes, StaticRoutes), {
       middleware: HttpMiddleware.compression({ compressible })
     }).pipe(
       Layer.provide([StoresFromEnv, BlogAddress.layer, Mailer.layerFromEnv]),

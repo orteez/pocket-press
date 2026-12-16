@@ -65,6 +65,8 @@ export interface AccountsShape {
   readonly listAccessTokens: (user: User) => Effect.Effect<ReadonlyArray<AccessToken>>
   /** Revoking a token that isn't the user's (or doesn't exist) is a no-op. */
   readonly revokeAccessToken: (user: User, tokenId: string) => Effect.Effect<void>
+  /** Erase the account: user, password, settings, sessions, access tokens, sign-in links and invitations for the address. */
+  readonly deleteAccount: (user: User) => Effect.Effect<void>
   /** The user behind an access token; records its use. */
   readonly accessTokenUser: (token: string) => Effect.Effect<Option.Option<User>>
 }
@@ -230,6 +232,17 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
       revokeAccessToken: (user, tokenId) =>
         Effect.sync(() => {
           for (const [k, t] of accessTokens) if (t.tokenId === tokenId && t.userId === user.userId) accessTokens.delete(k)
+        }),
+      deleteAccount: (user) =>
+        Effect.sync(() => {
+          usersByEmail.delete(user.email)
+          passwords.delete(user.email)
+          settingsByUser.delete(user.userId)
+          for (const [k, v] of sessions) if (v.user.userId === user.userId) sessions.delete(k)
+          for (const [k, t] of accessTokens) if (t.userId === user.userId) accessTokens.delete(k)
+          for (const [k, l] of links) if (l.email === user.email) links.delete(k)
+          for (const [k, i] of invites) if (i.email === user.email) invites.delete(k)
+          for (let i = failures.length - 1; i >= 0; i--) if (failures[i]!.email === user.email) failures.splice(i, 1)
         }),
       accessTokenUser: (token) =>
         Effect.sync(() => {

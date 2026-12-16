@@ -230,6 +230,7 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
           </form>
         )}
         </>}
+        <p className="legal-note">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
       </main>
     </div>
   )

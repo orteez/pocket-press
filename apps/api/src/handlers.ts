@@ -1,5 +1,5 @@
 import { enabledProviders } from "./oauth.ts"
-import { CurrentUser, HandleReserved, isValidHandle, NotAdmin, PocketPressApi, PostNotFound, type BlogSettings } from "@pocketpress/schema"
+import { CurrentUser, HandleReserved, isValidHandle, NoSuchBlog, NotAdmin, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
@@ -9,6 +9,7 @@ import { BlogAddress } from "./blog.ts"
 import { HttpServerRequest } from "effect/http"
 import { AuthenticationLive, AuthHandlers } from "./auth.ts"
 import { FragmentStore } from "./FragmentStore.ts"
+import { Moderation } from "./Moderation.ts"
 import { PostStore } from "./PostStore.ts"
 import { Publishing, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
 
@@ -96,6 +97,8 @@ const AdminHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const accounts = yield* Accounts
     const signUps = yield* SignUps
+    const moderation = yield* Moderation
+    const publishing = yield* Publishing
     /** The signed-in user, if they're an admin. */
     const admin = Effect.gen(function* () {
       const user = yield* CurrentUser
@@ -106,7 +109,70 @@ const AdminHandlers = HttpApiBuilder.group(
       access: () => Effect.map(Effect.gen(function* () { return yield* CurrentUser }), (u) => ({ admin: signUps.isAdmin(u.email) })),
       listInvites: () => Effect.andThen(admin, accounts.listInvites),
       createInvite: ({ payload }) => Effect.flatMap(admin, (u) => accounts.createInvite(u, payload.email)),
-      revokeInvite: ({ params }) => Effect.andThen(admin, accounts.revokeInvite(params.inviteId))
+      revokeInvite: ({ params }) => Effect.andThen(admin, accounts.revokeInvite(params.inviteId)),
+      listReports: () =>
+        Effect.gen(function* () {
+          yield* admin
+          const [reports, down] = yield* Effect.all([moderation.listReports, moderation.takenDownHandles])
+          return reports.map((r) => ({ ...r, takenDown: down.has(r.handle) }))
+        }),
+      resolveReport: ({ params }) => Effect.andThen(admin, moderation.resolveReport(params.reportId)),
+      takeDown: ({ params, payload }) =>
+        Effect.gen(function* () {
+          yield* admin
+          const handle = params.handle.trim().toLowerCase()
+          const blog = yield* publishing.blogByHandle(handle)
+          if (Option.isNone(blog)) return yield* new NoSuchBlog({ handle })
+          yield* moderation.setTakenDown(blog.value.userId, handle, payload.takenDown)
+        })
+    })
+  })
+)
+
+const AccountHandlers = HttpApiBuilder.group(
+  PocketPressApi,
+  "account",
+  Effect.fn(function* (handlers) {
+    const accounts = yield* Accounts
+    const posts = yield* PostStore
+    const fragments = yield* FragmentStore
+    const publishing = yield* Publishing
+    const moderation = yield* Moderation
+    return handlers.handleAll({
+      export: () =>
+        Effect.gen(function* () {
+          const user = yield* CurrentUser
+          const summaries = yield* posts.list(user.userId)
+          const drafts = yield* Effect.forEach(summaries, (p) => posts.get(user.userId, p.postId), { concurrency: 8 })
+          const [settings, blog, series, published, frags, tokens] = yield* Effect.all([
+            accounts.settings(user), publishing.getBlog(user.userId), publishing.listSeries(user.userId), publishing.listLive(user.userId),
+            fragments.list(user.userId), accounts.listAccessTokens(user)
+          ])
+          return {
+            exportedAt: new Date().toISOString(),
+            account: { email: user.email, createdAt: user.createdAt },
+            settings,
+            blog: Option.getOrNull(blog),
+            series,
+            posts: drafts.flatMap((d) => (Option.isSome(d) ? [d.value] : [])),
+            published,
+            fragments: frags,
+            assistantTokens: tokens
+          }
+        }),
+      delete: ({ payload }) =>
+        Effect.gen(function* () {
+          const user = yield* CurrentUser
+          if (payload.confirm.trim().toLowerCase() !== user.email) {
+            return yield* new WrongConfirmation({ message: "Type your email address exactly to delete your account." })
+          }
+          // Content first, the account last: a failure part way leaves an account that can try again.
+          yield* publishing.purge(user.userId)
+          yield* posts.purge(user.userId)
+          yield* fragments.purge(user.userId)
+          yield* moderation.forgetUser(user.userId)
+          yield* accounts.deleteAccount(user)
+        })
     })
   })
 )
@@ -193,7 +259,7 @@ const PublishingHandlers = HttpApiBuilder.group(
 /** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts and a Mailer. */
 export const ApiRoutes = Layer.mergeAll(
   HttpApiBuilder.layer(PocketPressApi).pipe(
-    Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers]),
+    Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers]),
     Layer.provide(AuthenticationLive)
   ),
   SecurityMiddleware

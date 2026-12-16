@@ -69,6 +69,7 @@ export const postStorePg = Layer.effect(
       get: (ownerId, postId) =>
         Effect.map(db.query("select * from posts where post_id = $1 and owner_id = $2", [postId, ownerId]), (rows) =>
           rows[0] ? Option.some(draftOf(postId, toEntry(rows[0]))) : Option.none()),
+      purge: (ownerId) => Effect.asVoid(db.query("delete from posts where owner_id = $1", [ownerId])),
       remove: (ownerId, postId) => Effect.asVoid(db.query("delete from posts where post_id = $1 and owner_id = $2", [postId, ownerId])),
       // Only the strict (assistant) path can fail with BlockMoved.
       sync: (ownerId, postId, request) => apply(ownerId, postId, request, false).pipe(Effect.catchTag("BlockMoved", Effect.die)),

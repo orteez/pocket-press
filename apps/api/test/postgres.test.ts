@@ -2,6 +2,7 @@ import type { Block } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { Accounts } from "../src/Accounts.ts"
+import { moderationPg } from "../src/Moderation.ts"
 import { accountsPg } from "../src/AccountsPg.ts"
 import { Db, layerFromUrl } from "../src/Db.ts"
 import { FragmentStore } from "../src/FragmentStore.ts"
@@ -15,7 +16,7 @@ const url = process.env.TEST_DATABASE_URL
 
 /** What only a real database can show: data outlives the process, and concurrent writers don't break each other. Needs TEST_DATABASE_URL. */
 describe.skipIf(!url)("Postgres", () => {
-  const all = () => Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg).pipe(Layer.provide(layerFromUrl(url!, { max: 4 })))
+  const all = () => Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg).pipe(Layer.provide(layerFromUrl(url!, { max: 4 })))
   /** A fresh "process" against the same database: a new pool, and migrations run again. */
   const boot = <A, E>(f: Effect.Effect<A, E, PostStore | FragmentStore | Publishing | Accounts | Db>) =>
     Effect.runPromise(f.pipe(Effect.provide(Layer.mergeAll(all(), layerFromUrl(url!, { max: 2 })))) as Effect.Effect<A, E>)

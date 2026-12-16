@@ -4,6 +4,7 @@ import { accountsPg } from "./AccountsPg.ts"
 import { databaseUrl, layerFromUrl } from "./Db.ts"
 import { FragmentStore } from "./FragmentStore.ts"
 import { fragmentStorePg } from "./FragmentStorePg.ts"
+import { Moderation, moderationPg } from "./Moderation.ts"
 import { PostStore } from "./PostStore.ts"
 import { postStorePg } from "./PostStorePg.ts"
 import { Publishing } from "./Publishing.ts"
@@ -16,10 +17,10 @@ const Stores = Layer.unwrap(
     const url = yield* databaseUrl
     if (url !== undefined) {
       yield* Effect.logInfo("DATABASE_URL set: using Postgres")
-      return Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg).pipe(Layer.provide(layerFromUrl(url)))
+      return Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg).pipe(Layer.provide(layerFromUrl(url)))
     }
     yield* Effect.logWarning("No DATABASE_URL: using the in-memory store. For testing only: every draft, account and blog is lost when this process restarts.")
-    return Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory)
+    return Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory)
   })
 )
 

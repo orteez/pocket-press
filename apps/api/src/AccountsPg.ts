@@ -184,6 +184,15 @@ export const accountsPg = Layer.effect(
         Effect.map(db.query("select token_id, name, created_at, last_used_at from access_tokens where user_id = $1 order by created_at desc", [user.userId]), (rows) => rows.map(tokenOf)),
       revokeAccessToken: (user, tokenId) =>
         Effect.asVoid(db.query("delete from access_tokens where token_id = $1 and user_id = $2", [tokenId, user.userId])),
+      deleteAccount: (user) =>
+        Effect.asVoid(db.tx((q) =>
+          Effect.gen(function* () {
+            // Sessions and access tokens go with the user row (on delete cascade).
+            yield* q("delete from sign_in_links where email = $1", [user.email])
+            yield* q("delete from invites where email = $1", [user.email])
+            yield* q("delete from users where user_id = $1", [user.userId])
+          })
+        )),
       accessTokenUser: (token) =>
         Effect.gen(function* () {
           if (!token.startsWith(ACCESS_TOKEN_PREFIX)) return Option.none<User>()

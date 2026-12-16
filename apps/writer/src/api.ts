@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type AccessToken, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type AccountExport, type ReportView, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -87,6 +87,22 @@ export const api = {
     ),
   revokeInvite: (inviteId: string): Promise<void> =>
     run((c) => c.admin.revokeInvite({ params: { inviteId } }).pipe(Effect.catchTag("NotAdmin", () => Effect.void))),
+  /** Reports about blogs, or null when this account isn't an admin. */
+  listReports: (): Promise<ReadonlyArray<ReportView> | null> =>
+    run((c) => c.admin.listReports().pipe(Effect.catchTag("NotAdmin", () => Effect.succeed(null)))),
+  resolveReport: (reportId: string): Promise<void> =>
+    run((c) => c.admin.resolveReport({ params: { reportId } }).pipe(Effect.catchTag("NotAdmin", () => Effect.void))),
+  takeDown: (handle: string, takenDown: boolean): Promise<void> =>
+    run((c) =>
+      c.admin.takeDown({ params: { handle }, payload: { takenDown } }).pipe(
+        Effect.catchTags({ NotAdmin: (e) => Effect.fail(new AuthProblem(e.message)), NoSuchBlog: () => Effect.fail(new AuthProblem("That blog no longer exists.")) })
+      )
+    ),
+  /** Everything the server holds about this account. */
+  exportAccount: (): Promise<AccountExport> => run((c) => c.account.export()),
+  /** Erases the account and all its content on the server. */
+  deleteAccount: (confirm: string): Promise<void> =>
+    run((c) => c.account.delete({ payload: { confirm } }).pipe(Effect.catchTag("WrongConfirmation", (e) => Effect.fail(new AuthProblem(e.message))))),
   getSettings: (): Promise<Settings> => run((c) => c.settings.get()),
   updateSettings: (settings: Settings): Promise<Settings> => run((c) => c.settings.update({ payload: settings })),
   verify: (token: string, password?: string): Promise<User> =>

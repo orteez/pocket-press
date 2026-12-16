@@ -6,6 +6,7 @@ import { Config, Context, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createHash } from "node:crypto"
 import { originOf } from "./auth.ts"
+import { Moderation } from "./Moderation.ts"
 import { Publishing, type Published } from "./Publishing.ts"
 
 /**
@@ -21,6 +22,8 @@ export interface BlogAddressShape {
   readonly handleFromHost: (host: string | undefined) => string | undefined
   /** The subdomain label the app itself is served on under BLOG_DOMAIN (if any); no blog may take it. */
   readonly appHandle: string | undefined
+  /** The app's own address, without a trailing slash (for links from public pages back to it). */
+  readonly appUrl: (request: HttpServerRequest.HttpServerRequest) => string
   /** True when blogs have their own subdomains. */
   readonly subdomains: boolean
 }
@@ -48,6 +51,7 @@ export class BlogAddress extends Context.Service<BlogAddress, BlogAddressShape>(
       })()
       return BlogAddress.of({
         appHandle,
+        appUrl: (request) => originOf(request, publicUrl),
         subdomains: domain !== undefined,
         urlFor: (handle, request) =>
           domain ? `${domain.protocol}//${handle}.${domain.host}` : `${originOf(request, publicUrl)}/@${handle}`,
@@ -108,6 +112,12 @@ const FEED_SIZE = 20
 const notFound = (request: HttpServerRequest.HttpServerRequest, message = "No blog here.") =>
   HttpServerResponse.text(message, { status: 404, headers: { "cache-control": CACHE_CONTROL, "x-content-type-options": "nosniff" } })
 
+/** What a taken-down blog answers: 410 Gone, uncacheable by search engines. */
+const takenDown = (request: HttpServerRequest.HttpServerRequest) =>
+  HttpServerResponse.text("This blog is no longer available.", {
+    status: 410, headers: { "cache-control": "no-store", "x-robots-tag": "noindex", "x-content-type-options": "nosniff" }
+  })
+
 /** Render one blog request: `rest` is the path inside the blog ("/", "/slug", "/tags/x", "/feed.xml"). */
 export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const request = yield* HttpServerRequest.HttpServerRequest
@@ -116,9 +126,14 @@ export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: stri
   const found = yield* publishing.blogByHandle(handle)
   if (Option.isNone(found)) return notFound(request)
   const { userId, blog: settings } = found.value
-  const blog: BlogInfo = { title: settings.title, description: settings.description, url: address.urlFor(handle, request) }
-  const theme = settings.themeId
+  // A blog an admin took down: gone from the web for readers and search engines, nothing kept private about why.
+  if (yield* (yield* Moderation).isTakenDown(userId)) return takenDown(request)
   const path = rest.replace(/\/+$/, "") || "/"
+  const blog: BlogInfo = {
+    title: settings.title, description: settings.description, url: address.urlFor(handle, request),
+    reportUrl: `${address.appUrl(request)}/report?blog=${encodeURIComponent(handle)}${path === "/" ? "" : `&page=${encodeURIComponent(path.slice(1))}`}`
+  }
+  const theme = settings.themeId
 
   const live = yield* publishing.listLive(userId)
   const entry = (p: Published) => ({
@@ -240,7 +255,7 @@ const PathRoute = Effect.gen(function* () {
 const SubdomainMiddleware = HttpRouter.middleware(
   Effect.gen(function* () {
     const address = yield* BlogAddress
-    const context = yield* Effect.context<Publishing | BlogAddress>()
+    const context = yield* Effect.context<Publishing | BlogAddress | Moderation>()
     return (httpEffect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
@@ -260,7 +275,7 @@ const SubdomainMiddleware = HttpRouter.middleware(
 export const BlogRoutes = Layer.mergeAll(
   HttpRouter.use(Effect.fnUntraced(function* (router) {
     // Route handlers run per request; give them the services as they are now.
-    const context = yield* Effect.context<Publishing | BlogAddress>()
+    const context = yield* Effect.context<Publishing | BlogAddress | Moderation>()
     const handler = PathRoute.pipe(Effect.provideContext(context))
     yield* router.add("GET", "/@:handle", handler)
     yield* router.add("GET", "/@:handle/*", handler)

@@ -37,7 +37,7 @@ export const SecurityMiddleware = HttpRouter.middleware(
         const request = yield* HttpServerRequest.HttpServerRequest
         const path = URL.parse(request.url, "http://x")?.pathname ?? ""
         const origin = request.headers["origin"]
-        if (origin !== undefined && !SAFE_METHODS.has(request.method) && path.startsWith("/api/") && !OAUTH_CALLBACK.test(path)) {
+        if (origin !== undefined && !SAFE_METHODS.has(request.method) && (path.startsWith("/api/") || path === "/report") && !OAUTH_CALLBACK.test(path)) {
           const own = [request.headers["host"], URL.parse(request.originalUrl)?.host, request.headers["x-forwarded-host"], Option.getOrUndefined(Option.map(publicUrl, (u) => URL.parse(u)?.host))]
           if (!isSameOrigin(origin, own)) {
             return HttpServerResponse.jsonUnsafe({ message: "Cross-site request refused." }, { status: 403 })
