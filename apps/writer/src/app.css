@@ -141,7 +141,8 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .posts-list { list-style: none; margin: 0; padding: 0; }
 .posts-list li { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
 .post-row { position: relative; }
-.post-slide { display: flex; align-items: stretch; background: var(--bg); touch-action: pan-y; will-change: transform; }
+.post-slide { display: flex; align-items: stretch; background: var(--bg); touch-action: pan-y; }
+.post-row .post-slide { position: relative; } /* paints over the Archive reveal without a will-change layer per row */
 .post-reveal {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 24px;
   background: #78716c; color: #fff; font: 600 0.95rem system-ui, -apple-system, sans-serif;
