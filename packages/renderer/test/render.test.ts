@@ -133,3 +133,31 @@ describe("series", () => {
     expect(home([{ title: "S", slug: "s", description: "", postCount: 1 }])).toContain("1 part</span>")
   })
 })
+
+describe("hardening", () => {
+  it("keeps the feed valid XML when text holds control characters or lone surrogates", () => {
+    const xml = renderFeed({ blog, posts: [{ ...post, title: "A\u0008B\ud800C", blocks: [p("x", "x\u0000y\u000bz")] }] })
+    // eslint-disable-next-line no-control-regex
+    expect(xml).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff]/)
+    expect(xml).toContain("<title>ABC</title>")
+  })
+
+  it("never cuts an excerpt in the middle of a character", () => {
+    const text = `${"a".repeat(179)}😀 tail`
+    expect(excerpt([p("x", text)], 180)).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/)
+  })
+
+  it("refuses backslash paths that browsers read as another host", () => {
+    expect(safeHref("/\\evil.test")).toBeNull()
+    expect(safeHref("/ok/path")).toBe("/ok/path")
+  })
+
+  it("exposes Open Graph tags on posts and the home page", () => {
+    const html = renderPostPage({ themeId: "paper", blog, post })
+    expect(html).toContain(`<meta property="og:title" content="Kettle &lt;first&gt;">`)
+    expect(html).toContain(`<meta property="og:type" content="article">`)
+    expect(html).toContain(`<meta property="og:url" content="https://amy.example.blog/kettle-first">`)
+    const home = renderIndexPage({ themeId: "paper", blog, posts: [] })
+    expect(home).toContain(`<meta property="og:type" content="website">`)
+  })
+})
