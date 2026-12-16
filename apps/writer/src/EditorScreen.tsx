@@ -1,5 +1,5 @@
 import { docToBlocks, blocksToDoc, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
-import { DEFAULT_THEME, excerptOf, sameTags, type Block, type ThemeId } from "@pocketpress/schema"
+import { DEFAULT_THEME, excerptOf, MAX_TITLE_LENGTH, sameTags, type Block, type ThemeId } from "@pocketpress/schema"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
@@ -307,7 +307,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
             onTheme={(id) => setTheme({ id, chosen: true })} />
         ) : (
           <>
-            <textarea ref={titleEl} className="title-input" rows={1} placeholder="Title" value={title}
+            <textarea ref={titleEl} className="title-input" rows={1} maxLength={MAX_TITLE_LENGTH} placeholder="Title" value={title}
               aria-label="Post title" tabIndex={-1} enterKeyHint="next" autoCapitalize="words"
               onChange={(e) => { setTitle(e.target.value.replace(/\n/g, " ")); scheduleSave() }}
               onKeyDown={(e) => {

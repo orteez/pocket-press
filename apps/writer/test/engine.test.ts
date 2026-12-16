@@ -157,6 +157,22 @@ describe("SyncEngine", () => {
     expect(await store.allFragments()).toEqual([])
   })
 
+  it("one post the server refuses doesn't hold back the others", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    const bad = await store.create("Bad", [block("a", "x")])
+    const good = await store.create("Good", [block("b", "y")])
+    await store.saveFragment("f1", "a thought")
+    const api: SyncApi = { ...real, sync: (id, req) => (id === bad ? Promise.reject(new Error("400")) : real.sync(id, req)) }
+    const engine = new SyncEngine(store, api)
+    await engine.syncNow()
+    expect(engine.status.connection).toBe("offline")
+    engine.dispose()
+    expect(texts((await server.get(good))!.blocks)).toEqual(["y"])
+    expect(await server.fragments()).toHaveLength(1)
+  })
+
   it("uploads a new post, then has nothing left to send", async () => {
     const server = new FakeServer()
     const { store, engine } = await device(server)

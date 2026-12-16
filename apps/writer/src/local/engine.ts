@@ -137,9 +137,19 @@ export class SyncEngine {
     // Pull first: local edits get merged with the server's before they're sent, and posts the
     // server lost or deleted are sorted out before anything is pushed to them.
     await this.pull(epoch, status.storage)
-    for (const record of await this.store.all()) await this.push(record.postId, epoch)
+    // One post the server refuses (too long a title, say) must not hold back the others: carry on
+    // past it, and report the first failure at the end so the cycle is retried.
+    let failure: { readonly error: unknown } | undefined
+    for (const record of await this.store.all()) {
+      try {
+        await this.push(record.postId, epoch)
+      } catch (error) {
+        failure ??= { error }
+      }
+    }
     await this.pullFragments(epoch, status.storage)
     await this.pushFragments(epoch)
+    if (failure) throw failure.error
   }
 
   /**
