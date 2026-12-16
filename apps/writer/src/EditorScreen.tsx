@@ -74,7 +74,7 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
 
 const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void }) => {
   const { postId } = record
-  const { store, engine, email } = useAccount()
+  const { store, engine, email, ghost } = useAccount()
   const sync = useEngineStatus()
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" })
   const [preview, setPreview] = useState(false)
@@ -120,6 +120,8 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     content: blocksToDoc(record.blocks),
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
+    // God mode only looks.
+    editable: !ghost,
     editorProps: { attributes: { autocapitalize: "sentences", spellcheck: "true" } },
     onUpdate: ({ transaction }) => {
       // Changes synced in from elsewhere aren't edits.
@@ -308,7 +310,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
             onTheme={(id) => setTheme({ id, chosen: true })} />
         ) : (
           <>
-            <textarea ref={titleEl} className="title-input" rows={1} maxLength={MAX_TITLE_LENGTH} placeholder="Title" value={title}
+            <textarea ref={titleEl} className="title-input" rows={1} readOnly={ghost} maxLength={MAX_TITLE_LENGTH} placeholder="Title" value={title}
               aria-label="Post title" tabIndex={-1} enterKeyHint="next" autoCapitalize="words"
               onChange={(e) => { setTitle(e.target.value.replace(/\n/g, " ")); scheduleSave() }}
               onKeyDown={(e) => {

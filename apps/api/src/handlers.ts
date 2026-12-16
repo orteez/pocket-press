@@ -1,5 +1,5 @@
 import { enabledProviders } from "./oauth.ts"
-import { CurrentUser, HandleReserved, isValidHandle, NoSuchBlog, NotAdmin, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
+import { CurrentUser, GhostRefused, HandleReserved, isValidHandle, NoSuchBlog, NotAdmin, NotOwner, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
@@ -7,7 +7,7 @@ import { SecurityMiddleware } from "./security.ts"
 import { SignUps } from "./signups.ts"
 import { BlogAddress } from "./blog.ts"
 import { HttpServerRequest } from "effect/http"
-import { AuthenticationLive, AuthHandlers } from "./auth.ts"
+import { AuthenticationLive, AuthHandlers, setSessionCookie } from "./auth.ts"
 import { FragmentStore } from "./FragmentStore.ts"
 import { Moderation } from "./Moderation.ts"
 import { PostStore } from "./PostStore.ts"
@@ -99,6 +99,12 @@ const AdminHandlers = HttpApiBuilder.group(
     const signUps = yield* SignUps
     const moderation = yield* Moderation
     const publishing = yield* Publishing
+    /** The signed-in user, if they're the owner and not already looking through someone else's account. */
+    const owner = Effect.gen(function* () {
+      const user = yield* CurrentUser
+      if (!signUps.isOwner(user.email) || user.ghost !== undefined) return yield* new NotOwner({ message: "Only the owner can do that." })
+      return user
+    })
     /** The signed-in user, if they're an admin. */
     const admin = Effect.gen(function* () {
       const user = yield* CurrentUser
@@ -106,10 +112,30 @@ const AdminHandlers = HttpApiBuilder.group(
       return user
     })
     return handlers.handleAll({
-      access: () => Effect.map(Effect.gen(function* () { return yield* CurrentUser }), (u) => ({ admin: signUps.isAdmin(u.email) })),
+      access: () => Effect.map(Effect.gen(function* () { return yield* CurrentUser }), (u) => ({ admin: signUps.isAdmin(u.email), owner: signUps.isOwner(u.email) && u.ghost === undefined })),
       listInvites: () => Effect.andThen(admin, accounts.listInvites),
       createInvite: ({ payload }) => Effect.flatMap(admin, (u) => accounts.createInvite(u, payload.email)),
       revokeInvite: ({ params }) => Effect.andThen(admin, accounts.revokeInvite(params.inviteId)),
+      listUsers: ({ query }) =>
+        Effect.gen(function* () {
+          yield* owner
+          const users = yield* accounts.listUsers(query.q ?? "", 100)
+          return users.map((u) => ({ email: u.email, createdAt: u.createdAt, admin: signUps.isAdmin(u.email), owner: signUps.isOwner(u.email) }))
+        }),
+      ghost: ({ payload }) =>
+        Effect.gen(function* () {
+          const me = yield* owner
+          const target = yield* accounts.findUser(payload.email)
+          if (Option.isNone(target)) return yield* new GhostRefused({ message: "There's no account with that email." })
+          if (target.value.userId === me.userId) return yield* new GhostRefused({ message: "That's you." })
+          // Owners are never ghosted, so nobody can chain their way into an owner's view.
+          if (signUps.isOwner(target.value.email)) return yield* new GhostRefused({ message: "Owners can't be viewed through god mode." })
+          const started = yield* accounts.startGhost(me, target.value)
+          yield* accounts.recordAudit({ actor: me.email, action: "ghost_start", target: target.value.email })
+          yield* setSessionCookie(started.session)
+          return started.user
+        }),
+      audit: () => Effect.andThen(owner, accounts.listAudit(200)),
       listReports: () =>
         Effect.gen(function* () {
           yield* admin

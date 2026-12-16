@@ -1,6 +1,6 @@
 import {
-  ACCESS_TOKEN_PREFIX, AlreadyMember, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
-  type AccessToken, type Invite, type User
+  ACCESS_TOKEN_PREFIX, AlreadyMember, GHOST_MINUTES, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  type AccessToken, type AuditEntry, type Invite, type User
 } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { createHash, randomBytes } from "node:crypto"
@@ -121,11 +121,51 @@ export const accountsPg = Layer.effect(
       session: (session) =>
         Effect.map(
           db.query(
-            `select u.user_id, u.email, u.created_at from sessions s join users u using (user_id) where s.token_hash = $1 and s.expires_at > $2`,
+            `select u.user_id, u.email, u.created_at, g.email as ghost_by, s.expires_at from sessions s join users u using (user_id)
+             left join users g on g.user_id = s.ghost_by where s.token_hash = $1 and s.expires_at > $2`,
             [hash(session), Date.now()]
           ),
-          (rows) => (rows[0] ? Option.some(userOf(rows[0])) : Option.none())
+          (rows) => {
+            const r = rows[0]
+            if (!r) return Option.none<User>()
+            return Option.some(r.ghost_by ? { ...userOf(r), ghost: { by: r.ghost_by as string, readOnly: true, expiresAt: new Date(Number(r.expires_at)).toISOString() } } : userOf(r))
+          }
         ),
+      findUser: (rawEmail) =>
+        Effect.map(db.query("select user_id, email, created_at from users where email = $1", [normalizeEmail(rawEmail)]), (rows) => rows[0] ? Option.some(userOf(rows[0])) : Option.none()),
+      listUsers: (query, limit) =>
+        Effect.map(
+          db.query(
+            "select user_id, email, created_at from users where $1 = '' or position($1 in email) > 0 order by created_at desc limit $2",
+            [query.trim().toLowerCase(), limit]
+          ),
+          (rows) => rows.map(userOf)
+        ),
+      startGhost: (by, target) =>
+        Effect.gen(function* () {
+          const session = newToken()
+          const expiresAt = Date.now() + GHOST_MINUTES * MINUTE
+          yield* db.query("insert into sessions (token_hash, user_id, expires_at, ghost_by) values ($1, $2, $3, $4)", [hash(session), target.userId, expiresAt, by.userId])
+          return { session, user: { ...target, ghost: { by: by.email, readOnly: true, expiresAt: new Date(expiresAt).toISOString() } } }
+        }),
+      exitGhost: (session) =>
+        db.tx((q) =>
+          Effect.gen(function* () {
+            const gone = yield* q("delete from sessions where token_hash = $1 and ghost_by is not null returning ghost_by", [hash(session)])
+            const ownerId = gone[0]?.ghost_by as string | undefined
+            if (!ownerId) return Option.none<{ user: User; session: string }>()
+            const owner = (yield* q("select user_id, email, created_at from users where user_id = $1", [ownerId]))[0]
+            if (!owner) return Option.none<{ user: User; session: string }>()
+            const fresh = newToken()
+            yield* q("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)", [hash(fresh), ownerId, Date.now() + SESSION_MAX_AGE_SECONDS * 1000])
+            return Option.some({ user: userOf(owner), session: fresh })
+          })
+        ),
+      recordAudit: (entry) =>
+        Effect.asVoid(db.query("insert into audit (at, actor, action, target, detail) values ($1,$2,$3,$4,$5)", [new Date().toISOString(), entry.actor, entry.action, entry.target ?? null, entry.detail ?? null])),
+      listAudit: (limit) =>
+        Effect.map(db.query("select at, actor, action, target, detail from audit order by id desc limit $1", [limit]), (rows) =>
+          rows.map((r): AuditEntry => ({ at: r.at, actor: r.actor, action: r.action, ...(r.target ? { target: r.target } : {}), ...(r.detail ? { detail: r.detail } : {}) }))),
       endSession: (session) => Effect.asVoid(db.query("delete from sessions where token_hash = $1", [hash(session)])),
       userExists: (rawEmail) =>
         Effect.map(db.query("select 1 from users where email = $1", [normalizeEmail(rawEmail)]), (rows) => rows.length > 0),
@@ -190,6 +230,7 @@ export const accountsPg = Layer.effect(
             // Sessions and access tokens go with the user row (on delete cascade).
             yield* q("delete from sign_in_links where email = $1", [user.email])
             yield* q("delete from invites where email = $1", [user.email])
+            yield* q("delete from sessions where ghost_by = $1", [user.userId])
             yield* q("delete from users where user_id = $1", [user.userId])
           })
         )),

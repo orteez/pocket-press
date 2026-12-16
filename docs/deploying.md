@@ -25,6 +25,7 @@ The writer installs a service worker (`/sw.js`) so it can start without a connec
 | `SIGNUPS` | `invite` with a database, `open` without | Who may create an account: `open` (anyone), `invite` (only people an admin invited) or `closed` (no new accounts). People who already have an account can always sign in. See "Who can sign up". |
 | `ADMIN_EMAILS` | unset | Comma-separated emails of the admins. They can always sign in (even when sign-ups are closed) and they send invites. **Set this to your own email** whenever `SIGNUPS` isn't `open`, or nobody can sign up: the server logs a warning if it's empty. |
 | `SIGN_IN_ALLOWLIST` | unset (anyone) | Comma-separated emails and `@domain` entries allowed to sign in, e.g. `me@example.com,@myteam.org`. |
+| `SUPER_ADMIN_EMAILS` | unset | Comma-separated emails of the owner(s). An owner is also an admin, and gets **God mode** (Account, then God mode): a read-only view of any non-owner account, up to an hour, logged. Keep it to yourself and use a strong, unique sign-in for that email: whoever controls it can read every account. |
 | `LEGAL_NAME` | `[company name]` | The legal name shown on the Terms and Privacy pages (`/terms`, `/privacy`). Set it once the company exists. |
 | `CONTACT_EMAIL` | `[contact email]` | The address those pages and the copyright-complaint text tell people to write to. Needs to be a real, watched inbox (abuse and privacy requests go here). |
 

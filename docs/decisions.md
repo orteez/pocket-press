@@ -155,3 +155,12 @@ Short records of choices made while building, newest last. Open questions for th
 - **Reports** need no account (a reader has none): a script-free form with a hidden honeypot, a per-client and a global rate limit, and the same Origin check as the API. They're stored (memory or Postgres) and shown to admins under Account, then Reports.
 - **Taking a blog down is a flag on the writer, not a deletion**: the blog answers `410 Gone` with `noindex` for every page and feed, the writer's drafts and account are untouched, and an admin can put it back. It is keyed by user, so renaming the handle doesn't bring it back. Deleting the account clears it. It is per blog, not per post: per-post removal is the writer unpublishing, or an admin taking the blog down.
 - The footer **Report** link on every blog page points at the app's address (`PUBLIC_URL`), so it works on blog subdomains too, and carries the blog and the page.
+
+## God mode (the owner looking at an account)
+
+- **Who:** only emails in `SUPER_ADMIN_EMAILS` (separate from `ADMIN_EMAILS`; owners count as admins too). Admins can't ghost. An owner can't ghost themselves or another owner, and a ghost session is the target's identity, so it can't start another ghost.
+- **What it is:** a real session for the target marked `ghost_by` the owner, valid for one hour at most (`GHOST_MINUTES`). It is **read-only on the server**: the Authentication middleware refuses anything but GET/HEAD/OPTIONS (typed `GhostReadOnly`, 403), except leaving and signing out. So no client bug can write to someone's account through it.
+- **Not impersonation by password or link:** nothing about the target's own sign-ins changes, their real sessions are untouched, and ending the owner's own account ends their ghost sessions.
+- **On the device:** the view uses its own throwaway IndexedDB (`ghost~<email>`), a pull-only sync engine (never pushes, never seeds the welcome post), no cached "who's signed in" entry, and a banner that is always visible with an Exit button. Exit (or the hour running out) deletes that copy and the account's preferences from the device.
+- **Audit:** every start and exit is written to the `audit` table with who and whose, shown newest first on the God mode screen. The Privacy page says the owner can look, read-only, in those cases.
+- **Not done:** the target isn't told (there's no mailer; when there is, email them after a view), per-page audit of what was opened, and a reason field.

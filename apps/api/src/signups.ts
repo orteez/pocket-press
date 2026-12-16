@@ -5,6 +5,8 @@ import { Accounts, normalizeEmail } from "./Accounts.ts"
 export interface SignUpsShape {
   readonly mode: SignUpMode
   readonly isAdmin: (email: string) => boolean
+  /** The owner (SUPER_ADMIN_EMAILS): admin, plus god mode. */
+  readonly isOwner: (email: string) => boolean
   /** May this email get a session? Anyone with an account, an admin, or (by mode) anyone / someone invited. */
   readonly canJoin: (email: string) => Effect.Effect<boolean>
 }
@@ -33,10 +35,14 @@ export class SignUps extends Context.Service<SignUps, SignUpsShape>()("pocketpre
       } else {
         yield* Effect.logInfo(`Sign-ups: ${mode}; ${admins.size} admin(s)`)
       }
-      const isAdmin = (email: string) => admins.has(normalizeEmail(email))
+      const owners = new Set((yield* Config.String("SUPER_ADMIN_EMAILS").pipe(Config.withDefault(""))).split(",").map(normalizeEmail).filter(Boolean))
+      if (owners.size > 0) yield* Effect.logInfo(`God mode: ${owners.size} owner(s)`)
+      const isOwner = (email: string) => owners.has(normalizeEmail(email))
+      const isAdmin = (email: string) => admins.has(normalizeEmail(email)) || isOwner(email)
       return SignUps.of({
         mode,
         isAdmin,
+        isOwner,
         canJoin: (rawEmail) =>
           Effect.gen(function* () {
             const email = normalizeEmail(rawEmail)

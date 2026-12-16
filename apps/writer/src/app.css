@@ -406,3 +406,19 @@ html[data-nav=back]::view-transition-old(root) { animation-direction: reverse; a
 .report-head .menu-hint { margin-left: auto; }
 .report-details { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
 .report-down { color: #b91c1c; font-weight: 600; margin: 6px 0 0; }
+
+/* God mode: a bar that is always on top, and the screens leave room for it. */
+.ghost-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: env(safe-area-inset-top) 12px 0; background: #7c2d12; color: #fff; font: 0.85rem/1.2 system-ui, -apple-system, sans-serif; }
+.ghost-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghost-banner button { flex: none; min-height: 36px; min-width: 56px; padding: 0 14px; border: 1px solid rgba(255,255,255,.7); border-radius: 8px; background: transparent; color: #fff; font: 600 0.85rem system-ui, sans-serif; }
+html.is-ghost .app { padding-top: calc(40px + env(safe-area-inset-top)); }
+html.is-ghost .chrome { top: calc(40px + env(safe-area-inset-top)); }
+html.is-ghost .editor-frame { margin-top: calc(40px + env(safe-area-inset-top)); }
+html.is-ghost .editor-frame .toolbar { display: none; }
+html.is-ghost .editor-scroll { padding-bottom: calc(40px + env(safe-area-inset-top) + 40px); }
+.user-list, .audit-list { list-style: none; margin: 0; padding: 0; }
+.user-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; min-height: 56px; border-bottom: 1px solid var(--line); }
+.user-text { display: flex; flex-direction: column; min-width: 0; }
+.user-email { font: 600 0.95rem system-ui, sans-serif; overflow-wrap: anywhere; }
+.user-confirm { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.audit-list li { padding: 8px 0; font: 0.85rem/1.4 system-ui, sans-serif; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

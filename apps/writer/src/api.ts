@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type AccessToken, type AccountExport, type ReportView, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type AccountExport, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -72,6 +72,17 @@ export const api = {
       )
     ),
   isAdmin: (): Promise<boolean> => run((c) => c.admin.access()).then((r) => r.admin),
+  /** Whether this account administers the server, and whether it's the owner (god mode). */
+  access: (): Promise<{ admin: boolean; owner: boolean }> => run((c) => c.admin.access()).then((r) => ({ admin: r.admin, owner: r.owner === true })),
+  listUsers: (q: string): Promise<ReadonlyArray<AdminUser>> =>
+    run((c) => c.admin.listUsers({ query: q.trim() ? { q: q.trim() } : {} }).pipe(Effect.catchTag("NotOwner", (e) => Effect.fail(new AuthProblem(e.message))))),
+  listAudit: (): Promise<ReadonlyArray<AuditEntry>> =>
+    run((c) => c.admin.audit().pipe(Effect.catchTag("NotOwner", (e) => Effect.fail(new AuthProblem(e.message))))),
+  /** Start looking at someone's account, read-only. The browser's session becomes theirs until `exitGhost`. */
+  startGhost: (email: string): Promise<User> =>
+    run((c) => c.admin.ghost({ payload: { email } }).pipe(Effect.catchTags({ NotOwner: (e) => Effect.fail(new AuthProblem(e.message)), GhostRefused: (e) => Effect.fail(new AuthProblem(e.message)) }))),
+  exitGhost: (): Promise<User> =>
+    run((c) => c.auth.exitGhost().pipe(Effect.catchTag("GhostRefused", (e) => Effect.fail(new AuthProblem(e.message))))),
   /** The invites, or null when this account isn't an admin. */
   listInvites: (): Promise<ReadonlyArray<Invite> | null> =>
     run((c) => c.admin.listInvites().pipe(Effect.catchTag("NotAdmin", () => Effect.succeed(null)))),

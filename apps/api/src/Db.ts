@@ -74,6 +74,12 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   );
   create index reports_created on reports (created_at desc);
   create table takedowns (user_id text primary key, handle text not null, created_at text not null);
+  `,
+  `
+  alter table sessions add column ghost_by text;
+  create table audit (
+    id bigserial primary key, at text not null, actor text not null, action text not null, target text, detail text
+  );
   `
 ]
 

@@ -14,6 +14,7 @@ export type Route =
   | { readonly kind: "settings" }
   | { readonly kind: "invites" }
   | { readonly kind: "reports" }
+  | { readonly kind: "users" }
   | { readonly kind: "blog" }
   | { readonly kind: "account" }
   | { readonly kind: "inbox" }
@@ -40,6 +41,7 @@ const current = (): Route => {
   if (view === "settings") return { kind: "settings" }
   if (view === "invites") return { kind: "invites" }
   if (view === "reports") return { kind: "reports" }
+  if (view === "users") return { kind: "users" }
   if (view === "blog") return { kind: "blog" }
   if (view === "account") return { kind: "account" }
   if (view === "inbox") return { kind: "inbox" }
@@ -53,7 +55,7 @@ const current = (): Route => {
 const urlFor = (route: Route): URL => {
   const url = new URL("/", window.location.href)
   if (route.kind === "post") url.searchParams.set("post", route.postId)
-  if (route.kind === "assistants" || route.kind === "blog" || route.kind === "account" || route.kind === "settings" || route.kind === "invites" || route.kind === "reports" || route.kind === "inbox" || route.kind === "capture") url.searchParams.set("view", route.kind)
+  if (route.kind === "assistants" || route.kind === "blog" || route.kind === "account" || route.kind === "settings" || route.kind === "invites" || route.kind === "reports" || route.kind === "users" || route.kind === "inbox" || route.kind === "capture") url.searchParams.set("view", route.kind)
   if (route.kind === "capture" && route.fragmentId) url.searchParams.set("fragment", route.fragmentId)
   return url
 }

@@ -1,6 +1,6 @@
 import {
-  ACCESS_TOKEN_PREFIX, AlreadyMember, DEFAULT_SETTINGS, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
-  type AccessToken, type Invite, type NewAccessToken, type Settings, type User
+  ACCESS_TOKEN_PREFIX, AlreadyMember, GHOST_MINUTES, DEFAULT_SETTINGS, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  type AccessToken, type AuditEntry, type Invite, type NewAccessToken, type Settings, type User
 } from "@pocketpress/schema"
 import { Context, Effect, Layer, Option } from "effect"
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto"
@@ -67,6 +67,17 @@ export interface AccountsShape {
   readonly revokeAccessToken: (user: User, tokenId: string) => Effect.Effect<void>
   /** Erase the account: user, password, settings, sessions, access tokens, sign-in links and invitations for the address. */
   readonly deleteAccount: (user: User) => Effect.Effect<void>
+  /** Someone's account by email, if they have one. */
+  readonly findUser: (email: string) => Effect.Effect<Option.Option<User>>
+  /** Accounts whose email contains the text, newest first (all of them for empty text), up to `limit`. */
+  readonly listUsers: (query: string, limit: number) => Effect.Effect<ReadonlyArray<User>>
+  /** A read-only session for `target`, marked as `by`'s: god mode. It lasts GHOST_MINUTES at most. */
+  readonly startGhost: (by: User, target: User) => Effect.Effect<{ session: string; user: User }>
+  /** End a ghost session and sign its owner back in as themselves. None when this session isn't a ghost one. */
+  readonly exitGhost: (session: string) => Effect.Effect<Option.Option<{ user: User; session: string }>>
+  readonly recordAudit: (entry: Omit<AuditEntry, "at">) => Effect.Effect<void>
+  /** Newest first. */
+  readonly listAudit: (limit: number) => Effect.Effect<ReadonlyArray<AuditEntry>>
   /** The user behind an access token; records its use. */
   readonly accessTokenUser: (token: string) => Effect.Effect<Option.Option<User>>
 }
@@ -89,7 +100,8 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     const invites = new Map<string, Invite>()
     const open = (i: Invite, now: number) => i.usedAt === undefined && Date.parse(i.expiresAt) > now
     const failures: Array<{ email: string; at: number }> = []
-    const sessions = new Map<string, { user: User; expiresAt: number }>()
+    const sessions = new Map<string, { user: User; expiresAt: number; ghostBy?: User }>()
+    const audit: Array<AuditEntry> = []
     const requests: Array<{ email: string; at: number }> = []
     /** hash -> token; tokenId is public, the hash is the lookup key. */
     const accessTokens = new Map<string, { -readonly [K in keyof AccessToken]: AccessToken[K] } & { userId: string; user: User }>()
@@ -213,8 +225,33 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
       session: (session) =>
         Effect.sync(() => {
           const s = sessions.get(hash(session))
-          return s && s.expiresAt > Date.now() ? Option.some(s.user) : Option.none()
+          if (!s || s.expiresAt <= Date.now()) return Option.none()
+          return Option.some(s.ghostBy ? { ...s.user, ghost: { by: s.ghostBy.email, readOnly: true, expiresAt: new Date(s.expiresAt).toISOString() } } : s.user)
         }),
+      findUser: (email) => Effect.sync(() => Option.fromNullishOr(usersByEmail.get(normalizeEmail(email)))),
+      listUsers: (query, limit) =>
+        Effect.sync(() => {
+          const q = query.trim().toLowerCase()
+          return [...usersByEmail.values()].filter((u) => q === "" || u.email.includes(q)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit)
+        }),
+      startGhost: (by, target) =>
+        Effect.sync(() => {
+          const session = newToken()
+          const expiresAt = Date.now() + GHOST_MINUTES * MINUTE
+          sessions.set(hash(session), { user: target, expiresAt, ghostBy: by })
+          return { session, user: { ...target, ghost: { by: by.email, readOnly: true, expiresAt: new Date(expiresAt).toISOString() } } }
+        }),
+      exitGhost: (session) =>
+        Effect.sync(() => {
+          const s = sessions.get(hash(session))
+          if (!s?.ghostBy) return Option.none()
+          sessions.delete(hash(session))
+          // Back to the owner, only if their account still exists.
+          const owner = usersByEmail.get(s.ghostBy.email)
+          return owner ? Option.some(startSession(owner.email, Date.now())) : Option.none()
+        }),
+      recordAudit: (entry) => Effect.sync(() => void audit.push({ at: new Date().toISOString(), ...entry })),
+      listAudit: (limit) => Effect.sync(() => audit.slice(-limit).reverse()),
       endSession: (session) => Effect.sync(() => void sessions.delete(hash(session))),
       createAccessToken: (user, name) =>
         Effect.suspend(() => {
@@ -238,7 +275,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           usersByEmail.delete(user.email)
           passwords.delete(user.email)
           settingsByUser.delete(user.userId)
-          for (const [k, v] of sessions) if (v.user.userId === user.userId) sessions.delete(k)
+          for (const [k, v] of sessions) if (v.user.userId === user.userId || v.ghostBy?.userId === user.userId) sessions.delete(k)
           for (const [k, t] of accessTokens) if (t.userId === user.userId) accessTokens.delete(k)
           for (const [k, l] of links) if (l.email === user.email) links.delete(k)
           for (const [k, i] of invites) if (i.email === user.email) invites.delete(k)

@@ -61,7 +61,7 @@ export class SyncEngine {
   constructor(
     private readonly store: LocalStore,
     private readonly api: SyncApi,
-    private readonly options: { readonly seed?: Seed } = {}
+    private readonly options: { readonly seed?: Seed; /** God mode: only ever pull. */ readonly readOnly?: boolean } = {}
   ) {}
 
   subscribe(f: (s: EngineStatus) => void): () => void {
@@ -140,6 +140,11 @@ export class SyncEngine {
     // One post the server refuses (too long a title, say) must not hold back the others: carry on
     // past it, and report the first failure at the end so the cycle is retried.
     let failure: { readonly error: unknown } | undefined
+    // Looking at someone else's account (god mode): never send anything.
+    if (this.options.readOnly) {
+      await this.pullFragments(epoch, status.storage)
+      return
+    }
     for (const record of await this.store.all()) {
       try {
         await this.push(record.postId, epoch)

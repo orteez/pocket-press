@@ -1,7 +1,7 @@
 import type { AccessToken, Publication } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
-import { cachedAdmin, refreshAdmin } from "./adminCache.ts"
+import { cachedAdmin, cachedOwner, refreshAdmin } from "./adminCache.ts"
 import { api, AuthProblem } from "./api.ts"
 import { ago } from "./ago.ts"
 import { download, markdownOf, wordsIn, wordsLabel } from "./postText.ts"
@@ -17,11 +17,12 @@ interface Stats {
 const memberSince = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "long", year: "numeric" })
 
 /** Who is signed in, what they've written, and the ways out: export and sign out. */
-export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onDeleted, onBack, onBlog, onAssistants, onInbox, onSettings, onSignOut }: {
+export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUsers, onDeleted, onBack, onBlog, onAssistants, onInbox, onSettings, onSignOut }: {
   ai: boolean
   onSettings: () => void
   onInvites: () => void
   onReports: () => void
+  onUsers: () => void
   /** The server erased the account: wipe this device and show sign-in. */
   onDeleted: () => void
   memberSinceIso: string
@@ -31,13 +32,15 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onDele
   onInbox: () => void
   onSignOut: () => void
 }) => {
-  const { email, store } = useAccount()
+  const { email, store, ghost } = useAccount()
   const status = useEngineStatus()
   const [stats, setStats] = useState<Stats | null>(null)
   /** From the server: null while unknown or offline. */
   const [published, setPublished] = useState<ReadonlyArray<Publication> | null>(null)
   /** Whether the Invites row shows: the server decides, and the last answer is remembered so the row never pops in. */
   const [admin, setAdmin] = useState(() => cachedAdmin(email) === true)
+  /** The owner gets god mode. */
+  const [owner, setOwner] = useState(() => cachedOwner(email))
   /** Pending invites, once the server has said. */
   const [pendingInvites, setPendingInvites] = useState<number | null>(null)
   const [tokens, setTokens] = useState<ReadonlyArray<AccessToken> | null>(null)
@@ -65,6 +68,7 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onDele
     void refreshAdmin(email).then((yes) => {
       if (!live || yes === null) return
       setAdmin(yes)
+      setOwner(cachedOwner(email))
       if (yes) api.listInvites().then((list) => live && list && setPendingInvites(list.filter((i) => i.usedAt === undefined && Date.parse(i.expiresAt) > Date.now()).length), () => {})
     })
     if (ai) api.listTokens().then((t) => live && setTokens(t), () => {})
@@ -154,6 +158,7 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onDele
           <li><button type="button" onClick={onInbox}>Inbox <span className="menu-hint">{stats ? `${stats.fragments} waiting` : ""}</span></button></li>
           {ai && <li><button type="button" onClick={onAssistants}>Assistants <span className="menu-hint">{tokens ? `${tokens.length} connected` : "AI over MCP"}</span></button></li>}
           {admin && <li><button type="button" onClick={onInvites}>Invites <span className="menu-hint">{pendingInvites === null ? "" : `${pendingInvites} pending`}</span></button></li>}
+          {owner && !ghost && <li><button type="button" onClick={onUsers}>God mode <span className="menu-hint">view any account, read-only</span></button></li>}
           {admin && <li><button type="button" onClick={onReports}>Reports <span className="menu-hint">blogs readers flagged</span></button></li>}
           <li><button type="button" onClick={onSettings}>Settings <span className="menu-hint">{ai ? "AI on" : "AI off"}</span></button></li>
         </ul>
@@ -170,6 +175,7 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onDele
         </div>
         {problem && !confirming && <p className="form-error" role="alert">{problem}</p>}
 
+        {!ghost && <>
         <button type="button" className="secondary-btn sign-out-btn" onClick={onSignOut}>Sign out</button>
 
         <h2 className="section-title">Delete your account</h2>
@@ -189,6 +195,8 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onDele
             </div>
           </form>
         )}
+
+        </>}
 
         <p className="legal-note"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
       </main>

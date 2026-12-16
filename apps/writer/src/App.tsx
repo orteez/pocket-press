@@ -6,6 +6,7 @@ import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
 import { registerScreen } from "./transition.ts"
 import { SignIn } from "./SignIn.tsx"
+import { GhostBanner } from "./GhostBanner.tsx"
 import { flushUndos, ToastHost } from "./Toast.tsx"
 import { AccountProvider } from "./account.tsx"
 import { LocalStore } from "./local/store.ts"
@@ -108,6 +109,7 @@ const blog = onDemand(() => import("./BlogScreen.tsx").then((m) => m.BlogScreen)
 const account = onDemand(() => import("./AccountScreen.tsx").then((m) => m.AccountScreen))
 const settings = onDemand(() => import("./SettingsScreen.tsx").then((m) => m.SettingsScreen))
 const invites = onDemand(() => import("./InvitesScreen.tsx").then((m) => m.InvitesScreen))
+const users = onDemand(() => import("./UsersScreen.tsx").then((m) => m.UsersScreen))
 const reports = onDemand(() => import("./ReportsScreen.tsx").then((m) => m.ReportsScreen))
 const inbox = onDemand(() => import("./Inbox.tsx").then((m) => m.Inbox))
 const capture = onDemand(() => import("./Capture.tsx").then((m) => m.Capture))
@@ -117,6 +119,7 @@ registerScreen("blog", blog.load)
 registerScreen("account", account.load)
 registerScreen("settings", settings.load)
 registerScreen("invites", invites.load)
+registerScreen("users", users.load)
 registerScreen("reports", reports.load)
 registerScreen("inbox", inbox.load)
 registerScreen("capture", capture.load)
@@ -126,13 +129,14 @@ const BlogScreen = blog.Screen
 const AccountScreen = account.Screen
 const SettingsScreen = settings.Screen
 const InvitesScreen = invites.Screen
+const UsersScreen = users.Screen
 const ReportsScreen = reports.Screen
 const Inbox = inbox.Screen
 const Capture = capture.Screen
 
 /** Fetch the other screens once the list is up and the phone is idle (and cache them for offline). */
 const prefetchScreens = () => {
-  const go = () => void Promise.all([editor, assistants, blog, account, settings, invites, reports, inbox, capture].map((x) => x.load().catch(() => {})))
+  const go = () => void Promise.all([editor, assistants, blog, account, settings, invites, reports, users, inbox, capture].map((x) => x.load().catch(() => {})))
   // Not right at launch: parsing the editor would compete with the first taps. A couple of seconds in,
   // when the phone is idle, is soon enough for anyone who opens a post.
   setTimeout(() => ("requestIdleCallback" in window ? window.requestIdleCallback(go, { timeout: 4000 }) : go()), 2000)
@@ -180,7 +184,9 @@ export const App = () => {
   useEffect(() => {
     prefetchScreens()
     void start().then((a) => {
-      if (a.state === "signedIn") localStorage.setItem(ME, JSON.stringify(a.user))
+      // A god-mode view is never remembered as "who was signed in here".
+      if (a.state === "signedIn" && a.user.ghost) { /* keep the owner's own cached identity out of it */ }
+      else if (a.state === "signedIn") localStorage.setItem(ME, JSON.stringify(a.user))
       else localStorage.removeItem(ME)
       setAuth(a)
     })
@@ -217,7 +223,8 @@ export const App = () => {
   const toList = () => navigate({ kind: "list" })
   const toInbox = () => navigate({ kind: "inbox" })
   return (
-    <AccountProvider key={user.email} email={user.email}>
+    <AccountProvider key={`${user.ghost ? "ghost~" : ""}${user.email}`} email={user.email} ghost={user.ghost !== undefined}>
+      {user.ghost && <GhostBanner email={user.email} by={user.ghost.by} expiresAt={user.ghost.expiresAt} />}
       <Suspense fallback={<div className="app" />}>
       {route.kind === "post" ? (
         <EditorScreen key={route.postId} postId={route.postId} onBack={toList} />
@@ -225,6 +232,8 @@ export const App = () => {
         <SettingsScreen ai={ai} onAi={setAi} onBack={toList} />
       ) : route.kind === "invites" ? (
         <InvitesScreen onBack={() => navigate({ kind: "account" })} />
+      ) : route.kind === "users" ? (
+        <UsersScreen onBack={() => navigate({ kind: "account" })} />
       ) : route.kind === "reports" ? (
         <ReportsScreen onBack={() => navigate({ kind: "account" })} />
       ) : route.kind === "assistants" ? (
@@ -236,6 +245,7 @@ export const App = () => {
           onSettings={() => navigate({ kind: "settings" })}
           onInvites={() => navigate({ kind: "invites" })}
           onReports={() => navigate({ kind: "reports" })}
+          onUsers={() => navigate({ kind: "users" })}
           onDeleted={() => void leave(false)}
           onBlog={() => navigate({ kind: "blog" })}
           onAssistants={() => navigate({ kind: "assistants" })}
