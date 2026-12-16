@@ -394,3 +394,15 @@ html[data-nav=back]::view-transition-old(root) { animation-direction: reverse; a
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
   /* A 1ms duration on every element would also animate the editor frame's top and height (the default transition-property is all): the toolbar would trail the keyboard. */
   .editor-frame, .editor-frame * { transition-property: none !important; } }
+
+/* Legal links, the delete-account panel, and the admin's reports. */
+.legal-note { margin: 20px 0 4px; font: 0.8rem/1.5 system-ui, -apple-system, sans-serif; color: var(--muted); text-align: center; }
+.legal-note a { color: inherit; display: inline-block; padding: 12px 6px; }
+.danger-text { color: #b91c1c; }
+.delete-panel { display: flex; flex-direction: column; gap: 8px; }
+.report-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.report-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font: 0.95rem/1.45 system-ui, -apple-system, sans-serif; }
+.report-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.report-head .menu-hint { margin-left: auto; }
+.report-details { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+.report-down { color: #b91c1c; font-weight: 600; margin: 6px 0 0; }

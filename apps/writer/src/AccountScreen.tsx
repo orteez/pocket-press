@@ -2,7 +2,7 @@ import type { AccessToken, Publication } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { cachedAdmin, refreshAdmin } from "./adminCache.ts"
-import { api } from "./api.ts"
+import { api, AuthProblem } from "./api.ts"
 import { ago } from "./ago.ts"
 import { download, markdownOf, wordsIn, wordsLabel } from "./postText.ts"
 
@@ -17,10 +17,13 @@ interface Stats {
 const memberSince = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "long", year: "numeric" })
 
 /** Who is signed in, what they've written, and the ways out: export and sign out. */
-export const AccountScreen = ({ memberSinceIso, ai, onInvites, onBack, onBlog, onAssistants, onInbox, onSettings, onSignOut }: {
+export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onDeleted, onBack, onBlog, onAssistants, onInbox, onSettings, onSignOut }: {
   ai: boolean
   onSettings: () => void
   onInvites: () => void
+  onReports: () => void
+  /** The server erased the account: wipe this device and show sign-in. */
+  onDeleted: () => void
   memberSinceIso: string
   onBack: () => void
   onBlog: () => void
@@ -38,6 +41,10 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onBack, onBlog, o
   /** Pending invites, once the server has said. */
   const [pendingInvites, setPendingInvites] = useState<number | null>(null)
   const [tokens, setTokens] = useState<ReadonlyArray<AccessToken> | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const [typed, setTyped] = useState("")
+  const [deleting, setDeleting] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
@@ -74,6 +81,29 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onBack, onBlog, o
       })), null, 2))
     } else {
       download(`pocketpress-${day}.md`, "text/markdown", posts.map((r) => markdownOf(r)).join("\n---\n\n"))
+    }
+  }
+
+  /** Everything the server holds, as one JSON file. */
+  const downloadServerCopy = async () => {
+    setProblem(null)
+    try {
+      const data = await api.exportAccount()
+      download(`pocketpress-account-${new Date().toISOString().slice(0, 10)}.json`, "application/json", JSON.stringify(data, null, 2))
+    } catch {
+      setProblem("Can't reach the server. Connect to download your data.")
+    }
+  }
+
+  const deleteAccount = async () => {
+    setDeleting(true)
+    setProblem(null)
+    try {
+      await api.deleteAccount(typed.trim())
+      onDeleted()
+    } catch (err) {
+      setProblem(err instanceof AuthProblem ? err.message : "Can't reach the server. Nothing was deleted; try again when you're online.")
+      setDeleting(false)
     }
   }
 
@@ -124,6 +154,7 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onBack, onBlog, o
           <li><button type="button" onClick={onInbox}>Inbox <span className="menu-hint">{stats ? `${stats.fragments} waiting` : ""}</span></button></li>
           {ai && <li><button type="button" onClick={onAssistants}>Assistants <span className="menu-hint">{tokens ? `${tokens.length} connected` : "AI over MCP"}</span></button></li>}
           {admin && <li><button type="button" onClick={onInvites}>Invites <span className="menu-hint">{pendingInvites === null ? "" : `${pendingInvites} pending`}</span></button></li>}
+          {admin && <li><button type="button" onClick={onReports}>Reports <span className="menu-hint">blogs readers flagged</span></button></li>}
           <li><button type="button" onClick={onSettings}>Settings <span className="menu-hint">{ai ? "AI on" : "AI off"}</span></button></li>
         </ul>
 
@@ -134,7 +165,32 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onBack, onBlog, o
           <button type="button" className="secondary-btn" onClick={() => void exportAll("json")}>Export JSON</button>
         </div>
 
+        <div className="export-row">
+          <button type="button" className="secondary-btn" onClick={() => void downloadServerCopy()}>Download everything we hold</button>
+        </div>
+        {problem && !confirming && <p className="form-error" role="alert">{problem}</p>}
+
         <button type="button" className="secondary-btn sign-out-btn" onClick={onSignOut}>Sign out</button>
+
+        <h2 className="section-title">Delete your account</h2>
+        {!confirming ? (
+          <button type="button" className="secondary-btn danger-text" onClick={() => { setConfirming(true); setTyped(""); setProblem(null) }}>Delete my account…</button>
+        ) : (
+          <form className="delete-panel" onSubmit={(e) => { e.preventDefault(); if (typed.trim().toLowerCase() === email) void deleteAccount() }}>
+            <p className="account-note">This erases your account, every post and note, your blog and its address, and your settings, here and on the server. Published posts disappear from the web. It can't be undone. Download your data first if you want a copy.</p>
+            <label className="field">
+              <span>Type {email} to confirm</span>
+              <input type="email" autoComplete="off" autoCapitalize="none" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            </label>
+            {problem && <p className="form-error" role="alert">{problem}</p>}
+            <div className="export-row">
+              <button type="button" className="secondary-btn" onClick={() => setConfirming(false)} disabled={deleting}>Cancel</button>
+              <button type="submit" className="primary-btn danger-btn" disabled={deleting || typed.trim().toLowerCase() !== email}>{deleting ? "Deleting…" : "Delete everything"}</button>
+            </div>
+          </form>
+        )}
+
+        <p className="legal-note"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
       </main>
     </div>
   )

@@ -29,6 +29,7 @@ export const fragmentStorePg = Layer.effect(
             return stored
           })
         ),
+      purge: (ownerId) => Effect.asVoid(db.query("delete from fragments where owner_id = $1", [ownerId])),
       remove: (ownerId, fragmentId) => Effect.asVoid(db.query("delete from fragments where fragment_id = $1 and owner_id = $2", [fragmentId, ownerId]))
     })
   })

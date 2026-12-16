@@ -1,4 +1,5 @@
 import { Context, Schema } from "effect"
+import { NoSuchBlog, ReportView } from "./compliance.ts"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema, HttpApiSecurity } from "effect/http-api"
 
 export const User = Schema.Struct({
@@ -220,6 +221,19 @@ export class AdminApi extends HttpApiGroup.make("admin")
       params: { inviteId: Schema.String },
       success: HttpApiSchema.NoContent,
       error: NotAdmin
+    }),
+    HttpApiEndpoint.get("listReports", "/reports", { success: Schema.Array(ReportView), error: NotAdmin }),
+    HttpApiEndpoint.post("resolveReport", "/reports/:reportId/resolve", {
+      params: { reportId: Schema.String },
+      success: HttpApiSchema.NoContent,
+      error: NotAdmin
+    }),
+    /** Take a blog off the web (or put it back). Its writer's drafts and account are untouched. */
+    HttpApiEndpoint.put("takeDown", "/blogs/:handle/takedown", {
+      params: { handle: Schema.String },
+      payload: Schema.Struct({ takenDown: Schema.Boolean }),
+      success: HttpApiSchema.NoContent,
+      error: [NotAdmin, NoSuchBlog]
     })
   )
   .middleware(Authentication)

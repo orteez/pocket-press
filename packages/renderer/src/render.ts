@@ -104,6 +104,8 @@ export interface BlogInfo {
   readonly url: string
   /** Show the small "Made with PocketPress" line (free tier). */
   readonly branding?: boolean
+  /** Where a reader reports this page (the app's report form). Shown as a link in the footer. */
+  readonly reportUrl?: string
 }
 
 export interface PostInfo {
@@ -176,7 +178,7 @@ ${o.description ? `<meta name="description" content="${escapeHtml(o.description)
 <div class="wrap">
 <header class="site"><a class="site-title" href="${escapeHtml(l.home)}">${escapeHtml(o.blog.title)}</a><a class="site-feed" href="${escapeHtml(l.feed)}">RSS</a></header>
 ${o.body}
-<footer class="foot">© ${escapeHtml(o.blog.title)}${o.blog.branding === false ? "" : ` · Made with PocketPress`}</footer>
+<footer class="foot">© ${escapeHtml(o.blog.title)}${o.blog.branding === false ? "" : ` · Made with PocketPress`}${o.blog.reportUrl ? ` · <a href="${escapeHtml(o.blog.reportUrl)}" rel="nofollow">Report</a>` : ""}</footer>
 </div>
 </body>
 </html>

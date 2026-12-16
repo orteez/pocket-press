@@ -66,6 +66,14 @@ export const MIGRATIONS: ReadonlyArray<string> = [
     expires_at bigint not null, used_at text
   );
   create index invites_email on invites (email);
+  `,
+  `
+  create table reports (
+    report_id text primary key, handle text not null, post_slug text, reason text not null, details text not null,
+    contact text, created_at text not null, resolved_at text
+  );
+  create index reports_created on reports (created_at desc);
+  create table takedowns (user_id text primary key, handle text not null, created_at text not null);
   `
 ]
 

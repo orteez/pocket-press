@@ -46,6 +46,8 @@ export interface PublishingShape {
   readonly unpublish: (userId: string, postId: string) => Effect.Effect<void>
   /** The post was deleted: forget it and its revisions. */
   readonly forget: (userId: string, postId: string) => Effect.Effect<void>
+  /** The account is being deleted: the blog, its address, series and every publication go, and the address is free again. */
+  readonly purge: (userId: string) => Effect.Effect<void>
   /** The writer's live posts, newest first (by first publish). */
   readonly listLive: (userId: string) => Effect.Effect<ReadonlyArray<Published>>
   readonly liveBySlug: (userId: string, slug: string) => Effect.Effect<Option.Option<Published>>
@@ -174,6 +176,14 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
       forget: (userId, postId) =>
         Effect.sync(() => {
           if (posts.get(postId)?.userId === userId) posts.delete(postId)
+        }),
+      purge: (userId) =>
+        Effect.sync(() => {
+          const blog = blogs.get(userId)
+          if (blog && handles.get(blog.handle) === userId) handles.delete(blog.handle)
+          blogs.delete(userId)
+          seriesByUser.delete(userId)
+          for (const [id, e] of posts) if (e.userId === userId) posts.delete(id)
         }),
       listLive: (userId) => Effect.sync(() => live(userId)),
       liveBySlug: (userId, slug) => Effect.sync(() => Option.fromNullishOr(live(userId).find((p) => p.publication.slug === slug)))

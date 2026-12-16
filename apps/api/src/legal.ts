@@ -1,0 +1,133 @@
+import { MAX_REPORT_DETAILS, REPORT_REASONS, type ReportReason } from "@pocketpress/schema"
+import { Config, Effect, Layer, Option } from "effect"
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { Moderation } from "./Moderation.ts"
+
+/**
+ * The pages a service owes its readers: Terms, Privacy, and the form for reporting a blog.
+ * Server-rendered and script-free, so they work for anyone with a link (a reader who has never
+ * signed in, a search engine, a regulator) and never depend on the app having loaded.
+ *
+ * THE TERMS AND PRIVACY TEXT IS A DRAFT, written from what the code actually does. It has not
+ * been reviewed by a lawyer, says so on the page, and must be before real people rely on it.
+ */
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+
+/** When the draft text last changed. Update it with the text. */
+export const LEGAL_UPDATED = "2026-12-16"
+
+const CSS = `
+:root{color-scheme:light dark;--bg:#fbfaf8;--fg:#1c1917;--muted:#57534e;--line:#e7e5e4;--accent:#9a3412}
+@media(prefers-color-scheme:dark){:root{--bg:#171513;--fg:#f5f5f4;--muted:#a8a29e;--line:#2e2a27;--accent:#fdba74}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 Georgia,serif}
+main{max-width:40rem;margin:0 auto;padding:24px 20px 64px}
+h1{font:700 1.7rem/1.2 system-ui,sans-serif;margin:.4em 0}h2{font:650 1.15rem/1.3 system-ui,sans-serif;margin:1.8em 0 .3em}
+a{color:var(--accent)}nav{font:.9rem system-ui,sans-serif;display:flex;gap:16px;flex-wrap:wrap;color:var(--muted)}
+.draft{border:1px solid var(--accent);border-radius:10px;padding:10px 14px;font:.9rem/1.45 system-ui,sans-serif;margin:16px 0}
+.muted{color:var(--muted);font:.9rem system-ui,sans-serif}
+label{display:block;font:600 .9rem system-ui,sans-serif;margin:16px 0 4px}
+input,select,textarea{width:100%;font:inherit;font-size:1rem;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit}
+textarea{min-height:9rem}button{font:600 1rem system-ui,sans-serif;padding:12px 20px;margin-top:20px;border:0;border-radius:10px;background:var(--accent);color:var(--bg);min-height:44px}
+.hp{position:absolute;left:-9999px;height:0;overflow:hidden}`
+
+const shell = (title: string, body: string, status = 200) =>
+  HttpServerResponse.text(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body><main>
+<nav><a href="/">PocketPress</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>${body}</main></body></html>`,
+    { status, contentType: "text/html; charset=utf-8", headers: { "cache-control": "no-cache" } }
+  )
+
+interface Who { readonly company: string; readonly contact: string }
+
+const draftNotice = `<p class="draft"><strong>Draft.</strong> This text describes what PocketPress does today. It has not been reviewed by a lawyer yet and is not final. Anything in [square brackets] is still to be filled in.</p>`
+
+const terms = ({ company, contact }: Who) => `<h1>Terms of Service</h1><p class="muted">Last updated ${LEGAL_UPDATED}</p>${draftNotice}
+<p>These terms are between you and ${esc(company)} ("we", "us"), who run PocketPress. By creating an account or using the service you agree to them.</p>
+<h2>Your account</h2><p>You must be at least 16 and able to form a binding contract. Keep your sign-in methods to yourself; what happens under your account is on you. Tell us at ${esc(contact)} if you think someone else has got in.</p>
+<h2>Your writing is yours</h2><p>You keep all rights to what you write. You give us permission to store it, process it, and show it to the people you choose: on your own devices, and, for posts you publish, to anyone on your public blog. That permission ends when you delete the content or your account, except for copies in short-lived backups.</p>
+<h2>What you can't publish</h2><p>Nothing illegal; nothing that infringes someone else's copyright or other rights; nothing that sexualizes children (we report that to the authorities); no harassment, threats, or doxxing; no spam, scams, phishing or malware. We may remove content or take a blog down, with or without notice, if we think these rules are broken or the law requires it. A reader can report a blog from the "Report" link at the bottom of any blog page.</p>
+<h2>Copyright complaints</h2><p>If you believe a blog here infringes your copyright, use the report form and choose "copyright", or write to our designated agent: ${esc(contact)} [designated agent registration pending]. Please include what work was copied, where it appears, your contact details, a statement that you believe in good faith the use is not authorized, and a statement, under penalty of perjury, that the notice is accurate and that you're the owner or authorized to act for them. We remove infringing material when properly notified, and we end the accounts of writers who repeatedly infringe.</p>
+<h2>AI features</h2><p>PocketPress can connect assistants (such as Claude) to your drafts through access tokens you create. They are off unless you set them up and you can switch them off in Settings. Text an assistant writes is marked as theirs in the version history. You decide what is published. Assistant output may be wrong or resemble existing work; check it before you publish.</p>
+<h2>Our service</h2><p>The service is provided "as is". It is early software: keep your own copy of anything you can't afford to lose (Account, then "Download my data"). We may change or stop features, and we'll try to give notice before ending the service. To the extent the law allows, we are not liable for indirect or consequential losses, and our total liability is limited to what you paid us in the last 12 months [or $100 if nothing]. Nothing in these terms limits liability that can't be limited by law.</p>
+<h2>Ending things</h2><p>You can delete your account at any time (Account, then "Delete my account"); that erases your content. We can suspend or end accounts that break these terms.</p>
+<h2>Law and courts</h2><p>California law governs these terms, and disputes go to the state and federal courts in [county], California, unless the law gives you the right to go elsewhere.</p>
+<h2>Changes and contact</h2><p>If we change these terms in a way that matters, we'll tell you in the app or by email before it applies. Questions: ${esc(contact)}.</p>`
+
+const privacy = ({ company, contact }: Who) => `<h1>Privacy Policy</h1><p class="muted">Last updated ${LEGAL_UPDATED}</p>${draftNotice}
+<p>${esc(company)} runs PocketPress. This explains what we collect, why, who else handles it, and what you can do about it.</p>
+<h2>What we collect</h2>
+<p><strong>Your email address</strong>, to sign you in and to reach you about your account. <strong>Your password</strong>, if you set one, only as a salted scrypt hash: we can't read it. If you sign in with Google or Apple we receive your verified email address from them, and nothing else.</p>
+<p><strong>Your writing</strong>: posts (every block and its versions, including text written by an assistant), inbox notes, tags, and your blog's name, address, theme and series. <strong>Your settings</strong> (for example whether AI is on) and the <strong>names of assistant tokens</strong> you create (the tokens themselves are stored only as hashes).</p>
+<p><strong>Technical data</strong>: a session cookie that keeps you signed in, and our server's normal request logs (time, address requested, your IP address, device type), which we keep to run and secure the service.</p>
+<p>We don't use advertising or analytics trackers, we don't load third-party scripts, fonts or images, and we set no cookies other than the session cookie. We do not sell or share your personal information for advertising. We don't respond to "Do Not Track" signals differently, because we don't track you across sites.</p>
+<h2>Who handles it for us</h2><p>Hosting and database: Railway (servers) and Neon (database), in the United States. Email: [email provider, once chosen]. If you connect an assistant, whatever that assistant reads is processed under that provider's terms; you choose whether to connect one. We share information if the law requires it, or to protect people from harm.</p>
+<h2>What's public</h2><p>Only what you publish. A published post, your blog's name and description, and its address are visible to anyone, and search engines may keep copies. Drafts and the inbox are private to your account.</p>
+<h2>How long we keep it</h2><p>While your account exists. When you delete your account we erase your account, writing, blog and settings from our database straight away; copies in database backups expire within [30 days]. We keep reports about blogs (and what we did about them) as a record, and server logs for [30 days].</p>
+<h2>Your choices</h2><p><strong>See and download your data:</strong> Account, then "Download my data" gives you a file with everything we hold. <strong>Delete it:</strong> Account, then "Delete my account". <strong>Correct it:</strong> edit it in the app. <strong>Ask us anything</strong> about your data, or tell us you want something changed: ${esc(contact)}. California residents have the right to know, delete, correct, and opt out of sale or sharing of personal information; we don't sell or share it, and we don't treat you differently for asking. People in the EU or UK have similar rights and may complain to their data protection authority.</p>
+<h2>Children</h2><p>PocketPress is not for children under 16 and we don't knowingly collect their information. If you think a child has an account, tell us and we'll delete it.</p>
+<h2>Security</h2><p>Traffic is encrypted, passwords and tokens are hashed, and sessions can be ended. No system is perfectly secure. If something we hold about you is exposed we will tell you, and the authorities where the law requires, within the time it requires.</p>
+<h2>Changes</h2><p>We'll update this page and its date when things change, and tell you in the app if the change matters.</p>`
+
+const REASON_LABEL: Record<ReportReason, string> = {
+  copyright: "It copies my work (copyright)", illegal: "It is illegal or harms children", abuse: "Harassment, threats or hate",
+  spam: "Spam, scam, phishing or malware", other: "Something else"
+}
+
+const form = (blog: string, page: string, error?: string) => `<h1>Report a blog</h1>
+<p class="muted">Tell us what's wrong and we'll look at it. You don't need an account. For copyright, please say what was copied and where your original is, and give a way to reach you.</p>
+${error ? `<p class="draft" role="alert">${esc(error)}</p>` : ""}
+<form method="post" action="/report">
+<label for="blog">Blog address (the name after @, or before the first dot)</label><input id="blog" name="blog" required maxlength="60" value="${esc(blog)}" autocapitalize="none" autocomplete="off">
+<label for="page">Page (optional)</label><input id="page" name="page" maxlength="200" value="${esc(page)}" autocapitalize="none" autocomplete="off">
+<label for="reason">What's the problem?</label><select id="reason" name="reason">${REPORT_REASONS.map((r) => `<option value="${r}">${esc(REASON_LABEL[r])}</option>`).join("")}</select>
+<label for="details">Details</label><textarea id="details" name="details" maxlength="${MAX_REPORT_DETAILS}" required></textarea>
+<label for="contact">How can we reach you? (optional, but we can't ask questions without it)</label><input id="contact" name="contact" maxlength="200" autocomplete="email">
+<div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
+<button type="submit">Send report</button></form>`
+
+/** A rolling window of report submissions per client, so the form can't be used to flood the admins. */
+const WINDOW_MS = 15 * 60_000
+const PER_CLIENT = 5
+const TOTAL = 60
+const sent: Array<{ who: string; at: number }> = []
+const allowed = (who: string, now: number): boolean => {
+  while (sent.length > 0 && sent[0]!.at <= now - WINDOW_MS) sent.shift()
+  if (sent.length >= TOTAL || sent.filter((s) => s.who === who).length >= PER_CLIENT) return false
+  sent.push({ who, at: now })
+  return true
+}
+
+export const LegalRoutes = Layer.mergeAll(
+  HttpRouter.use(Effect.fnUntraced(function* (router) {
+    const company = (yield* Config.String("LEGAL_NAME").pipe(Config.withDefault("[company name]")))
+    const contact = (yield* Config.String("CONTACT_EMAIL").pipe(Config.withDefault("[contact email]")))
+    const who: Who = { company, contact }
+    const moderation = yield* Moderation
+    yield* router.add("GET", "/terms", Effect.sync(() => shell("Terms of Service · PocketPress", terms(who))))
+    yield* router.add("GET", "/privacy", Effect.sync(() => shell("Privacy Policy · PocketPress", privacy(who))))
+    yield* router.add("GET", "/report", Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest
+      const q = URL.parse(request.url, "http://x")?.searchParams
+      return shell("Report a blog · PocketPress", form(q?.get("blog") ?? "", q?.get("page") ?? ""))
+    }))
+    yield* router.add("POST", "/report", Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest
+      const body = new URLSearchParams((yield* request.text).slice(0, 20_000))
+      const field = (k: string, max: number) => (body.get(k) ?? "").trim().slice(0, max)
+      const handle = field("blog", 60).replace(/^@/, "").toLowerCase()
+      const reason = REPORT_REASONS.find((r) => r === body.get("reason")) ?? "other"
+      const details = field("details", MAX_REPORT_DETAILS)
+      const page = field("page", 200).replace(/^\/+/, "")
+      const contact = field("contact", 200)
+      // A bot fills in the field a person can't see: say thanks and keep nothing.
+      if (field("website", 10) !== "") return shell("Thank you · PocketPress", `<h1>Thank you</h1><p>We've received your report.</p>`)
+      if (handle === "" || details === "") return shell("Report a blog · PocketPress", form(handle, page, "Say which blog and what the problem is."), 400)
+      const client = (request.headers["x-forwarded-for"] ?? request.remoteAddress.pipe(Option.getOrElse(() => "unknown"))).toString().split(",")[0]!.trim()
+      if (!allowed(client, Date.now())) {
+        return shell("Report a blog · PocketPress", `<h1>Too many reports</h1><p>Please try again in a few minutes.</p>`, 429)
+      }
+      yield* moderation.report({ handle, reason, details, ...(page ? { postSlug: page } : {}), ...(contact ? { contact } : {}) })
+      return shell("Thank you · PocketPress", `<h1>Thank you</h1><p>We've received your report and will look at it. If you gave a way to reach you, we may write to you.</p>`)
+    }))
+  }))
+)
