@@ -4,6 +4,7 @@ import { ago, useMinute } from "./ago.ts"
 import { fragmentUnsynced, type FragmentRecord } from "./local/store.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
 import { undoable } from "./Toast.tsx"
+import { lastRows, useScrollRestore } from "./useScrollRestore.ts"
 
 /**
  * Fragments waiting to be shaped into posts. Tap one to edit it; select some and "Start a post"
@@ -15,9 +16,10 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
   onEdit: (fragmentId: string) => void
   onOpenPost: (postId: string) => void
 }) => {
-  const { store, engine } = useAccount()
+  const { store, engine, email } = useAccount()
   const status = useEngineStatus()
-  const [stored, setFragments] = useState<ReadonlyArray<FragmentRecord> | null>(null)
+  const [readRows, writeRows] = lastRows<ReadonlyArray<FragmentRecord>>(store, "fragments")
+  const [stored, setFragments] = useState<ReadonlyArray<FragmentRecord> | null>(readRows)
   /** Fragments deleted a moment ago: gone from view, still in the store until the Undo runs out. */
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
   const fragments = useMemo(() => (stored && hidden.size > 0 ? stored.filter((f) => !hidden.has(f.fragmentId)) : stored), [stored, hidden])
@@ -27,6 +29,7 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
   useEffect(() => {
     const refresh = () => {
       void store.fragments().then((all) => {
+        writeRows(all)
         setFragments(all)
         // Forget selections of fragments that went away (deleted or used on another phone).
         setSelected((s) => new Set([...s].filter((id) => all.some((f) => f.fragmentId === id && f.usedIn === null))))
@@ -43,6 +46,7 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
     }
   }, [store, engine])
 
+  useScrollRestore(`inbox.${email}`, fragments !== null)
   const waiting = fragments?.filter((f) => f.usedIn === null) ?? []
   const used = fragments?.filter((f) => f.usedIn !== null) ?? []
 

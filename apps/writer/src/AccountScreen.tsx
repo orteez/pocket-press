@@ -1,6 +1,7 @@
 import type { AccessToken, Publication } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
+import { cachedAdmin, refreshAdmin } from "./adminCache.ts"
 import { api } from "./api.ts"
 import { ago } from "./ago.ts"
 import { download, markdownOf, wordsIn, wordsLabel } from "./postText.ts"
@@ -32,7 +33,9 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onBack, onBlog, o
   const [stats, setStats] = useState<Stats | null>(null)
   /** From the server: null while unknown or offline. */
   const [published, setPublished] = useState<ReadonlyArray<Publication> | null>(null)
-  /** Pending invites, or null when this isn't an admin (the server decides). */
+  /** Whether the Invites row shows: the server decides, and the last answer is remembered so the row never pops in. */
+  const [admin, setAdmin] = useState(() => cachedAdmin(email) === true)
+  /** Pending invites, once the server has said. */
   const [pendingInvites, setPendingInvites] = useState<number | null>(null)
   const [tokens, setTokens] = useState<ReadonlyArray<AccessToken> | null>(null)
 
@@ -52,10 +55,14 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onBack, onBlog, o
     }
     void load()
     api.listPublished().then((p) => live && setPublished(p), () => {})
-    api.isAdmin().then((admin) => admin ? api.listInvites() : null).then((list) => live && list && setPendingInvites(list.filter((i) => i.usedAt === undefined && Date.parse(i.expiresAt) > Date.now()).length), () => {})
+    void refreshAdmin(email).then((yes) => {
+      if (!live || yes === null) return
+      setAdmin(yes)
+      if (yes) api.listInvites().then((list) => live && list && setPendingInvites(list.filter((i) => i.usedAt === undefined && Date.parse(i.expiresAt) > Date.now()).length), () => {})
+    })
     if (ai) api.listTokens().then((t) => live && setTokens(t), () => {})
     return () => { live = false }
-  }, [store, ai])
+  }, [store, ai, email])
 
   const exportAll = async (format: "md" | "json") => {
     const posts = (await store.all()).filter((r) => !r.deleted).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
@@ -116,7 +123,7 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onBack, onBlog, o
           <li><button type="button" onClick={onBlog}>Blog <span className="menu-hint">name, address, theme, series</span></button></li>
           <li><button type="button" onClick={onInbox}>Inbox <span className="menu-hint">{stats ? `${stats.fragments} waiting` : ""}</span></button></li>
           {ai && <li><button type="button" onClick={onAssistants}>Assistants <span className="menu-hint">{tokens ? `${tokens.length} connected` : "AI over MCP"}</span></button></li>}
-          {pendingInvites !== null && <li><button type="button" onClick={onInvites}>Invites <span className="menu-hint">{pendingInvites} pending</span></button></li>}
+          {admin && <li><button type="button" onClick={onInvites}>Invites <span className="menu-hint">{pendingInvites === null ? "" : `${pendingInvites} pending`}</span></button></li>}
           <li><button type="button" onClick={onSettings}>Settings <span className="menu-hint">{ai ? "AI on" : "AI off"}</span></button></li>
         </ul>
 

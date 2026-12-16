@@ -20,6 +20,21 @@ const APPLE_LOGO = (
   </svg>
 )
 
+const STATUS_KEY = "pp.status"
+type Known = Pick<ServerStatus, "signIn" | "signUps">
+const readStatus = (): Known | null => {
+  try {
+    return JSON.parse(localStorage.getItem(STATUS_KEY) ?? "null") as Known | null
+  } catch {
+    return null
+  }
+}
+const saveStatus = (s: Known) => {
+  try {
+    localStorage.setItem(STATUS_KEY, JSON.stringify({ signIn: s.signIn, signUps: s.signUps }))
+  } catch {}
+}
+
 const MARK = (
   <svg viewBox="0 0 512 512" width="56" height="56" aria-hidden="true">
     <rect width="512" height="512" rx="112" fill="#c2410c" />
@@ -94,11 +109,14 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
   const [mode, setMode] = useState<Mode>("link")
   const [phase, setPhase] = useState<Phase>({ kind: "form" })
   const [error, setError] = useState<string | null>(null)
-  const [providers, setProviders] = useState<ServerStatus["signIn"]>([])
-  const [signUps, setSignUps] = useState<ServerStatus["signUps"]>("open")
+  // What the server offered last time, so a returning visitor sees the buttons at once; the
+  // first visit reserves their space (see `.social.is-pending`) rather than pushing the form down.
+  const [known, setKnown] = useState(() => readStatus())
   useEffect(() => {
-    api.status().then((s) => { setProviders(s.signIn); setSignUps(s.signUps) }, () => {})
+    api.status().then((s) => { saveStatus(s); setKnown({ signIn: s.signIn, signUps: s.signUps }) }, () => setKnown((k) => k ?? { signIn: [], signUps: "open" }))
   }, [])
+  const providers = known?.signIn ?? []
+  const signUps = known?.signUps ?? "open"
 
   const fail = (err: unknown) => {
     setError(err instanceof AuthProblem ? err.message : "Can't reach the server. Check your connection and try again.")
@@ -169,6 +187,7 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
         ) : (
           <form onSubmit={(e) => void submit(e)}>
             <h2 className="form-title">{mode === "create" ? "Create account" : "Sign in"}</h2>
+            {known === null && <div className="social is-pending" aria-hidden="true"><span className="social-btn" /><span className="social-btn" /><p className="or">&nbsp;</p></div>}
             {providers.length > 0 && (
               <div className="social">
                 {providers.includes("google") && <a className="social-btn" href="/api/auth/google/start">{GOOGLE_LOGO}Continue with Google</a>}
@@ -183,7 +202,7 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
                   : "New sign-ups are closed. If you already have an account, sign in as usual."}
               </p>
             )}
-            {providers.length === 0 && mode === "link" && <p>We'll email you a link. No password needed.</p>}
+            {known !== null && providers.length === 0 && mode === "link" && <p>We'll email you a link. No password needed.</p>}
             {mode === "create" && <p>Choose a password. We'll email a link to confirm it's you.</p>}
             <label className="field">
               <span>Email</span>
