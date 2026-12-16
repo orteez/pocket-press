@@ -391,4 +391,6 @@ html[data-nav=forward]::view-transition-new(root), html[data-nav=back]::view-tra
 html[data-nav=back]::view-transition-old(root) { animation-direction: reverse; animation-timing-function: cubic-bezier(.8,0,.8,.3); z-index: 1; }
 @keyframes pp-slide { from { transform: translateX(var(--x)); opacity: var(--o, 1); } }
 /* Nothing slides or fades; state changes still land (code waits on timers, not transitionend). */
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+  /* A 1ms duration on every element would also animate the editor frame's top and height (the default transition-property is all): the toolbar would trail the keyboard. */
+  .editor-frame, .editor-frame * { transition-property: none !important; } }

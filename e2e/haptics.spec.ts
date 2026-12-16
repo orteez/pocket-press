@@ -10,6 +10,7 @@ const asIos = async (page: import("@playwright/test").Page) => {
 test("the haptic switch appears on first use, is out of layout, and never takes focus or the selection", async ({ device }) => {
   const page = await device()
   await asIos(page)
+  await page.emulateMedia({ reducedMotion: "no-preference" }) // haptics are off under reduced motion, which the shared device sets
   await openList(page)
   await openPost(page, "Welcome")
   const editor = page.locator(".pp-editor .ProseMirror")
