@@ -96,6 +96,7 @@ export const migrate = (pool: pg.Pool) =>
   })
 
 export const makeDb = (pool: pg.Pool): DbShape => {
+  const broken = new Set<object>()
   const run = (client: { query: pg.Pool["query"] }): Query => (sql, params) =>
     Effect.promise(async () => (await client.query(sql, params as Array<unknown> | undefined)).rows)
   return {
@@ -104,15 +105,22 @@ export const makeDb = (pool: pg.Pool): DbShape => {
       Effect.acquireUseRelease(
         Effect.promise(async () => {
           const client = await pool.connect()
-          await client.query("begin")
+          try {
+            await client.query("begin")
+          } catch (err) {
+            // Never hand back (or lose) a connection that couldn't start: the pool would leak one per failure.
+            client.release(err instanceof Error ? err : true)
+            throw err
+          }
           return client
         }),
         (client) =>
           f(run(client as unknown as { query: pg.Pool["query"] })).pipe(
             Effect.tap(() => Effect.promise(() => client.query("commit"))),
-            Effect.onError(() => Effect.promise(() => client.query("rollback")))
+            Effect.onError(() => Effect.promise(() => client.query("rollback")).pipe(Effect.catchCause(() => Effect.sync(() => { broken.add(client) }))))
           ),
-        (client) => Effect.sync(() => client.release())
+        // A connection that couldn't roll back is in an unknown state: close it rather than reuse it.
+        (client) => Effect.sync(() => client.release(broken.delete(client) ? true : undefined))
       )
   }
 }
