@@ -1,6 +1,6 @@
 import { newId, nowIso } from "@pocketpress/editor/ids"
 import {
-  mergeBlocks, sameTags, type Block, type Fragment, type FragmentPayload, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
+  MAX_OPS_PER_SYNC, mergeBlocks, sameTags, type Block, type Fragment, type FragmentPayload, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
   type SyncResponse
 } from "@pocketpress/schema"
 import {
@@ -215,13 +215,25 @@ export class SyncEngine {
     const tagsChanged = !sameTags(tags, synced.tags ?? undefined)
     const archived = record.archived ?? false
     const archivedChanged = archived !== (synced.archived ?? false)
-    const { results, post } = await this.api.sync(postId, { order, ops, ...(titleChanged ? { title } : {}), ...(tagsChanged ? { tags } : {}), ...(archivedChanged ? { archived } : {}) })
+    // The server takes at most MAX_OPS_PER_SYNC ops a request: a long post goes in batches. Each
+    // batch carries the full order (the server ignores ids it doesn't have yet); the title, tags
+    // and archive flag ride on the first.
+    const meta = { ...(titleChanged ? { title } : {}), ...(tagsChanged ? { tags } : {}), ...(archivedChanged ? { archived } : {}) }
+    const batches = Math.max(1, Math.ceil(ops.length / MAX_OPS_PER_SYNC))
+    const results: SyncResponse["results"][number][] = []
+    let post: SyncResponse["post"] | undefined
+    for (let i = 0; i < batches; i++) {
+      const res = await this.api.sync(postId, { order, ops: ops.slice(i * MAX_OPS_PER_SYNC, (i + 1) * MAX_OPS_PER_SYNC), ...(i === 0 ? meta : {}) })
+      results.push(...res.results)
+      post = res.post
+    }
+    if (!post) return
     // The server's version goes up by one per sync that changed something. If it moved by
     // exactly that and everything was accepted, the server now holds just what we have, so
     // remember its version and skip downloading our own push. Anything else means another
     // device wrote too: keep the old version so the next pull fetches the post.
     const before = synced.remoteVersion ?? 0
-    const ownVersion = results.every((r) => r.status === "Accepted") && (post.version === before + 1 || post.version === synced.remoteVersion)
+    const ownVersion = batches === 1 && results.every((r) => r.status === "Accepted") && (post.version === before + 1 || post.version === synced.remoteVersion)
     const remoteVersion = ownVersion ? post.version : synced.remoteVersion
 
     const now = nowIso()

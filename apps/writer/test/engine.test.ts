@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto"
-import { PostNotFound, type Block, type PostDraft } from "@pocketpress/schema"
+import { MAX_OPS_PER_SYNC, PostNotFound, type Block, type PostDraft } from "@pocketpress/schema"
 import { Effect, Layer, ManagedRuntime, Option } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 import { FragmentStore } from "../../api/src/FragmentStore.ts"
@@ -105,6 +105,28 @@ describe("SyncEngine", () => {
     await engine.syncNow()
     expect((await store.get(id))!.tags).toEqual(["mine"])
     expect((await server.get(id))!.tags).toEqual(["mine"])
+  })
+
+  it("uploads a long post in batches the server accepts", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    // Like the real endpoint: a request over the cap is rejected outright.
+    const api: SyncApi = { ...real, sync: (id, req) => (req.ops.length > MAX_OPS_PER_SYNC ? Promise.reject(new Error("400")) : real.sync(id, req)) }
+    const engine = new SyncEngine(store, api)
+    const blocks = Array.from({ length: MAX_OPS_PER_SYNC * 2 + 7 }, (_, i) => block(`b${i}`, `line ${i}`))
+    const id = await store.create("Long", blocks)
+    await engine.syncNow()
+    expect(engine.status.connection).toBe("online")
+    expect((await server.get(id))!.blocks).toHaveLength(blocks.length)
+    expect((await server.get(id))!.blocks.map((b) => b.id)).toEqual(blocks.map((b) => b.id))
+    expect((await store.list())[0]).toMatchObject({ unsynced: false })
+    // Edit one block at each end: still fine, and nothing is left over.
+    const rec = (await store.get(id))!
+    await store.saveEdit(id, "Long", rec.blocks.map((b, i) => (i === 0 || i === blocks.length - 1 ? edit(b, "changed") : b)))
+    await engine.syncNow()
+    expect(texts((await server.get(id))!.blocks).filter((x) => x === "changed")).toHaveLength(2)
+    expect((await store.list())[0]).toMatchObject({ unsynced: false })
   })
 
   it("uploads a new post, then has nothing left to send", async () => {
