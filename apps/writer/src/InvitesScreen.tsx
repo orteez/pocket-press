@@ -24,9 +24,8 @@ export const InvitesScreen = ({ onBack }: { onBack: () => void }) => {
   const [admin, setAdmin] = useState<boolean | null>(null)
   const load = () =>
     api.isAdmin().then(
-      (yes) => (setAdmin(yes), yes ? api.listInvites().then((l) => setInvites(l ?? [])) : undefined),
-      () => setError("Can't reach the server. Connect to manage invites.")
-    )
+      (yes) => (setAdmin(yes), yes ? api.listInvites().then((l) => setInvites(l ?? [])) : undefined)
+    ).catch(() => setError("Can't reach the server. Connect to manage invites."))
   useEffect(() => {
     void load()
   }, [])
@@ -64,7 +63,7 @@ export const InvitesScreen = ({ onBack }: { onBack: () => void }) => {
       </div>
       <main className="page invites-screen">
         <h1>Invites</h1>
-        {admin === false ? <p className="account-note">Only an admin can manage invites.</p> : <>
+        {admin === null ? (error && <p className="form-error" role="alert">{error}</p>) : admin === false ? <p className="account-note">Only an admin can manage invites.</p> : <>
         <p className="account-note">PocketPress is by invitation. Someone you invite can create an account with that email, within 14 days. Anyone else is turned away.</p>
         <form onSubmit={(e) => void invite(e)}>
           <label className="field">

@@ -106,7 +106,7 @@ export const Assistants = ({ onBack }: { onBack: () => void }) => {
 
         <h2>Tokens</h2>
         {tokens === null ? (
-          <p className="loading-note">Loading…</p>
+          error ? null : <p className="loading-note">Loading…</p>
         ) : tokens.length === 0 ? (
           <p className="posts-empty">No assistants connected.</p>
         ) : (
