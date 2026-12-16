@@ -1,5 +1,6 @@
 import { newId, nowIso } from "@pocketpress/editor/ids"
 import { blockKey, excerptOf, mergeBlocks, normalizeTags, sameTags, type Block, type Fragment, type PostDraft } from "@pocketpress/schema"
+import { postProblem } from "./resilience.ts"
 import { deleteDb, done, openDb, request } from "./idb.ts"
 
 /** What this device last confirmed with the server for one post. */
@@ -114,6 +115,14 @@ export const paragraphsOf = (text: string): Array<Block> =>
     return { id: newId("b_"), type: "paragraph", variants: [{ id: vid, content: [{ text: line }], source: "human", createdAt: nowIso() }], activeId: vid, rev: 0 }
   })
 
+const safely = <T,>(f: () => T, fallback: T): T => {
+  try {
+    return f()
+  } catch {
+    return fallback
+  }
+}
+
 const dbName = (account: string) => `pocketpress:${account}`
 const POSTS = "posts"
 const META = "meta"
@@ -184,10 +193,15 @@ export class LocalStore {
   async list(): Promise<Array<ListEntry>> {
     return (await this.all())
       .filter((r) => !r.deleted)
-      .map((r) => ({
-        postId: r.postId, title: r.title, excerpt: excerptOf(r.blocks), tags: r.tags ?? [], archived: r.archived ?? false, updatedAt: r.updatedAt,
-        unsynced: hasUnsyncedChanges(r), local: r.synced.serverEpoch === null
-      }))
+      .map((r) => {
+        // A damaged or hostile record still gets a row (so it can be opened and deleted): never throw from here.
+        const bad = postProblem(r) !== null
+        return {
+          postId: r.postId, title: String(r.title ?? "").slice(0, 300), excerpt: bad ? "" : safely(() => excerptOf(r.blocks), ""), tags: Array.isArray(r.tags) ? r.tags.slice(0, 20) : [],
+          archived: r.archived ?? false, updatedAt: String(r.updatedAt ?? ""),
+          unsynced: bad ? false : safely(() => hasUnsyncedChanges(r), true), local: r.synced?.serverEpoch === null
+        }
+      })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
 

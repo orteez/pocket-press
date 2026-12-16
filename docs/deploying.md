@@ -113,3 +113,7 @@ The MIT license covers the code, not the PocketPress name: if you run a public i
 ## Per-account limits
 
 Quotas (posts, notes, bytes, revisions) are constants in `packages/schema/src/limits.ts`. Request rates per account can be tuned with environment variables, each a whole number: `WRITES_PER_MINUTE` (600), `READS_PER_MINUTE` (1800), `PUBLISHES_PER_MINUTE` (30), `EXPORTS_PER_HOUR` (6), `MCP_CALLS_PER_MINUTE` (120). Counts are kept in memory per process, so with N processes behind a balancer the real limit is up to N times higher.
+
+## When the server is busy or being deployed
+
+Phones back off by themselves (2 s doubling to 5 min, jittered) and obey a `Retry-After` header on 429 and 503 answers, so a rate limiter or a reverse proxy that is shedding load can slow every phone down by setting it. Any other 4xx on a post makes that post wait until it is edited. Nothing to configure.

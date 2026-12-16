@@ -3,9 +3,11 @@ import { DEFAULT_THEME, excerptOf, MAX_TITLE_LENGTH, sameTags, type Block, type 
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
+import { ErrorBoundary } from "./ErrorBoundary.tsx"
 import { AltSheet } from "./AltSheet.tsx"
 import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
 import { api } from "./api.ts"
+import { isQuotaError, postProblem } from "./local/resilience.ts"
 import { hasUnsyncedChanges, sameBlocks, type PostRecord } from "./local/store.ts"
 import { Preview } from "./Preview.tsx"
 import { LinkSheet } from "./LinkSheet.tsx"
@@ -51,7 +53,12 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
     }
   }, [engine, postId])
 
-  if (load.kind === "ready") return <PostEditor record={load.record} onBack={onBack} />
+  if (load.kind === "ready") {
+    const problem = postProblem(load.record)
+    return problem === null
+      ? <ErrorBoundary resetKey={postId} onBack={onBack} extra={<DeleteBroken postId={postId} onBack={onBack} />}><PostEditor record={load.record} onBack={onBack} /></ErrorBoundary>
+      : <CantShow postId={postId} reason={problem} onBack={onBack} />
+  }
   return (
     <div className="app">
       <div className="chrome">
@@ -72,11 +79,35 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
   )
 }
 
+/** Throw away a post that can't be opened (here, and on the server at the next sync). */
+const DeleteBroken = ({ postId, onBack }: { postId: string; onBack: () => void }) => {
+  const { store, engine } = useAccount()
+  return (
+    <button type="button" className="link-btn is-danger" onClick={() => void store.remove(postId).then(() => { engine.kick(); onBack() })}>Delete this post</button>
+  )
+}
+
+/** A post too big or too damaged to open: say so, and offer the way back and the way out. */
+const CantShow = ({ postId, reason, onBack }: { postId: string; reason: string; onBack: () => void }) => (
+  <div className="app">
+    <div className="chrome"><header className="topbar"><button type="button" className="back-btn" onClick={onBack}>‹ Posts</button></header></div>
+    <main className="page">
+      <p className="loading-note" role="alert">This post can't be shown: {reason}. The rest of your posts are fine.</p>
+      <div className="cant-show-actions"><DeleteBroken postId={postId} onBack={onBack} /></div>
+    </main>
+  </div>
+)
+
+/** The most one paste can bring in; a 5 MB paste would freeze the page. */
+const MAX_PASTE_CHARS = 200_000
+
 const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void }) => {
   const { postId } = record
   const { store, engine, email } = useAccount()
   const sync = useEngineStatus()
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" })
+  /** Something the writer should know: a paste was cut short, or the device is out of storage. */
+  const [notice, setNotice] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
   const [saved, setSaved] = useState<ReadonlyArray<Block>>(record.blocks)
   const [title, setTitleState] = useState(record.title)
@@ -120,7 +151,18 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     content: blocksToDoc(record.blocks),
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
-    editorProps: { attributes: { autocapitalize: "sentences", spellcheck: "true" } },
+    editorProps: {
+      attributes: { autocapitalize: "sentences", spellcheck: "true" },
+      handlePaste: (view, event) => {
+        const text = event.clipboardData?.getData("text/plain") ?? ""
+        if (text.length <= MAX_PASTE_CHARS) return false
+        // Too much for one paste: take the start, as plain text, in pieces no block can choke on.
+        event.preventDefault()
+        setNotice(`That paste was ${text.length.toLocaleString()} characters. Only the first ${MAX_PASTE_CHARS.toLocaleString()} were added.`)
+        view.pasteText(text.slice(0, MAX_PASTE_CHARS).replace(/([^\n]{50000})(?=[^\n])/g, "$1\n"))
+        return true
+      }
+    },
     onUpdate: ({ transaction }) => {
       // Changes synced in from elsewhere aren't edits.
       if (!transaction.getMeta(FROM_STORE)) scheduleSave()
@@ -142,7 +184,20 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     window.clearTimeout(saveTimer.current)
     dirty.current = false
     const blocks = docToBlocks(editor.state.doc)
-    const stored = await store.saveEdit(postId, titleRef.current, blocks, base.current)
+    let stored: Awaited<ReturnType<typeof store.saveEdit>>
+    try {
+      stored = await store.saveEdit(postId, titleRef.current, blocks, base.current)
+    } catch (error) {
+      // Not saved (storage full, or the database is gone): the text is still on screen. Say so, and try again soon.
+      dirty.current = true
+      setNotice(isQuotaError(error)
+        ? "This device is out of storage, so your changes can't be saved. Your text is still here: free up some space, or copy it somewhere safe."
+        : "Couldn't save on this device just now. Your text is still here; trying again.")
+      window.clearTimeout(saveTimer.current)
+      saveTimer.current = window.setTimeout(() => void saveNow(), 5000)
+      return
+    }
+    setNotice((n) => (n?.includes("save") ? null : n))
     if (!stored) return
     if (dirty.current) {
       // Typed again while saving: next save merges against what was just stored.
@@ -223,7 +278,8 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         canUndo: e.can().undo(),
         canRedo: e.can().redo(),
         link: e.isActive("link"),
-        words: e.state.doc.textBetween(0, e.state.doc.content.size, " ", " ").split(/\s+/).filter(Boolean).length
+        // Counting words walks the whole document on every keystroke: past a point, estimate.
+        words: e.state.doc.content.size > 300_000 ? Math.round(e.state.doc.content.size / 6) : e.state.doc.textBetween(0, e.state.doc.content.size, " ", " ").split(/\s+/).filter(Boolean).length
       }
     }
   })
@@ -300,6 +356,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         </div>
       </header>
       <StatusBanner status={sync} />
+      {notice && <p className="save-notice" role="status" onClick={() => setNotice(null)}>{notice}</p>}
       </div>
 
       <main className="page editor-scroll">

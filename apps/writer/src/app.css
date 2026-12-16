@@ -406,3 +406,8 @@ html[data-nav=back]::view-transition-old(root) { animation-direction: reverse; a
 .report-head .menu-hint { margin-left: auto; }
 .report-details { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
 .report-down { color: #b91c1c; font-weight: 600; margin: 6px 0 0; }
+/* Text from anywhere (a long unbroken string, a huge title) wraps instead of widening the page. */
+.post-title, .post-excerpt, .post-meta, .title-input { overflow-wrap: anywhere; }
+.pp-editor .pp-content { overflow-wrap: anywhere; }
+.cant-show-actions { display: flex; gap: 12px; flex-wrap: wrap; padding: 0 16px; }
+.save-notice { margin: 0; padding: 8px 16px; font: 0.85rem system-ui, -apple-system, sans-serif; background: #fef3c7; color: #78350f; }

@@ -14,14 +14,34 @@ const client = HttpApiClient.make(PocketPressApi, {
 /** Fired when the server says the session is gone (expired, signed out elsewhere, server restarted). */
 export const SIGNED_OUT_EVENT = "pp:signed-out"
 
-const run = <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknown>): Promise<A> =>
-  Effect.runPromise(
-    Effect.flatMap(client, f).pipe(
-      Effect.tapError((e) =>
-        Predicate.isTagged(e, "Unauthorized") ? Effect.sync(() => window.dispatchEvent(new Event(SIGNED_OUT_EVENT))) : Effect.void
+/** No answer for this long counts as the server being down: a hung request must not hold the sync engine forever. */
+const REQUEST_TIMEOUT_MS = 45_000
+/** At most this many requests in flight from one phone; the rest wait their turn. */
+const MAX_IN_FLIGHT = 4
+let inFlight = 0
+const waiting: Array<() => void> = []
+const acquire = (): Promise<void> => (inFlight < MAX_IN_FLIGHT ? (inFlight++, Promise.resolve()) : new Promise((resolve) => waiting.push(resolve)))
+const release = () => {
+  const next = waiting.shift()
+  if (next) next() // the slot passes straight on
+  else inFlight--
+}
+
+const run = async <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<A> => {
+  await acquire()
+  try {
+    return await Effect.runPromise(
+      Effect.flatMap(client, f).pipe(
+        Effect.tapError((e) =>
+          Predicate.isTagged(e, "Unauthorized") ? Effect.sync(() => window.dispatchEvent(new Event(SIGNED_OUT_EVENT))) : Effect.void
+        ),
+        Effect.timeoutOrElse({ duration: timeoutMs, orElse: () => Effect.fail(new Error("The server took too long to answer.")) })
       )
     )
-  )
+  } finally {
+    release()
+  }
+}
 
 /** A failure the user should read, as opposed to the network being down. */
 export class AuthProblem extends Error {}
@@ -104,7 +124,7 @@ export const api = {
       )
     ),
   /** Everything the server holds about this account. */
-  exportAccount: (): Promise<AccountExport> => run((c) => c.account.export()),
+  exportAccount: (): Promise<AccountExport> => run((c) => c.account.export(), 5 * 60_000),
   /** Erases the account and all its content on the server. */
   deleteAccount: (confirm: string): Promise<void> =>
     run((c) => c.account.delete({ payload: { confirm } }).pipe(Effect.catchTag("WrongConfirmation", (e) => Effect.fail(new AuthProblem(e.message))))),

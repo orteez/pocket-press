@@ -1,3 +1,4 @@
+import { lsGet, lsSet } from "./safeStorage.ts"
 import type { ServerStatus } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { api, AuthProblem } from "./api.ts"
@@ -24,14 +25,14 @@ const STATUS_KEY = "pp.status"
 type Known = Pick<ServerStatus, "signIn" | "signUps">
 const readStatus = (): Known | null => {
   try {
-    return JSON.parse(localStorage.getItem(STATUS_KEY) ?? "null") as Known | null
+    return JSON.parse(lsGet(STATUS_KEY) ?? "null") as Known | null
   } catch {
     return null
   }
 }
 const saveStatus = (s: Known) => {
   try {
-    localStorage.setItem(STATUS_KEY, JSON.stringify({ signIn: s.signIn, signUps: s.signUps }))
+    lsSet(STATUS_KEY, JSON.stringify({ signIn: s.signIn, signUps: s.signUps }))
   } catch {}
 }
 

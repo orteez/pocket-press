@@ -3,6 +3,7 @@ import {
   MAX_OPS_PER_SYNC, mergeBlocks, sameTags, type Block, type Fragment, type FragmentPayload, type PostDraft, type PostSummary, type ServerStatus, type StorageKind, type SyncRequest,
   type SyncResponse
 } from "@pocketpress/schema"
+import { backoffDelay, classify, postProblem, type Failure } from "./resilience.ts"
 import {
   canonical, fragmentFromServer, fragmentUnsynced, fromServer, hasUnsyncedChanges, neverSynced,
   type LocalStore, type PostRecord, type Synced
@@ -20,6 +21,11 @@ export interface SyncApi {
   removeFragment(fragmentId: string): Promise<void>
 }
 
+/** Never start automatic syncs closer together than this. */
+const MIN_GAP_MS = 1000
+/** How long an item the server refused is left alone if it isn't edited. */
+const PARK_MS = 30 * 60_000
+
 export type Connection = "connecting" | "online" | "offline"
 
 export interface EngineStatus {
@@ -28,6 +34,10 @@ export interface EngineStatus {
   readonly storage: StorageKind | null
   /** A sync is under way. */
   readonly syncing: boolean
+  /** How many items the server refuses for good (or sent back unreadable): they stay here, the rest syncs. */
+  readonly refused: number
+  /** This device is out of storage: changes can't be kept. */
+  readonly storageFull: boolean
 }
 
 export interface Seed {
@@ -52,7 +62,7 @@ const syncedBlocks = (s: Synced): Array<Block> =>
  * server lost its memory. One cycle at a time; `kick()` asks for another.
  */
 export class SyncEngine {
-  status: EngineStatus = { connection: "connecting", storage: null, syncing: false }
+  status: EngineStatus = { connection: "connecting", storage: null, syncing: false, refused: 0, storageFull: false }
   private listeners = new Set<(s: EngineStatus) => void>()
   private running: Promise<void> | null = null
   private again = false
@@ -60,6 +70,12 @@ export class SyncEngine {
   private retryTimer: ReturnType<typeof setTimeout> | undefined
   private kickTimer: ReturnType<typeof setTimeout> | undefined
   private disposed = false
+  // -- Being a good client (see resilience.ts): items the server refuses, and when we may call again.
+  /** Items parked after a permanent refusal, by what was refused; retried when the item changes or after PARK_MS. */
+  private readonly parked = new Map<string, { readonly signature: string; readonly at: number }>()
+  /** Automatic syncs wait until then (the server said `Retry-After`, or we are backing off). */
+  private blockedUntil = 0
+  private lastStart = 0
 
   constructor(
     private readonly store: LocalStore,
@@ -76,11 +92,16 @@ export class SyncEngine {
     for (const f of this.listeners) f(this.status)
   }
 
-  /** Ask for a sync soon. Calls within `delayMs` coalesce. */
+  /**
+   * Ask for a sync soon. Calls within `delayMs` coalesce. Automatic: it waits out a `Retry-After`
+   * or a back-off, and starts at most once a second. `syncNow()` is the "now, really" version.
+   */
   kick(delayMs = 0) {
     if (this.disposed) return
     clearTimeout(this.kickTimer)
-    this.kickTimer = setTimeout(() => void this.syncNow(), delayMs)
+    const now = Date.now()
+    const wait = Math.max(delayMs, this.blockedUntil - now, this.lastStart + MIN_GAP_MS - now)
+    this.kickTimer = setTimeout(() => void this.syncNow(), wait)
   }
 
   /** Run a sync now, or once more after the one under way. Never rejects. */
@@ -91,6 +112,7 @@ export class SyncEngine {
       return this.running
     }
     this.running = (async () => {
+      this.lastStart = Date.now()
       this.set({ syncing: true })
       try {
         do {
@@ -98,14 +120,19 @@ export class SyncEngine {
           await this.cycle()
         } while (this.again && !this.disposed)
         this.failures = 0
+        this.blockedUntil = 0
         clearTimeout(this.retryTimer)
-        this.set({ connection: "online" })
-      } catch {
+        this.set({ connection: "online", storageFull: false })
+      } catch (error) {
         this.failures++
-        this.set({ connection: "offline" })
-        // Back off: 2 s, 4 s, ... up to a minute. Coming online or back to the app retries sooner.
+        const failure = classify(error)
+        this.set({ connection: "offline", ...(failure.kind === "storageFull" ? { storageFull: true } : {}) })
+        // Back off with jitter (2 s doubling to 5 min), or as long as the server asked.
+        // Coming online or back to the app retries sooner.
+        const wait = Math.max(backoffDelay(this.failures), failure.kind === "retry" ? failure.afterMs ?? 0 : 0)
+        this.blockedUntil = Date.now() + wait
         clearTimeout(this.retryTimer)
-        if (!this.disposed) this.retryTimer = setTimeout(() => void this.syncNow(), Math.min(60_000, 1000 * 2 ** this.failures))
+        if (!this.disposed) this.retryTimer = setTimeout(() => void this.syncNow(), wait)
       } finally {
         this.set({ syncing: false })
         this.running = null
@@ -126,6 +153,38 @@ export class SyncEngine {
     return this.store.get(postId)
   }
 
+  // ---- Items the server refuses ----
+  // One post (or fragment) the server will never take (400, 413, 422, a quota...) must not stop
+  // the others, and must not be sent again and again. It is parked under a signature of what was
+  // refused; edits change the signature and earn one more try, and so does time (PARK_MS).
+
+  private isParked(key: string, signature: string): boolean {
+    const p = this.parked.get(key)
+    if (!p) return false
+    if (p.signature === signature && Date.now() - p.at < PARK_MS) return true
+    this.parked.delete(key)
+    this.set({ refused: this.parked.size })
+    return false
+  }
+  /** Items that no longer exist here need no parking. */
+  private async forgetGone() {
+    if (this.parked.size === 0) return
+    const alive = new Set([...(await this.store.all()).map((r) => r.postId), ...(await this.store.allFragments()).map((f) => f.fragmentId)])
+    for (const key of [...this.parked.keys()]) if (!alive.has(key.split(" ")[1]!) && !key.startsWith("get ")) this.parked.delete(key)
+    this.set({ refused: this.parked.size })
+  }
+  private parkFor(key: string, signature: string) {
+    this.parked.set(key, { signature, at: Date.now() })
+    this.set({ refused: this.parked.size })
+  }
+  /** True (and parked) when the failure is about this item rather than the server being unavailable. */
+  private park(key: string, signature: string, error: unknown): boolean {
+    const f: Failure = classify(error)
+    if (f.kind !== "refused" && f.kind !== "garbage") return false
+    this.parkFor(key, signature)
+    return true
+  }
+
   dispose() {
     this.disposed = true
     clearTimeout(this.retryTimer)
@@ -144,15 +203,17 @@ export class SyncEngine {
     // past it, and report the first failure at the end so the cycle is retried.
     let failure: { readonly error: unknown } | undefined
     for (const record of await this.store.all()) {
+      // Refused for good as it stands: wait until it's edited (the signature changes).
+      if (this.isParked(`push ${record.postId}`, record.updatedAt)) continue
       try {
         await this.push(record.postId, epoch)
       } catch (error) {
-        // A refusal because the account is full (error.refused) won't change by retrying: no backoff loop, the post waits for room.
-        if (!isRefusal(error)) failure ??= { error }
+        if (!this.park(`push ${record.postId}`, record.updatedAt, error)) failure ??= { error }
       }
     }
     await this.pullFragments(epoch, status.storage)
     await this.pushFragments(epoch).catch((error) => { if (!isRefusal(error)) throw error })
+    await this.forgetGone()
     if (failure) throw failure.error
   }
 
@@ -187,12 +248,19 @@ export class SyncEngine {
   private async pushFragments(epoch: string) {
     for (const f of await this.store.allFragments()) {
       if (!fragmentUnsynced(f)) continue
-      if (f.deleted) {
-        await this.api.removeFragment(f.fragmentId)
-        await this.store.updateFragment(f.fragmentId, (cur) => (cur?.deleted ? null : undefined))
-        continue
+      if (this.isParked(`fragment ${f.fragmentId}`, f.updatedAt)) continue
+      let stored: Fragment
+      try {
+        if (f.deleted) {
+          await this.api.removeFragment(f.fragmentId)
+          await this.store.updateFragment(f.fragmentId, (cur) => (cur?.deleted ? null : undefined))
+          continue
+        }
+        stored = await this.api.saveFragment(f.fragmentId, { text: f.text, createdAt: f.createdAt, updatedAt: f.updatedAt, usedIn: f.usedIn })
+      } catch (error) {
+        if (this.park(`fragment ${f.fragmentId}`, f.updatedAt, error)) continue
+        throw error
       }
-      const stored = await this.api.saveFragment(f.fragmentId, { text: f.text, createdAt: f.createdAt, updatedAt: f.updatedAt, usedIn: f.usedIn })
       await this.store.updateFragment(f.fragmentId, (cur) => {
         // Deleted here while it was being sent (a never-sent one is dropped outright): the server
         // has it now, so leave a tombstone for the next cycle to delete it there too.
@@ -298,8 +366,21 @@ export class SyncEngine {
       const known = records.get(summary.postId)
       if (known?.deleted) continue
       if (known && known.synced.remoteVersion === summary.version && known.synced.serverEpoch === epoch) continue
-      const remote = await this.api.getPost(summary.postId)
+      if (this.isParked(`get ${summary.postId}`, String(summary.version))) continue
+      let remote: PostDraft | null
+      try {
+        remote = await this.api.getPost(summary.postId)
+      } catch (error) {
+        if (this.park(`get ${summary.postId}`, String(summary.version), error)) continue
+        throw error
+      }
       if (!remote) continue
+      // Not something the server we know would send (too big, or damaged): leave it out rather than choke on it.
+      const problem = postProblem(remote)
+      if (problem) {
+        this.parkFor(`get ${summary.postId}`, String(summary.version))
+        continue
+      }
       const incoming = fromServer(remote, epoch)
       await this.store.update(summary.postId, (cur) => {
         if (cur?.deleted) return undefined
