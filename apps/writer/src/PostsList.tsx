@@ -70,7 +70,6 @@ const SwipeRow = ({ onArchive, children }: { onArchive: () => void | Promise<voi
             if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return
             if (Math.abs(dy) > Math.abs(dx) || dx > 0) { drag.current = null; return } // a scroll, or the wrong way
             d.active = true
-            e.currentTarget.style.willChange = "transform" // a compositor layer only for the row being dragged, not all of them
             e.currentTarget.setPointerCapture(e.pointerId)
           }
           swiped.current = true
@@ -83,7 +82,6 @@ const SwipeRow = ({ onArchive, children }: { onArchive: () => void | Promise<voi
           if (!d || d.id !== e.pointerId || !d.active) { drag.current = null; return }
           end(e.clientX - d.x <= -ARCHIVE_DISTANCE)
         }}
-        onTransitionEnd={(e) => { e.currentTarget.style.willChange = "" }}
         onPointerCancel={() => { if (drag.current?.active) end(false); else drag.current = null }}
         onClickCapture={(e) => {
           // The tap that ends a drag must not open the post.
@@ -123,21 +121,8 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
   const connection = status.connection
 
   useEffect(() => {
-    // A sync that downloads many posts changes the store many times: read the list once per burst, not once per change.
-    const coalesced = (read: () => Promise<void>) => {
-      let busy = false, again = false
-      const run = (): void => {
-        if (busy) { again = true; return }
-        busy = true
-        void read().finally(() => {
-          busy = false
-          if (again) { again = false; run() }
-        })
-      }
-      return run
-    }
-    const refresh = coalesced(() => store.list().then(setRows))
-    const refreshInbox = coalesced(() => store.fragments().then((all) => setWaiting(all.filter((f) => f.usedIn === null).length)))
+    const refresh = () => void store.list().then(setRows)
+    const refreshInbox = () => void store.fragments().then((all) => setWaiting(all.filter((f) => f.usedIn === null).length))
     refresh()
     refreshInbox()
     const stop = store.subscribe(refresh)

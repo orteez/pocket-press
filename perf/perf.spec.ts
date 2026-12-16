@@ -24,6 +24,19 @@ const round = (n: number) => Math.round(n * 10) / 10
 
 const results: Record<string, number> = {}
 
+/**
+ * Most a metric may reach. Frames come in 16.7ms steps and a shared machine adds noise, so counts of
+ * slow frames get a few spare, layout shift a little slack, and times the usual 30% (plus 8ms).
+ * A scroll that really janks (a frame in six over 20ms) is far past these.
+ */
+const budget = (k: string, b: number) =>
+  k.startsWith("frames") ? b + 2
+  : /: frames >50ms$/.test(k) ? b + 3
+  : /: frames >(20|33)ms$/.test(k) ? b + 8
+  : /long tasks/.test(k) ? b + 3
+  : /layout shift/.test(k) ? b + 5
+  : b * TIME_TOLERANCE + 8
+
 const throttle = async (page: Device) => {
   const cdp = await page.context().newCDPSession(page)
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
@@ -275,7 +288,7 @@ test("frames on a larger library", async ({ device, server }) => {
   await page.goto("/")
   await expect.poll(async () => page.locator(".posts-list li").count(), { timeout: 90_000 }).toBe(POSTS + 2)
   await expect(page.locator(".topbar .sync-dot")).toHaveClass(/is-online/, { timeout: 300_000 })
-  console.log("library synced in", Date.now() - syncStart, "ms")
+  results["large: first sync of the library (ms)"] = Date.now() - syncStart
   await page.waitForTimeout(4500) // on-demand screens finish loading
   await throttle(page)
 
@@ -408,12 +421,17 @@ test.afterAll(() => {
     return
   }
   const base = JSON.parse(readFileSync(baselinePath, "utf8")) as Record<string, number>
+  if (process.env.PERF_ADD_NEW) {
+    // Add metrics the baseline doesn't have yet, leaving every existing key (the byte budgets included) alone.
+    for (const [k, v] of Object.entries(results)) base[k] ??= v
+    writeFileSync(baselinePath, JSON.stringify(base, null, 2) + "\n")
+  }
   const rows: Array<string> = []
   const bad: Array<string> = []
   for (const [k, v] of Object.entries(results)) {
     const b = base[k]
     if (b === undefined) { rows.push(`${k.padEnd(36)} ${v} (new)`); continue }
-    const limit = k.startsWith("bytes") ? b * BYTE_TOLERANCE : k.startsWith("frames") ? b + 2 : b * TIME_TOLERANCE + 8
+    const limit = k.startsWith("bytes") ? b * BYTE_TOLERANCE : budget(k, b)
     const ok = v <= limit
     rows.push(`${ok ? " " : "✗"} ${k.padEnd(36)} ${String(v).padStart(8)}  baseline ${b}`)
     if (!ok) bad.push(k)
