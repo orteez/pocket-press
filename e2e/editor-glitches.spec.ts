@@ -24,3 +24,20 @@ test("a sheet opened while the keyboard is up sits above the keyboard, not behin
   const box = (await sheet.boundingBox())!
   expect(box.y + box.height).toBeLessThanOrEqual(visibleBottom + 1)
 })
+
+test("pasted headings and quotes keep their type", async ({ device }) => {
+  const page = await device()
+  await openList(page)
+  await openPost(page, "Welcome")
+  await page.locator(".pp-editor .ProseMirror").click()
+  await page.keyboard.press("ControlOrMeta+End")
+  await page.keyboard.press("Enter")
+  await page.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.setData("text/html", "<h2>Pasted heading</h2><blockquote><p>Pasted quote</p></blockquote><p>Pasted text</p>")
+    dt.setData("text/plain", "Pasted heading\nPasted quote\nPasted text")
+    document.querySelector(".ProseMirror")!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }))
+  })
+  await expect(page.locator('.pp-block[data-block-type="heading"]', { hasText: "Pasted heading" })).toHaveCount(1)
+  await expect(page.locator('.pp-block[data-block-type="quote"]', { hasText: "Pasted quote" })).toHaveCount(1)
+})
