@@ -41,3 +41,21 @@ test("pasted headings and quotes keep their type", async ({ device }) => {
   await expect(page.locator('.pp-block[data-block-type="heading"]', { hasText: "Pasted heading" })).toHaveCount(1)
   await expect(page.locator('.pp-block[data-block-type="quote"]', { hasText: "Pasted quote" })).toHaveCount(1)
 })
+
+test("a sheet keeps its content while it slides away", async ({ device }) => {
+  const page = await device()
+  await openList(page)
+  await openPost(page, "Welcome")
+  await block(page, "b_intro").locator(".pp-pager").tap()
+  const sheet = page.locator(".sheet", { has: page.locator(".variant-sheet, .sheet-body[inert]") })
+  await expect(sheet.locator(".variant-pick").first()).toBeVisible()
+  await page.waitForTimeout(400)
+  const open = (await sheet.boundingBox())!.height
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(60)
+  // Mid-slide: the panel is still as tall as it was, and still shows its versions.
+  expect((await sheet.boundingBox())!.height).toBeGreaterThanOrEqual(open - 1)
+  await expect(sheet.locator(".variant-pick").first()).toBeVisible()
+  // Then it's emptied, so nothing hidden stays focusable.
+  await expect(sheet.locator(".variant-pick")).toHaveCount(0)
+})

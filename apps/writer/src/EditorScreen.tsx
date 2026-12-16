@@ -128,11 +128,11 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   })
 
   /** Show what's in the store, if it differs from the editor (a sync landed, or a merge). */
-  const show = (r: { title: string; tags?: ReadonlyArray<string> | undefined; blocks: ReadonlyArray<Block> }) => {
+  const show = (r: { title: string; tags?: ReadonlyArray<string> | undefined; blocks: ReadonlyArray<Block> }, withTags = true) => {
     base.current = { title: r.title, blocks: r.blocks }
     applyBlocks(editor, r.blocks)
     if (r.title !== titleRef.current) setTitle(r.title)
-    setTagsState(r.tags ?? [])
+    if (withTags) setTagsState(r.tags ?? [])
     setSaved(r.blocks)
   }
 
@@ -148,7 +148,8 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
       // Typed again while saving: next save merges against what was just stored.
       base.current = { title: stored.title, blocks: stored.blocks }
     } else {
-      show(stored)
+      // An edit save doesn't touch tags; a tag added while it was in flight is newer than `stored`.
+      show(stored, false)
     }
     engine.kick()
   }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -12,6 +12,25 @@ export const Sheet = ({ open, onClose, title, children }: {
   // Callers pass a new onClose every render; the effect below must only run when `open` changes.
   const close = useRef(onClose)
   close.current = onClose
+
+  // The panel slides away over a quarter second. Its content is dropped on close, so without a
+  // frozen picture of it the sheet would empty and shrink as it leaves. This is that picture.
+  const body = useRef<HTMLDivElement>(null)
+  const picture = useRef("")
+  const [leaving, setLeaving] = useState(false)
+  useLayoutEffect(() => {
+    if (open && body.current) picture.current = body.current.innerHTML
+  })
+  useEffect(() => {
+    if (open) return
+    if (!picture.current) return
+    setLeaving(true)
+    const t = window.setTimeout(() => {
+      picture.current = ""
+      setLeaving(false)
+    }, 300)
+    return () => window.clearTimeout(t)
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -45,7 +64,8 @@ export const Sheet = ({ open, onClose, title, children }: {
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={panel}>
         <div className="sheet-grip" />
         <div className="sheet-title">{title}</div>
-        {open && children}
+        <div ref={body} className="sheet-body">{open && children}</div>
+        {!open && leaving && <div className="sheet-body" inert dangerouslySetInnerHTML={{ __html: picture.current }} />}
       </div>
     </div>
   )
