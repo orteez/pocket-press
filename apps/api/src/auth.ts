@@ -76,7 +76,14 @@ export const AuthHandlers = HttpApiBuilder.group(
         if (mailer.kind === "email") return {}
         return yield* new EmailNotAllowed({ message: SIGNUP_NOT_ALLOWED })
       }
-      const token = yield* accounts.createSignInToken(email, password)
+      // A 429 only happens for addresses that can sign in, so with real email it must stay quiet too
+      // (the person just doesn't get another message), or it would reveal who has an account.
+      const asked = yield* accounts.createSignInToken(email, password).pipe(
+        Effect.map(Option.some),
+        Effect.catchTag("RateLimited", (limited) => (mailer.kind === "email" ? Effect.succeed(Option.none()) : Effect.fail(limited)))
+      )
+      if (Option.isNone(asked)) return {}
+      const token = asked.value
       const request = yield* HttpServerRequest.HttpServerRequest
       const url = `${originOf(request, publicUrl)}/?signin=${encodeURIComponent(token)}${password === undefined ? "" : "&password=1"}`
       yield* mailer.sendSignInLink(email, url)
