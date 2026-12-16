@@ -153,6 +153,11 @@ describe("cross-site requests", () => {
     expect((await call("GET", "/api/settings", { cookie, headers: { origin: "https://evil.pp.test" } })).status).toBe(200)
     expect((await call("POST", "/api/auth/sign-out", { cookie, headers: { origin: "null" } })).status).toBe(403)
   })
+  it("refuses an oversized body, even to an endpoint with no sign-in", async () => {
+    const { call } = makeApp()
+    expect((await call("POST", "/api/auth/link", { body: { email: "a@example.com", pad: "x".repeat(9_000_000) } })).status).toBe(413)
+    expect((await call("POST", "/api/auth/link", { body: { email: "a@example.com" } })).status).toBe(200)
+  })
   it("sends basic security headers", async () => {
     const res = await makeApp().call("GET", "/api/status")
     expect(res.headers.get("x-content-type-options")).toBe("nosniff")

@@ -1,5 +1,5 @@
-import { Config, Effect, Option } from "effect"
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { ByteSize, Config, Effect, Option } from "effect"
+import { HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { originOf } from "./auth.ts"
 
 /**
@@ -9,6 +9,8 @@ import { originOf } from "./auth.ts"
  * Requests with no Origin (tests, curl, server-to-server) carry no ambient browser cookie risk.
  * Sign in with Apple posts the browser back from appleid.apple.com, and has its own state check.
  */
+/** No request body is read past this. Unset, Effect reads whatever it is sent: an unsigned request could make the server buffer gigabytes. */
+export const MAX_BODY_BYTES = 8 * 1024 * 1024
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"])
 const OAUTH_CALLBACK = /^\/api\/auth\/[a-z]+\/callback$/
 
@@ -41,7 +43,7 @@ export const SecurityMiddleware = HttpRouter.middleware(
             return HttpServerResponse.jsonUnsafe({ message: "Cross-site request refused." }, { status: 403 })
           }
         }
-        const response = yield* httpEffect
+        const response = yield* Effect.provideService(httpEffect, HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES))
         const https = originOf(request, publicUrl).startsWith("https:")
         const missing = Object.entries(defaults(https)).filter(([k]) => response.headers[k] === undefined)
         return missing.length === 0 ? response : HttpServerResponse.setHeaders(response, Object.fromEntries(missing))
