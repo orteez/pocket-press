@@ -64,8 +64,8 @@ export const Sheet = ({ open, onClose, title, children }: {
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={panel}>
         <div className="sheet-grip" />
         <div className="sheet-title">{title}</div>
-        <div ref={body} className="sheet-body">{open && children}</div>
-        {!open && leaving && <div className="sheet-body" inert dangerouslySetInnerHTML={{ __html: picture.current }} />}
+        <div ref={body} style={{ display: "contents" }}>{open && children}</div>
+        {!open && leaving && <div style={{ display: "contents" }} inert dangerouslySetInnerHTML={{ __html: picture.current }} />}
       </div>
     </div>
   )

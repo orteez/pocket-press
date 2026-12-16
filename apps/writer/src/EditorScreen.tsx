@@ -331,7 +331,6 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
           <button type="button" onClick={() => setKind(editor, nextKind[ui.kind])} aria-label="Change block type">
             {kindGlyph[ui.kind]}
           </button>
-          <span className="toolbar-sep" />
           <button type="button" className={ui.link ? "is-on" : ""} disabled={!ui.hasSelection && !ui.link} onClick={() => setSheet({ kind: "link" })} aria-label="Link">🔗</button>
           <button type="button" disabled={!ui.hasSelection} onClick={() => { editor.chain().focus().setAlt().run(); haptic() }}>Alt</button>
           <button type="button" onClick={() => { editor.chain().focus().addVariant().run() }} aria-label="+ Version" title="Add a version">
@@ -340,7 +339,6 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
           <button type="button" disabled={!ui.blockId} onClick={() => ui.blockId && setSheet({ kind: "variants", blockId: ui.blockId, limit: false })} aria-label="Versions" title="Versions">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="7.5" y="3.5" width="13" height="13" rx="3" /><path d="M4.5 8v9a3 3 0 0 0 3 3h9" /></svg>
           </button>
-          <span className="toolbar-sep" />
           <button type="button" disabled={!ui.canUndo} onClick={() => editor.chain().focus().undo().run()} aria-label="Undo">↶</button>
           <button type="button" disabled={!ui.canRedo} onClick={() => editor.chain().focus().redo().run()} aria-label="Redo">↷</button>
         </nav>
