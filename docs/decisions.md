@@ -155,3 +155,16 @@ Short records of choices made while building, newest last. Open questions for th
 - **Reports** need no account (a reader has none): a script-free form with a hidden honeypot, a per-client and a global rate limit, and the same Origin check as the API. They're stored (memory or Postgres) and shown to admins under Account, then Reports.
 - **Taking a blog down is a flag on the writer, not a deletion**: the blog answers `410 Gone` with `noindex` for every page and feed, the writer's drafts and account are untouched, and an admin can put it back. It is keyed by user, so renaming the handle doesn't bring it back. Deleting the account clears it. It is per blog, not per post: per-post removal is the writer unpublishing, or an admin taking the blog down.
 - The footer **Report** link on every blog page points at the app's address (`PUBLIC_URL`), so it works on blog subdomains too, and carries the blog and the page.
+
+## Abuse limits for strangers (unauthenticated surface)
+
+Red-teamed with a local flood: before, one script using 8 connections got every honest sign-in a 429 (global budget of 200 per 15 min), 6 requests locked an email's owner out of links, 12 wrong passwords locked them out of passwords, and 60 reports (any made-up blog, any `X-Forwarded-For`) silenced the report form.
+
+- **Who is the client**: `TRUSTED_PROXY_HOPS` (default 0; 1 when `RAILWAY_ENVIRONMENT` is set). With N hops the Nth entry from the right of `X-Forwarded-For` is the address, so a prefix the sender made up changes nothing; with 0 the header is ignored. IPv6 is bucketed per /64.
+- **Sign-in links** (per 15 min): 5 per email per address, 15 per email overall (so a stranger can't use up an owner's requests and nobody can fill an inbox), 20 per address, 3000 for the server (only a many-address attack reaches it). Requests turned away because the server is busy are not counted.
+- **Password failures** (per 15 min): 10 per email per address, 100 per email overall, 40 per address. An attacker's guesses no longer lock the owner out; link sign-in is never blocked by failed passwords.
+- **Password hashing** runs 2 at a time with a line of 48; beyond that people get a friendly "try again in a few seconds" instead of every request waiting behind scrypt on Node's 4-thread pool.
+- **Sessions**: at most 50 per account (oldest end first). **Reports**: 5 per address, 30 per blog, 600 overall per 15 min; only existing blogs can be reported; at most 100 open reports per blog and 5000 stored (oldest resolved go first).
+- **Memory**: every limiter caps its keys (50,000; the quietest are dropped) and sweeps expired entries; expired links and sessions are swept from memory once a minute and from Postgres every 10 minutes (indexes on `expires_at`), not per request.
+- **Bodies and connections**: sign-in, OAuth and report requests accept 32 KiB (writers still sync up to 8 MiB); headers must arrive in 15 s, a request in 2 min, idle keep-alive closes after 5 s, 4096 connections maximum. Google/Apple sign-in start: 30 per address per 10 min.
+- **Not solved**: a botnet using thousands of addresses can still exhaust the 3000 ceiling, and 15 requests per email per window can still delay an owner's link (they can use a password or Google/Apple). The limits are per process; run more than one server and each has its own counts.

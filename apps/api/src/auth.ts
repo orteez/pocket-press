@@ -5,6 +5,7 @@ import { Config, Effect, Layer, Option, Redacted } from "effect"
 import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts, normalizeEmail, SESSION_MAX_AGE_SECONDS } from "./Accounts.ts"
+import { makeClientIp } from "./limits.ts"
 import { Mailer } from "./Mailer.ts"
 import { SIGNUP_NOT_ALLOWED, SignUps } from "./signups.ts"
 
@@ -59,6 +60,7 @@ export const AuthHandlers = HttpApiBuilder.group(
     }
     const allowed = parseAllowlist(yield* Config.String("SIGN_IN_ALLOWLIST").pipe(Config.withDefault("")))
     const security = Authentication.security.session
+    const clientIp = yield* makeClientIp
 
     const setSession = Effect.fn(function* (session: string) {
       const request = yield* HttpServerRequest.HttpServerRequest
@@ -78,7 +80,7 @@ export const AuthHandlers = HttpApiBuilder.group(
       }
       // A 429 only happens for addresses that can sign in, so with real email it must stay quiet too
       // (the person just doesn't get another message), or it would reveal who has an account.
-      const asked = yield* accounts.createSignInToken(email, password).pipe(
+      const asked = yield* accounts.createSignInToken(email, password, yield* clientIp).pipe(
         Effect.map(Option.some),
         Effect.catchTag("RateLimited", (limited) => (mailer.kind === "email" ? Effect.succeed(Option.none()) : Effect.fail(limited)))
       )
@@ -100,7 +102,7 @@ export const AuthHandlers = HttpApiBuilder.group(
       signInWithPassword: Effect.fn(function* ({ payload }) {
         // Same gate as links and Google/Apple: someone taken off the allowlist can't use an old password.
         if (!allowed(normalizeEmail(payload.email))) return yield* new InvalidCredentials({ message: "Wrong email or password." })
-        const { user, session } = yield* accounts.signInWithPassword(payload.email, payload.password)
+        const { user, session } = yield* accounts.signInWithPassword(payload.email, payload.password, yield* clientIp)
         yield* setSession(session)
         return user
       }),

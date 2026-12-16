@@ -5,24 +5,42 @@ import {
 import { Context, Effect, Layer, Option } from "effect"
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto"
 import { promisify } from "node:util"
+import { blockedFor, Busy, Gate, record, SlidingWindow, type Rule } from "./limits.ts"
 
 const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>
 const KEY_LENGTH = 32
 
+/**
+ * scrypt runs on Node's small thread pool (4 threads), which also reads files and resolves names.
+ * Two at a time, and a bounded line behind them: past that the caller is told the server is busy
+ * instead of every other request waiting behind a flood of password attempts.
+ */
+export const HASH_SLOTS = 2
+export const HASH_QUEUE = 48
+const hashGate = new Gate(HASH_SLOTS, HASH_QUEUE)
+
 /** "salt:key", both base64url. scrypt is deliberately slow, so a stolen store can't be guessed at cheaply. */
-export const hashPassword = async (password: string): Promise<string> => {
-  const salt = randomBytes(16)
-  return `${salt.toString("base64url")}:${(await scryptAsync(password.normalize("NFKC"), salt, KEY_LENGTH)).toString("base64url")}`
-}
-export const checkPassword = async (password: string, stored: string): Promise<boolean> => {
-  const [salt, key] = stored.split(":")
-  if (!salt || !key) return false
-  const expected = Buffer.from(key, "base64url")
-  const actual = await scryptAsync(password.normalize("NFKC"), Buffer.from(salt, "base64url"), expected.length)
-  return timingSafeEqual(actual, expected)
-}
+export const hashPassword = (password: string): Promise<string> =>
+  hashGate.run(async () => {
+    const salt = randomBytes(16)
+    return `${salt.toString("base64url")}:${(await scryptAsync(password.normalize("NFKC"), salt, KEY_LENGTH)).toString("base64url")}`
+  })
+export const checkPassword = (password: string, stored: string): Promise<boolean> =>
+  hashGate.run(async () => {
+    const [salt, key] = stored.split(":")
+    if (!salt || !key) return false
+    const expected = Buffer.from(key, "base64url")
+    const actual = await scryptAsync(password.normalize("NFKC"), Buffer.from(salt, "base64url"), expected.length)
+    return timingSafeEqual(actual, expected)
+  })
+/** Run a password hash or check; "the server is busy" becomes a friendly, retryable rate limit. */
+export const hashing = <A>(job: () => Promise<A>): Effect.Effect<A, RateLimited> =>
+  Effect.tryPromise({ try: job, catch: (e) => e }).pipe(
+    Effect.catch((e) => (e instanceof Busy || (e as { cause?: unknown }).cause instanceof Busy ? Effect.fail(new RateLimited({ retryAfterSeconds: 5 })) : Effect.die(e)))
+  ) as Effect.Effect<A, RateLimited>
 /** Checked against when the email has no password, so "no such account" costs the same time as "wrong password". */
 /** What a link that sets a password asks for before it signs anyone in. */
+export const BUSY = "A lot of people are signing in right now. Try again in a few seconds."
 export const PASSWORD_NEEDED = "This link also sets your password. Type the password you chose to finish."
 
 export const DUMMY_HASH = await hashPassword("not-a-real-password")
@@ -31,8 +49,49 @@ const MINUTE = 60_000
 const SESSION_DAYS = 30
 export const SESSION_MAX_AGE_SECONDS = SESSION_DAYS * 24 * 60 * 60
 
-/** Sign-in link requests allowed per window: per email, and for the whole server. */
-export const RATE_LIMITS = { windowMs: 15 * MINUTE, perEmail: 5, total: 200, passwordFailures: 10 }
+/**
+ * What a stranger may do per window. Sign-in links: `perEmail` from one address for one email, `perEmailAll`
+ * for one email from anywhere (so a stranger can't use up an honest person's link requests, and nobody
+ * can fill an inbox), `perIp` from one address, `total` as a ceiling on the whole server that only an
+ * attack from many addresses reaches. Password failures are counted the same three ways.
+ * Rate-limit state is memory-only and bounded: a restart clears it, a flood of keys can't grow it.
+ */
+export const RATE_LIMITS = {
+  windowMs: 15 * MINUTE, perEmail: 5, perEmailAll: 15, perIp: 20, total: 3000,
+  passwordFailures: 10, passwordFailuresPerEmail: 100, passwordFailuresPerIp: 40
+}
+/** At most this many live sessions per account; the oldest end first (devices a person has signed out of long ago). */
+export const MAX_SESSIONS_PER_USER = 50
+/** How often expired links and sessions are swept from memory (the database does it on a timer). */
+export const SWEEP_EVERY_MS = 60_000
+
+export const makeGuard = () => {
+  const links = new SlidingWindow(RATE_LIMITS.windowMs)
+  const failures = new SlidingWindow(RATE_LIMITS.windowMs)
+  return {
+    linkRules: (email: string, client: string): ReadonlyArray<Rule> => [
+      { limiter: links, key: `ei|${email}|${client}`, max: RATE_LIMITS.perEmail },
+      { limiter: links, key: `e|${email}`, max: RATE_LIMITS.perEmailAll },
+      { limiter: links, key: `i|${client}`, max: RATE_LIMITS.perIp },
+      { limiter: links, key: "all", max: RATE_LIMITS.total }
+    ],
+    failureRules: (email: string, client: string): ReadonlyArray<Rule> => [
+      { limiter: failures, key: `ei|${email}|${client}`, max: RATE_LIMITS.passwordFailures },
+      { limiter: failures, key: `e|${email}`, max: RATE_LIMITS.passwordFailuresPerEmail },
+      { limiter: failures, key: `i|${client}`, max: RATE_LIMITS.passwordFailuresPerIp }
+    ],
+    /** For tests: how many keys are held. */
+    size: () => links.size + failures.size
+  }
+}
+export type Guard = ReturnType<typeof makeGuard>
+export const rateLimited = (rules: ReadonlyArray<Rule>, now: number) => {
+  const wait = blockedFor(rules, now)
+  return wait === undefined ? undefined : new RateLimited({ retryAfterSeconds: Math.max(1, wait) })
+}
+/** Give back the attempt: a request turned away because the server was busy shouldn't count against anyone's allowance. */
+export const forget = (rules: ReadonlyArray<Rule>) => { for (const r of rules) r.limiter.remove(r.key) }
+export { record }
 
 export interface AccountsShape {
   /**
@@ -40,9 +99,9 @@ export interface AccountsShape {
    * With a password, using the link also sets it as the account's password: the emailed link is
    * what proves the email is theirs, so this both creates accounts and resets passwords.
    */
-  readonly createSignInToken: (email: string, password?: string) => Effect.Effect<string, RateLimited>
+  readonly createSignInToken: (email: string, password?: string, client?: string) => Effect.Effect<string, RateLimited>
   /** Email and password. Failures are counted per email, so a password can't be guessed at speed. */
-  readonly signInWithPassword: (email: string, password: string) => Effect.Effect<{ user: User; session: string }, InvalidCredentials | RateLimited>
+  readonly signInWithPassword: (email: string, password: string, client?: string) => Effect.Effect<{ user: User; session: string }, InvalidCredentials | RateLimited>
   readonly userExists: (email: string) => Effect.Effect<boolean>
   /** Invite an email address (or renew its open invite). They need no account yet. */
   readonly createInvite: (by: User, email: string) => Effect.Effect<Invite, AlreadyMember>
@@ -88,19 +147,20 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     const settingsByUser = new Map<string, Settings>()
     const invites = new Map<string, Invite>()
     const open = (i: Invite, now: number) => i.usedAt === undefined && Date.parse(i.expiresAt) > now
-    const failures: Array<{ email: string; at: number }> = []
+    const guard = makeGuard()
     const sessions = new Map<string, { user: User; expiresAt: number }>()
-    const requests: Array<{ email: string; at: number }> = []
     /** hash -> token; tokenId is public, the hash is the lookup key. */
     const accessTokens = new Map<string, { -readonly [K in keyof AccessToken]: AccessToken[K] } & { userId: string; user: User }>()
     const publicToken = ({ tokenId, name, createdAt, lastUsedAt }: AccessToken): AccessToken =>
       lastUsedAt ? { tokenId, name, createdAt, lastUsedAt } : { tokenId, name, createdAt }
 
+    // Expired links and sessions are dropped at most once a minute, so a flood of requests doesn't each rescan the maps.
+    let lastSweep = 0
     const sweep = (now: number) => {
+      if (now - lastSweep < SWEEP_EVERY_MS && now >= lastSweep) return
+      lastSweep = now
       for (const [k, v] of links) if (v.expiresAt <= now) links.delete(k)
       for (const [k, v] of sessions) if (v.expiresAt <= now) sessions.delete(k)
-      while (failures.length > 0 && failures[0]!.at <= now - RATE_LIMITS.windowMs) failures.shift()
-      while (requests.length > 0 && requests[0]!.at <= now - RATE_LIMITS.windowMs) requests.shift()
     }
 
     /** The user for this email (made on first sign-in) and a new session for them. */
@@ -113,43 +173,43 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
         for (const [id, i] of invites) if (i.email === email && open(i, now)) invites.set(id, { ...i, usedAt: new Date(now).toISOString() })
       }
       const session = newToken()
+      // Keep the newest sessions only: sign-ins in a loop can't pile up sessions for one account.
+      const mine = [...sessions.entries()].filter(([, v]) => v.user.userId === user.userId)
+      for (const [k] of mine.slice(0, Math.max(0, mine.length - MAX_SESSIONS_PER_USER + 1))) sessions.delete(k)
       sessions.set(hash(session), { user, expiresAt: now + SESSION_MAX_AGE_SECONDS * 1000 })
       return { user, session }
     }
 
     return Accounts.of({
-      createSignInToken: (rawEmail, password) =>
+      createSignInToken: (rawEmail, password, client = "unknown") =>
         Effect.gen(function* () {
           const now = Date.now()
           sweep(now)
           const email = normalizeEmail(rawEmail)
-          const forEmail = requests.filter((r) => r.email === email)
-          const limited = forEmail.length >= RATE_LIMITS.perEmail ? forEmail[0] : requests.length >= RATE_LIMITS.total ? requests[0] : undefined
-          if (limited) return yield* new RateLimited({ retryAfterSeconds: Math.ceil((limited.at + RATE_LIMITS.windowMs - now) / 1000) })
-          requests.push({ email, at: now })
+          const rules = guard.linkRules(email, client)
+          const limited = rateLimited(rules, now)
+          if (limited) return yield* limited
+          record(rules, now)
           // Hash only once the request is allowed: scrypt is the expensive part.
-          const passwordHash = password === undefined ? undefined : yield* Effect.promise(() => hashPassword(password))
+          const passwordHash = password === undefined ? undefined : yield* hashing(() => hashPassword(password)).pipe(Effect.tapError(() => Effect.sync(() => forget(rules))))
           const token = newToken()
           links.set(hash(token), { email, expiresAt: now + SIGN_IN_LINK_MINUTES * MINUTE, ...(passwordHash ? { passwordHash } : {}) })
           return token
         }),
-      signInWithPassword: (rawEmail, password) =>
+      signInWithPassword: (rawEmail, password, client = "unknown") =>
         Effect.gen(function* () {
           const now = Date.now()
           sweep(now)
           const email = normalizeEmail(rawEmail)
-          const recent = failures.filter((f) => f.email === email)
-          if (recent.length >= RATE_LIMITS.passwordFailures) {
-            return yield* new RateLimited({ retryAfterSeconds: Math.ceil((recent[0]!.at + RATE_LIMITS.windowMs - now) / 1000) })
-          }
+          const rules = guard.failureRules(email, client)
+          const limited = rateLimited(rules, now)
+          if (limited) return yield* limited
           // Counted before the (slow) check, so parallel guesses can't all slip under the limit.
-          const attempt = { email, at: now }
-          failures.push(attempt)
+          record(rules, now)
           const stored = passwords.get(email)
-          const ok = (yield* Effect.promise(() => checkPassword(password, stored ?? DUMMY_HASH))) && stored !== undefined
+          const ok = (yield* hashing(() => checkPassword(password, stored ?? DUMMY_HASH)).pipe(Effect.tapError(() => Effect.sync(() => forget(rules))))) && stored !== undefined
           if (!ok) return yield* new InvalidCredentials({ message: "Wrong email or password." })
-          const at = failures.indexOf(attempt)
-          if (at >= 0) failures.splice(at, 1)
+          forget(rules)
           return startSession(email, now)
         }),
       userExists: (email) => Effect.sync(() => usersByEmail.has(normalizeEmail(email))),
@@ -184,12 +244,13 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           sweep(now)
           const key = hash(token)
           const link = links.get(key)
-          if (!link) {
+          if (!link || link.expiresAt <= now) {
             return yield* new InvalidSignInLink({ message: "This sign-in link has expired or was already used. Ask for a new one." })
           }
           if (link.passwordHash) {
             // The link stays usable until the right password is typed.
-            if (password === undefined || !(yield* Effect.promise(() => checkPassword(password, link.passwordHash!)))) {
+            const right = password === undefined ? false : yield* hashing(() => checkPassword(password, link.passwordHash!)).pipe(Effect.catchTag("RateLimited", () => Effect.fail(new PasswordNeeded({ message: BUSY }))))
+            if (!right) {
               return yield* new PasswordNeeded({ message: password === undefined ? PASSWORD_NEEDED : "That isn't the password you chose. Try again." })
             }
             if (!links.delete(key)) {
@@ -242,7 +303,6 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           for (const [k, t] of accessTokens) if (t.userId === user.userId) accessTokens.delete(k)
           for (const [k, l] of links) if (l.email === user.email) links.delete(k)
           for (const [k, i] of invites) if (i.email === user.email) invites.delete(k)
-          for (let i = failures.length - 1; i >= 0; i--) if (failures[i]!.email === user.email) failures.splice(i, 1)
         }),
       accessTokenUser: (token) =>
         Effect.sync(() => {

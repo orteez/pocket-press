@@ -1,7 +1,9 @@
 import { MAX_REPORT_DETAILS, REPORT_REASONS, type ReportReason } from "@pocketpress/schema"
 import { Config, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { blockedFor, makeClientIp, record, SlidingWindow } from "./limits.ts"
 import { Moderation } from "./Moderation.ts"
+import { Publishing } from "./Publishing.ts"
 
 /**
  * The pages a service owes its readers: Terms, Privacy, and the form for reporting a blog.
@@ -85,17 +87,18 @@ ${error ? `<p class="draft" role="alert">${esc(error)}</p>` : ""}
 <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
 <button type="submit">Send report</button></form>`
 
-/** A rolling window of report submissions per client, so the form can't be used to flood the admins. */
-const WINDOW_MS = 15 * 60_000
-const PER_CLIENT = 5
-const TOTAL = 60
-const sent: Array<{ who: string; at: number }> = []
-const allowed = (who: string, now: number): boolean => {
-  while (sent.length > 0 && sent[0]!.at <= now - WINDOW_MS) sent.shift()
-  if (sent.length >= TOTAL || sent.filter((s) => s.who === who).length >= PER_CLIENT) return false
-  sent.push({ who, at: now })
-  return true
-}
+/**
+ * Report submissions in a rolling window: per client (the address the proxy saw, never a header the
+ * sender can choose), per blog (so one blog can't bury the queue), and a high ceiling overall. The
+ * ceiling is only reached by an attack from many addresses; a single address can't use it up.
+ */
+export const REPORT_LIMITS = { windowMs: 15 * 60_000, perClient: 5, perBlog: 30, total: 600 }
+const sent = new SlidingWindow(REPORT_LIMITS.windowMs, 20_000)
+const rulesFor = (client: string, handle: string) => [
+  { limiter: sent, key: `c|${client}`, max: REPORT_LIMITS.perClient },
+  { limiter: sent, key: `b|${handle}`, max: REPORT_LIMITS.perBlog },
+  { limiter: sent, key: "all", max: REPORT_LIMITS.total }
+]
 
 export const LegalRoutes = Layer.mergeAll(
   HttpRouter.use(Effect.fnUntraced(function* (router) {
@@ -103,6 +106,8 @@ export const LegalRoutes = Layer.mergeAll(
     const contact = (yield* Config.String("CONTACT_EMAIL").pipe(Config.withDefault("[contact email]")))
     const who: Who = { company, contact }
     const moderation = yield* Moderation
+    const publishing = yield* Publishing
+    const clientIp = yield* makeClientIp
     yield* router.add("GET", "/terms", Effect.sync(() => shell("Terms of Service · PocketPress", terms(who))))
     yield* router.add("GET", "/privacy", Effect.sync(() => shell("Privacy Policy · PocketPress", privacy(who))))
     yield* router.add("GET", "/report", Effect.gen(function* () {
@@ -122,10 +127,15 @@ export const LegalRoutes = Layer.mergeAll(
       // A bot fills in the field a person can't see: say thanks and keep nothing.
       if (field("website", 10) !== "") return shell("Thank you · PocketPress", `<h1>Thank you</h1><p>We've received your report.</p>`)
       if (handle === "" || details === "") return shell("Report a blog · PocketPress", form(handle, page, "Say which blog and what the problem is."), 400)
-      const client = (request.headers["x-forwarded-for"] ?? request.remoteAddress.pipe(Option.getOrElse(() => "unknown"))).toString().split(",")[0]!.trim()
-      if (!allowed(client, Date.now())) {
+      const rules = rulesFor(yield* clientIp, handle)
+      if (blockedFor(rules, Date.now()) !== undefined) {
         return shell("Report a blog · PocketPress", `<h1>Too many reports</h1><p>Please try again in a few minutes.</p>`, 429)
       }
+      // Only blogs that exist can be reported: made-up names would fill the queue with reports nobody can act on.
+      if (Option.isNone(yield* publishing.blogByHandle(handle.split(".")[0]!))) {
+        return shell("Report a blog · PocketPress", form(handle, page, "We couldn't find a blog at that address. Check the name after the @."), 404)
+      }
+      record(rules, Date.now())
       yield* moderation.report({ handle, reason, details, ...(page ? { postSlug: page } : {}), ...(contact ? { contact } : {}) })
       return shell("Thank you · PocketPress", `<h1>Thank you</h1><p>We've received your report and will look at it. If you gave a way to reach you, we may write to you.</p>`)
     }))

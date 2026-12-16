@@ -44,6 +44,20 @@ const NotFoundJson = Layer.mergeAll(
 /** Compress the app's own text files (the writer's script is ~475 KB); never JSON, which carries sessions and tokens. */
 const compressible = (type: string) => /^(text\/html|text\/css|(text|application)\/javascript|image\/svg\+xml|application\/manifest\+json)\b/.test(type)
 
+/**
+ * Slow clients (a header or body dripped a byte at a time) hold a connection for as long as the server
+ * lets them. Headers must arrive in 15 s, a whole request in 2 minutes (a large post on a bad
+ * connection still fits), idle keep-alive sockets close after 5 s, and the server stops accepting
+ * connections beyond MAX_CONNECTIONS (default 4096) rather than running out of file descriptors.
+ */
+const hardened = <S extends import("node:http").Server>(server: S): S => {
+  server.headersTimeout = 15_000
+  server.requestTimeout = 120_000
+  server.keepAliveTimeout = 5_000
+  server.maxConnections = Number(process.env.MAX_CONNECTIONS) || 4096
+  return server
+}
+
 const port = Config.Port("PORT").pipe(Config.withDefault(8787))
 
 const Server = Layer.unwrap(
@@ -52,7 +66,7 @@ const Server = Layer.unwrap(
       middleware: HttpMiddleware.compression({ compressible })
     }).pipe(
       Layer.provide([StoresFromEnv, BlogAddress.layer, Mailer.layerFromEnv]),
-      Layer.provide(NodeHttpServer.layer(createServer, { port, host: "0.0.0.0" })),
+      Layer.provide(NodeHttpServer.layer(() => hardened(createServer()), { port, host: "0.0.0.0" })),
       Layer.provide(NodeServices.layer)
     )
   )

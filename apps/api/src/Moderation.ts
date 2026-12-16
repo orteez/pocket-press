@@ -18,6 +18,10 @@ export interface ModerationShape {
   readonly forgetUser: (userId: string) => Effect.Effect<void>
 }
 
+/** Reports kept at most; past it the oldest resolved ones go first, and new ones for a blog with this many open are dropped. */
+export const MAX_REPORTS = 5000
+export const MAX_OPEN_PER_BLOG = 100
+
 const newReportId = () => `rep_${randomBytes(9).toString("base64url")}`
 const clean = (r: NewReport): NewReport => ({
   handle: r.handle.trim().toLowerCase(), reason: r.reason, details: r.details.trim(),
@@ -32,7 +36,13 @@ export class Moderation extends Context.Service<Moderation, ModerationShape>()("
       report: (r) =>
         Effect.sync(() => {
           const report: Report = { reportId: newReportId(), ...clean(r), createdAt: new Date().toISOString() }
+          const open = reports.filter((x) => x.handle === report.handle && x.resolvedAt === undefined).length
+          if (open >= MAX_OPEN_PER_BLOG) return report
           reports.push(report)
+          while (reports.length > MAX_REPORTS) {
+            const old = reports.findIndex((x) => x.resolvedAt !== undefined)
+            reports.splice(old >= 0 ? old : 0, 1)
+          }
           return report
         }),
       listReports: Effect.sync(() => [...reports].sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
@@ -63,9 +73,15 @@ export const moderationPg = Layer.effect(
         Effect.gen(function* () {
           const c = clean(r)
           const report: Report = { reportId: newReportId(), ...c, createdAt: new Date().toISOString() }
+          const open = Number((yield* db.query("select count(*) as n from reports where handle = $1 and resolved_at is null", [c.handle]))[0]!.n)
+          if (open >= MAX_OPEN_PER_BLOG) return report
           yield* db.query(
             "insert into reports (report_id, handle, post_slug, reason, details, contact, created_at) values ($1,$2,$3,$4,$5,$6,$7)",
             [report.reportId, c.handle, c.postSlug ?? null, c.reason, c.details, c.contact ?? null, report.createdAt]
+          )
+          yield* db.query(
+            `delete from reports where report_id in (select report_id from reports order by (resolved_at is null), created_at limit greatest(0, (select count(*) from reports) - $1))`,
+            [MAX_REPORTS]
           )
           return report
         }),

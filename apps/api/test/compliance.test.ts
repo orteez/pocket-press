@@ -16,7 +16,7 @@ afterEach(async () => {
 const BOSS = "boss@example.com"
 
 const makeApp = (env: Record<string, string> = {}) => {
-  const config = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ADMIN_EMAILS: BOSS, ...env } }))
+  const config = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ADMIN_EMAILS: BOSS, TRUSTED_PROXY_HOPS: "1", ...env } }))
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, BlogRoutes, LegalRoutes, McpRoutes).pipe(Layer.provide([
       stores.pipe(Layer.provide(config)), BlogAddress.layer.pipe(Layer.provide(config)), Mailer.layerLog, HttpServer.layerServices, config
@@ -206,6 +206,7 @@ describe("reporting a blog", () => {
 
   it("refuses an unknown blog on takedown, keeps nothing from a bot, and slows a flood", async () => {
     const app = makeApp()
+    await writer(app, "amy@example.com", "amy")
     const boss = await app.signIn(BOSS)
     expect((await app.call("PUT", "/api/admin/blogs/nope/takedown", { cookie: boss, body: { takenDown: true } })).status).toBe(404)
 

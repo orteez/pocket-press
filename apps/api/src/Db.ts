@@ -74,6 +74,11 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   );
   create index reports_created on reports (created_at desc);
   create table takedowns (user_id text primary key, handle text not null, created_at text not null);
+  `,
+  // The periodic sweep of expired links and sessions should not scan the tables.
+  `
+  create index sign_in_links_expires on sign_in_links (expires_at);
+  create index sessions_expires on sessions (expires_at);
   `
 ]
 
