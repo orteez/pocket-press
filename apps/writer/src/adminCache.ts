@@ -1,10 +1,11 @@
+import { lsGet, lsSet } from "./safeStorage.ts"
 import { api } from "./api.ts"
 
 const key = (email: string) => `pp.${email}.admin`
 
 /** The last answer the server gave about whether this person administers it, so the account page needs no wait. null: never asked. */
 export const cachedAdmin = (email: string): boolean | null => {
-  const v = localStorage.getItem(key(email))
+  const v = lsGet(key(email))
   return v === null ? null : v === "1"
 }
 
@@ -12,7 +13,7 @@ export const cachedAdmin = (email: string): boolean | null => {
 export const refreshAdmin = (email: string): Promise<boolean | null> =>
   api.isAdmin().then(
     (admin) => {
-      localStorage.setItem(key(email), admin ? "1" : "0")
+      lsSet(key(email), admin ? "1" : "0")
       return admin
     },
     () => null

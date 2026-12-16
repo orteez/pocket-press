@@ -1,3 +1,4 @@
+import { lsGet, lsRemove, lsSet } from "./safeStorage.ts"
 import type { User } from "@pocketpress/schema"
 import { type ComponentType, Suspense, use, useEffect, useState } from "react"
 import { useConfirm } from "./Confirm.tsx"
@@ -9,6 +10,7 @@ import { SignIn } from "./SignIn.tsx"
 import { flushUndos, ToastHost } from "./Toast.tsx"
 import { AccountProvider } from "./account.tsx"
 import { LocalStore } from "./local/store.ts"
+import { ErrorBoundary } from "./ErrorBoundary.tsx"
 import { LoadingShell } from "./LoadingShell.tsx"
 
 type Auth =
@@ -20,7 +22,7 @@ type Auth =
 const ME = "pp.me"
 const cachedMe = (): User | null => {
   try {
-    return JSON.parse(localStorage.getItem(ME) ?? "null") as User | null
+    return JSON.parse(lsGet(ME) ?? "null") as User | null
   } catch {
     return null
   }
@@ -95,7 +97,8 @@ const start = async (): Promise<Auth> => {
 const onDemand = <P extends object>(importScreen: () => Promise<ComponentType<P>>) => {
   let loaded: ComponentType<P> | null = null
   let pending: Promise<ComponentType<P>> | null = null
-  const load = () => (pending ??= importScreen().then((c) => (loaded = c)))
+  // A failed load (offline, or the file is gone after an update) isn't kept: the next try asks again.
+  const load = () => (pending ??= importScreen().then((c) => (loaded = c), (e) => { pending = null; throw e }))
   const Screen = (props: P) => {
     const C = loaded ?? use(load())
     return <C {...props} />
@@ -143,14 +146,14 @@ const prefetchScreens = () => {
  * connect); this device remembers it so the app opens right, offline too. On by default.
  */
 /** Only "off" is stored: on is the default, and nothing should be left behind for people who never touch it. */
-const remember = (key: string, on: boolean) => (on ? localStorage.removeItem(key) : localStorage.setItem(key, "off"))
+const remember = (key: string, on: boolean) => (on ? lsRemove(key) : lsSet(key, "off"))
 
 const useAiSetting = (email: string | null): [boolean, (on: boolean) => void] => {
   const key = email ? `pp.${email}.ai` : null
   const [ai, setAiState] = useState(true)
   useEffect(() => {
     if (!key) return
-    setAiState(localStorage.getItem(key) !== "off")
+    setAiState(lsGet(key) !== "off")
     let live = true
     api.getSettings().then((s) => {
       if (!live) return
@@ -180,13 +183,13 @@ export const App = () => {
   useEffect(() => {
     prefetchScreens()
     void start().then((a) => {
-      if (a.state === "signedIn") localStorage.setItem(ME, JSON.stringify(a.user))
-      else localStorage.removeItem(ME)
+      if (a.state === "signedIn") lsSet(ME, JSON.stringify(a.user))
+      else lsRemove(ME)
       setAuth(a)
     })
     const onSignedOut = () => {
       // Keep this device's drafts: signing back in as the same email picks them up again.
-      localStorage.removeItem(ME)
+      lsRemove(ME)
       setAuth({ state: "signedOut", notice: "You've been signed out. Sign in again to keep syncing; your drafts are still on this device." })
     }
     window.addEventListener(SIGNED_OUT_EVENT, onSignedOut)
@@ -206,18 +209,19 @@ export const App = () => {
   const leave = async (endSession: boolean) => {
     await flushUndos()
     if (endSession) await api.signOut().catch(() => {})
-    localStorage.removeItem(ME)
+    lsRemove(ME)
     navigate({ kind: "list" })
     // Unmount first so the store closes, then delete it.
     setAuth({ state: "signedOut" })
     await LocalStore.destroy(user.email).catch(() => {})
-    for (const key of Object.keys(localStorage)) if (key.startsWith(`pp.${user.email}.`)) localStorage.removeItem(key)
+    for (const key of (() => { try { return Object.keys(localStorage) } catch { return [] } })()) if (key.startsWith(`pp.${user.email}.`)) lsRemove(key)
   }
 
   const toList = () => navigate({ kind: "list" })
   const toInbox = () => navigate({ kind: "inbox" })
   return (
     <AccountProvider key={user.email} email={user.email}>
+      <ErrorBoundary resetKey={JSON.stringify(route)} onBack={toList}>
       <Suspense fallback={<div className="app" />}>
       {route.kind === "post" ? (
         <EditorScreen key={route.postId} postId={route.postId} onBack={toList} />
@@ -262,6 +266,7 @@ export const App = () => {
           onSignOut={() => void signOut()} />
       )}
       </Suspense>
+      </ErrorBoundary>
       {confirmSheet}
       <ToastHost routeKey={route.kind} />
     </AccountProvider>
