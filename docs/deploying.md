@@ -9,7 +9,7 @@ docker build -t pocketpress .
 docker run -p 8080:8080 pocketpress
 ```
 
-The root `Dockerfile` builds the writer app (`apps/writer`) and runs the API (`apps/api`, Node 22). The API serves `/api/*` and the writer's files from the same origin. Point your host's health check at `GET /api/status`.
+The root `Dockerfile` builds the writer app (`apps/writer`) and runs the API (`apps/api`, Node 22). The API serves `/api/*` and the writer's files from the same origin. Point your host's health check at `GET /api/status` (the image also carries a Docker `HEALTHCHECK` on it). The server compresses the app's HTML, scripts and styles (gzip or brotli) itself; it never compresses `/api` JSON. Unknown `/api/*` and `/mcp/*` addresses answer with a JSON 404, not the app.
 
 The writer installs a service worker (`/sw.js`) so it can start without a connection. If you put a CDN in front, let it cache `/assets/*` forever but pass `/`, `/sw.js` and `/manifest.webmanifest` through uncached (the server already sends `no-cache` for them); otherwise phones keep starting an old version. Serve the app over `https`: browsers only run service workers on secure origins (and `localhost`).
 

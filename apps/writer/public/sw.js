@@ -59,7 +59,9 @@ const navigate = (event) => {
   event.waitUntil(network.then((r) => (isHtml(r) ? cacheShell(r.clone()) : undefined)).catch(() => {}))
   const cached = () => caches.match("/").then((r) => r ?? Response.error())
   const timeout = new Promise((resolve) => setTimeout(resolve, NAVIGATION_TIMEOUT_MS)).then(cached)
-  return Promise.race([network.catch(cached), timeout])
+  // A gateway error page (a deploy in progress) is no better than no connection: show the app.
+  const usable = network.then((r) => (r.status >= 500 ? caches.match("/").then((c) => c ?? r) : r))
+  return Promise.race([usable.catch(cached), timeout])
 }
 
 self.addEventListener("fetch", (event) => {
