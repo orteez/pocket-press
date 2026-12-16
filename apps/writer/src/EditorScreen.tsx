@@ -12,6 +12,7 @@ import { LinkSheet } from "./LinkSheet.tsx"
 import { PublishSheet } from "./PublishSheet.tsx"
 import { TagsField } from "./TagsField.tsx"
 import { Sheet } from "./Sheet.tsx"
+import { success, tap, tick } from "./haptics.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
 import { useViewportFrame } from "./useKeyboardInset.ts"
 import { VariantSheet } from "./VariantSheet.tsx"
@@ -23,7 +24,6 @@ type SheetState =
   | { kind: "publish" }
   | { kind: "link" }
 
-const haptic = () => navigator.vibrate?.(8)
 /** What the block-type button cycles through. Lists come in two kinds. */
 type Kind = "paragraph" | "heading" | "quote" | "bullets" | "numbers"
 const nextKind: Record<Kind, Kind> = { paragraph: "heading", heading: "quote", quote: "bullets", bullets: "numbers", numbers: "paragraph" }
@@ -111,7 +111,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     onOpen: (info) => setSheet({ kind: "alt", altId: info.altId }),
     onOpenVariants: (pos) => openRef.current.variants(pos, false),
     onVariantLimit: (pos) => openRef.current.variants(pos, true),
-    onVariantChange: haptic,
+    onVariantChange: tick,
     placeholder: "Write something…"
   }), [])
 
@@ -326,13 +326,13 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
 
       {!preview && (
         <nav className={`toolbar${keyboardUp ? " is-docked" : ""}`} onPointerDown={keep} onMouseDown={keep} aria-label="Formatting">
-          <button type="button" className={ui.bold ? "is-on" : ""} onClick={() => editor.chain().focus().toggleBold().run()} aria-label="Bold"><b>B</b></button>
-          <button type="button" className={ui.italic ? "is-on" : ""} onClick={() => editor.chain().focus().toggleItalic().run()} aria-label="Italic"><i>I</i></button>
-          <button type="button" onClick={() => setKind(editor, nextKind[ui.kind])} aria-label="Change block type">
+          <button type="button" className={ui.bold ? "is-on" : ""} onClick={() => { editor.chain().focus().toggleBold().run(); tick() }} aria-label="Bold"><b>B</b></button>
+          <button type="button" className={ui.italic ? "is-on" : ""} onClick={() => { editor.chain().focus().toggleItalic().run(); tick() }} aria-label="Italic"><i>I</i></button>
+          <button type="button" onClick={() => { setKind(editor, nextKind[ui.kind]); tick() }} aria-label="Change block type">
             {kindGlyph[ui.kind]}
           </button>
           <button type="button" className={ui.link ? "is-on" : ""} disabled={!ui.hasSelection && !ui.link} onClick={() => setSheet({ kind: "link" })} aria-label="Link">🔗</button>
-          <button type="button" disabled={!ui.hasSelection} onClick={() => { editor.chain().focus().setAlt().run(); haptic() }}>Alt</button>
+          <button type="button" disabled={!ui.hasSelection} onClick={() => { editor.chain().focus().setAlt().run(); tap() }}>Alt</button>
           <button type="button" onClick={() => { editor.chain().focus().addVariant().run() }} aria-label="+ Version" title="Add a version">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5" /><path d="M12 8.5v7M8.5 12h7" /></svg>
           </button>
@@ -354,6 +354,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         {sheet.kind === "publish" && (
           <PublishSheet postId={postId} email={email} prepare={prepare}
             onPublished={(p, blog) => {
+              if (p) success()
               setBlogTitle(blog.title)
               if (p) setTheme({ id: p.themeId ?? blog.themeId, chosen: false })
             }} />
