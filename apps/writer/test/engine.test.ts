@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto"
-import { PostNotFound, type Block, type PostDraft } from "@pocketpress/schema"
+import { MAX_OPS_PER_SYNC, PostNotFound, type Block, type PostDraft } from "@pocketpress/schema"
 import { Effect, Layer, ManagedRuntime, Option } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 import { FragmentStore } from "../../api/src/FragmentStore.ts"
@@ -105,6 +105,72 @@ describe("SyncEngine", () => {
     await engine.syncNow()
     expect((await store.get(id))!.tags).toEqual(["mine"])
     expect((await server.get(id))!.tags).toEqual(["mine"])
+  })
+
+  it("uploads a long post in batches the server accepts", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    // Like the real endpoint: a request over the cap is rejected outright.
+    const api: SyncApi = { ...real, sync: (id, req) => (req.ops.length > MAX_OPS_PER_SYNC ? Promise.reject(new Error("400")) : real.sync(id, req)) }
+    const engine = new SyncEngine(store, api)
+    const blocks = Array.from({ length: MAX_OPS_PER_SYNC * 2 + 7 }, (_, i) => block(`b${i}`, `line ${i}`))
+    const id = await store.create("Long", blocks)
+    await engine.syncNow()
+    expect(engine.status.connection).toBe("online")
+    expect((await server.get(id))!.blocks).toHaveLength(blocks.length)
+    expect((await server.get(id))!.blocks.map((b) => b.id)).toEqual(blocks.map((b) => b.id))
+    expect((await store.list())[0]).toMatchObject({ unsynced: false })
+    // Edit one block at each end: still fine, and nothing is left over.
+    const rec = (await store.get(id))!
+    await store.saveEdit(id, "Long", rec.blocks.map((b, i) => (i === 0 || i === blocks.length - 1 ? edit(b, "changed") : b)))
+    await engine.syncNow()
+    expect(texts((await server.get(id))!.blocks).filter((x) => x === "changed")).toHaveLength(2)
+    expect((await store.list())[0]).toMatchObject({ unsynced: false })
+  })
+
+  it("a post deleted while its first upload is under way is deleted on the server too", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    const id = await store.create("Oops", [block("a", "words")])
+    const api: SyncApi = { ...real, sync: async (pid, req) => { const r = await real.sync(pid, req); await store.remove(id); return r } }
+    const engine = new SyncEngine(store, api)
+    await engine.syncNow()
+    await engine.syncNow()
+    expect(await server.get(id)).toBeNull()
+    expect(await store.list()).toEqual([])
+    expect(await store.all()).toEqual([])
+  })
+
+  it("a fragment deleted while its first upload is under way is deleted on the server too", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    await store.saveFragment("f1", "a thought")
+    const api: SyncApi = { ...real, saveFragment: async (fid, p) => { const r = await real.saveFragment(fid, p); await store.removeFragment("f1"); return r } }
+    const engine = new SyncEngine(store, api)
+    await engine.syncNow()
+    await engine.syncNow()
+    expect(await server.fragments()).toEqual([])
+    expect(await store.fragments()).toEqual([])
+    expect(await store.allFragments()).toEqual([])
+  })
+
+  it("one post the server refuses doesn't hold back the others", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    const bad = await store.create("Bad", [block("a", "x")])
+    const good = await store.create("Good", [block("b", "y")])
+    await store.saveFragment("f1", "a thought")
+    const api: SyncApi = { ...real, sync: (id, req) => (id === bad ? Promise.reject(new Error("400")) : real.sync(id, req)) }
+    const engine = new SyncEngine(store, api)
+    await engine.syncNow()
+    expect(engine.status.connection).toBe("offline")
+    engine.dispose()
+    expect(texts((await server.get(good))!.blocks)).toEqual(["y"])
+    expect(await server.fragments()).toHaveLength(1)
   })
 
   it("uploads a new post, then has nothing left to send", async () => {
