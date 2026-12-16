@@ -1,10 +1,12 @@
 import { useState } from "react"
 import { api } from "./api.ts"
+import { hapticsEnabled, setHapticsEnabled, tick } from "./haptics.ts"
 
 /** Preferences that follow the writer to every device. For now: whether AI is part of PocketPress. */
 export const SettingsScreen = ({ ai, onAi, onBack }: { ai: boolean; onAi: (on: boolean) => void; onBack: () => void }) => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [haptics, setHaptics] = useState(hapticsEnabled)
 
   const toggle = async (on: boolean) => {
     setBusy(true)
@@ -35,7 +37,7 @@ export const SettingsScreen = ({ ai, onAi, onBack }: { ai: boolean; onAi: (on: b
             <span className="switch-title">AI assistants</span>
             <span className="switch-hint">Let assistants like Claude connect to your posts and suggest versions.</span>
           </span>
-          <input type="checkbox" role="switch" checked={ai} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
+          <input type="checkbox" role="switch" checked={ai} disabled={busy} onChange={(e) => { tick(); void toggle(e.target.checked) }} />
         </label>
         {error && <p className="form-error" role="alert">{error}</p>}
         <p className="account-note">
@@ -43,6 +45,15 @@ export const SettingsScreen = ({ ai, onAi, onBack }: { ai: boolean; onAi: (on: b
             ? "On: you can connect assistants from the Assistants screen. They read your posts and add versions; they never overwrite your words."
             : "Off: the Assistants screen is hidden and connected assistants are turned away until you switch this back on. Your tokens are kept. Versions an assistant already added stay in your posts."}
         </p>
+        <h2 className="section-title">Feel</h2>
+        <label className="switch-row">
+          <span className="switch-text">
+            <span className="switch-title">Haptic feedback</span>
+            <span className="switch-hint">A light buzz for swipes, toggles and publishing. Only on this device.</span>
+          </span>
+          <input type="checkbox" role="switch" checked={haptics}
+            onChange={(e) => { setHaptics(e.target.checked); setHapticsEnabled(e.target.checked); tick() }} />
+        </label>
       </main>
     </div>
   )

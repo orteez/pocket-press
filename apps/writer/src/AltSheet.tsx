@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core"
 import { findAlt } from "@pocketpress/editor"
 import { useEditorState } from "@tiptap/react"
 import { useState } from "react"
+import { tap, tick } from "./haptics.ts"
 
 /** Chip picker for an inline `alt` span. */
 export const AltSheet = ({ editor, altId, onDone }: { editor: Editor; altId: string; onDone: () => void }) => {
@@ -12,13 +13,13 @@ export const AltSheet = ({ editor, altId, onDone }: { editor: Editor; altId: str
 
   const choose = (i: number) => {
     editor.chain().chooseAltOption(altId, i).focus(undefined, { scrollIntoView: false }).run()
-    navigator.vibrate?.(8)
+    tick()
     onDone()
   }
   const add = () => {
     if (editor.commands.addAltOption(altId, draft)) {
       setDraft("")
-      navigator.vibrate?.(8)
+      tap()
     }
   }
 

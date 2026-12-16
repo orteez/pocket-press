@@ -5,6 +5,7 @@ import { api } from "./api.ts"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { ago, useMinute } from "./ago.ts"
 import type { ListEntry } from "./local/store.ts"
+import { tap, tick } from "./haptics.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
 
 /** How far a row must be dragged left, in px, for letting go to archive it. */
@@ -21,6 +22,7 @@ const SwipeRow = ({ onArchive, children }: { onArchive: () => void | Promise<voi
   const swiped = useRef(false)
   const archiving = useRef<number | undefined>(undefined)
   const [armed, setArmed] = useState(false)
+  const armedRef = useRef(false)
 
   const move = (dx: number) => {
     const el = slide.current
@@ -31,9 +33,11 @@ const SwipeRow = ({ onArchive, children }: { onArchive: () => void | Promise<voi
     const el = slide.current
     drag.current = null
     setArmed(false)
+    armedRef.current = false
     if (!el) return
     el.style.transition = "transform 160ms ease-out"
     if (commit) {
+      tap()
       el.style.transform = "translateX(-100%)"
       // Once only, and never after the row is gone; if archiving fails the row slides back.
       archiving.current ??= window.setTimeout(() => {
@@ -75,7 +79,9 @@ const SwipeRow = ({ onArchive, children }: { onArchive: () => void | Promise<voi
           swiped.current = true
           const pulled = Math.min(0, dx)
           move(pulled)
-          setArmed(pulled <= -ARCHIVE_DISTANCE)
+          const nowArmed = pulled <= -ARCHIVE_DISTANCE
+          if (nowArmed !== armedRef.current) { armedRef.current = nowArmed; tick() }
+          setArmed(nowArmed)
         }}
         onPointerUp={(e) => {
           const d = drag.current
