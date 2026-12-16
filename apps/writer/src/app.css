@@ -25,9 +25,9 @@ button:active:not(:disabled) { opacity: 0.65; }
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-bottom: 1px solid var(--line);
   font-family: system-ui, -apple-system, sans-serif;
 }
-.brand { font-weight: 650; font-size: 0.95rem; }
+.brand { font-weight: 650; font-size: 0.95rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 8px; } /* shrinks first: on a narrow screen with big text the actions keep their room */
 .brand small { font-weight: 400; color: var(--muted); margin-left: 4px; }
-.topbar-actions { display: flex; gap: 4px; }
+.topbar-actions { display: flex; flex: none; gap: 4px; }
 .topbar-actions button { border: 0; background: none; color: var(--pp-accent); font-size: 0.9rem; padding: 0 10px; min-height: 44px; min-width: 44px; }
 
 .page { max-width: 40rem; margin: 0 auto; padding: 20px 20px calc(80px + env(safe-area-inset-bottom)); }
