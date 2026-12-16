@@ -1,6 +1,7 @@
 import { excerptOf, PostNotFound, slugify, uniqueSlug, type Block, type OpResult } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { Db, type Query } from "./Db.ts"
+import { makeKeyedGate } from "./overload.ts"
 import { applyUpdate, BlockMoved, blocksOf, draftOf, newEntry, PostStore, quotaProblem, summaryOf, type Entry, type StoreUpdate } from "./PostStore.ts"
 
 const toEntry = (r: Record<string, any>): Entry => ({
@@ -27,10 +28,15 @@ export const postStorePg = Layer.effect(
   PostStore,
   Effect.gen(function* () {
     const db = yield* Db
+    // One writer per owner holds the owner's advisory lock inside a transaction, and each waiting
+    // sync would hold a pool connection while it waited: a handful of concurrent syncs from one
+    // account could use up the whole pool. Queue them here, before taking a connection, and turn
+    // away an account that has 50 waiting already (429; the HTTP layer admits far fewer).
+    const perOwner = makeKeyedGate(1, 50, "syncs for one account")
 
     /** Apply an update inside a transaction, after taking this owner's lock: syncs for one writer queue up, as in memory. */
     const apply = (ownerId: string, postId: string, request: StoreUpdate, strict: boolean) =>
-      db.tx((q) =>
+      perOwner(ownerId, db.tx((q) =>
         Effect.gen(function* () {
           yield* q("select pg_advisory_xact_lock(hashtext($1))", [ownerId])
           const now = new Date().toISOString()
@@ -54,7 +60,7 @@ export const postStorePg = Layer.effect(
           yield* save(q, postId, e)
           return { results, post: summaryOf(postId, e) }
         })
-      )
+      ))
 
     return PostStore.of({
       kind: "postgres",

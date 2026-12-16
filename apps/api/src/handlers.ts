@@ -145,7 +145,7 @@ const AccountHandlers = HttpApiBuilder.group(
     const exporting = new Set<string>()
     const exportAccount = Effect.fnUntraced(function* (user: User) {
       const summaries = yield* posts.list(user.userId)
-      const drafts = yield* Effect.forEach(summaries, (p) => posts.get(user.userId, p.postId), { concurrency: 4 })
+      const drafts = yield* Effect.forEach(summaries, (p) => posts.get(user.userId, p.postId), { concurrency: 2 })
       const [settings, blog, series, published, frags, tokens] = yield* Effect.all([
         accounts.settings(user), publishing.getBlog(user.userId), publishing.listSeries(user.userId), publishing.listLive(user.userId),
         fragments.list(user.userId), accounts.listAccessTokens(user)

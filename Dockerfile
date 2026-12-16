@@ -24,7 +24,9 @@ RUN pnpm install --prod --frozen-lockfile --filter "@pocketpress/api..."
 
 FROM node:22-alpine
 WORKDIR /repo
-ENV NODE_ENV=production PORT=8080
+# A small container: cap the JS heap below the container's memory so a runaway request ends in a crash and a
+# restart (see "Keeping it up" in docs/deploying.md), not in the host killing everything. Override with NODE_OPTIONS.
+ENV NODE_ENV=production PORT=8080 NODE_OPTIONS="--max-old-space-size=320"
 COPY --from=api-deps /repo/node_modules ./node_modules
 COPY --from=api-deps /repo/apps/api/node_modules ./apps/api/node_modules
 COPY --from=api-deps /repo/packages/schema/node_modules ./packages/schema/node_modules
@@ -39,7 +41,8 @@ COPY apps/api/src apps/api/src
 COPY --from=writer /repo/apps/writer/dist apps/writer/dist
 USER node
 EXPOSE 8080
-# The same address the host's health check should use; busybox wget ships with alpine.
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/api/status" || exit 1
+# The same address the host's health check should use; busybox wget ships with alpine. /healthz is answered
+# even when the server is saturated, and checks the database.
+HEALTHCHECK --interval=30s --timeout=4s --start-period=15s --retries=3 CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/healthz" || exit 1
 # Node 22 runs the TypeScript sources directly (type stripping), so the API has no build step.
 CMD ["node", "apps/api/src/main.ts"]

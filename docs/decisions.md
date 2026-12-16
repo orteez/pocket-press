@@ -201,3 +201,17 @@ The app must not hurt its own server when things go wrong, and must not break on
 - **Pasting** more than 200,000 characters adds the first 200,000 (lines cut at 50,000) and says so; a 5 MB paste froze the tab for over 15 s before.
 - **Storage full**: a failed save (IndexedDB quota) keeps the text on screen, shows "out of storage", and retries every 5 s; sync reports it in the banner. localStorage is accessed through `safeStorage.ts`, which never throws.
 - **Service worker**: a start page is only cached if it looks like the app and every file it needs arrived (a half-deployed build keeps the previous good copy); an HTML error page answering 200 for a missing file is never cached as that file; files from the previous version are kept one more generation so a tab left open across a deploy can still load its screens.
+
+## Staying up under abuse
+
+Found by attacking a local instance (numbers are the p95 of an honest `GET /api/posts` while the attack ran, before to after): 16 KB of trailing slashes on a blog URL (2000 ms to 41 ms: a `/\/+$/` regex is quadratic, now a loop), a 4 MB deeply nested JSON body to an unauthenticated endpoint (1336 ms and 840 MB of memory to 29 ms and 250 MB), one account's concurrent syncs holding every Postgres connection while queueing on its advisory lock (honest request 700 ms to 166 ms), 3000 slow-header or slow-body sockets, 20000 idle sockets.
+
+Limits, and why:
+
+- Request bodies: 256 KiB everywhere except block syncs and `/mcp` (8 MiB). A writer's longest honest body is a first sync of a 2000-block post (about 1 MiB). The body is read (90 s allowed) before any permit is taken, so a trickling client holds only its socket.
+- HTTP server: headers within 15 s, whole request within 120 s, 100 headers max, 16 KiB of headers, 2000 connections, 1000 requests per socket. A browser needs milliseconds for headers.
+- Syncs, exports and `/mcp` calls: 3 run at once, 24 wait; one client (by session cookie) gets 2 running plus 4 waiting, then 429 with `Retry-After`. Public blog pages render 4 at once, 40 waiting, then 503. They block the loop while they parse or render, and have no server cache yet.
+- Postgres: pool of 10, 4 s wait for a connection, 20 s per statement, 10 s lock wait, 30 s idle in transaction; more than 64 callers waiting are refused at once. Each account's syncs queue in the process (1 running, 50 waiting, then 429) before taking a connection, so waiting for the account lock no longer holds one. A busy database is a 503 with `Retry-After`, never a hang. Account export reads 2 posts at a time instead of 8.
+- A request still running after 45 s is abandoned (503).
+
+Not done: a server cache for public pages (the real fix for a viral post), per-IP limits (behind the host's proxy every client looks alike without trusting `X-Forwarded-For`), and moving big JSON parsing off the event loop (a worker thread). One 8 MiB sync still blocks the loop for tens of milliseconds.

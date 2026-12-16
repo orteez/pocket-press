@@ -9,9 +9,22 @@ docker build -t pocketpress .
 docker run -p 8080:8080 pocketpress
 ```
 
-The root `Dockerfile` builds the writer app (`apps/writer`) and runs the API (`apps/api`, Node 22). The API serves `/api/*` and the writer's files from the same origin. Point your host's health check at `GET /api/status` (the image also carries a Docker `HEALTHCHECK` on it). The server compresses the app's HTML, scripts and styles (gzip or brotli) itself; it never compresses `/api` JSON. Unknown `/api/*` and `/mcp/*` addresses answer with a JSON 404, not the app.
+The root `Dockerfile` builds the writer app (`apps/writer`) and runs the API (`apps/api`, Node 22). The API serves `/api/*` and the writer's files from the same origin. Point your host's health check at `GET /healthz` (the image also carries a Docker `HEALTHCHECK` on it): it answers 200 `{ok:true}` quickly even under load, and 503 when the database doesn't answer `select 1` within 2 s. The server compresses the app's HTML, scripts and styles (gzip or brotli) itself; it never compresses `/api` JSON. Unknown `/api/*` and `/mcp/*` addresses answer with a JSON 404, not the app.
 
 The writer installs a service worker (`/sw.js`) so it can start without a connection. If you put a CDN in front, let it cache `/assets/*` forever but pass `/`, `/sw.js` and `/manifest.webmanifest` through uncached (the server already sends `no-cache` for them); otherwise phones keep starting an old version. Serve the app over `https`: browsers only run service workers on secure origins (and `localhost`).
+
+## Keeping it up
+
+The server limits what any one client can use, so a flood from one place leaves everyone else working. Tunable with environment variables (defaults in brackets):
+
+- `MAX_CONNECTIONS` (2000): open sockets; more are refused at accept. Idle sockets without a request are closed after 15 s.
+- `MAX_IN_FLIGHT` (400): requests being handled at once; more get 503 with `Retry-After`.
+- `DB_POOL_MAX` (10): Postgres connections. Keep it under your database's limit divided by the number of instances.
+- `DB_CONNECT_TIMEOUT_MS` (4000): how long a request waits for a free connection before getting 503 + `Retry-After`.
+- `DB_STATEMENT_TIMEOUT_MS` (20000): the database cancels any statement that runs longer (503).
+- `NODE_OPTIONS` (`--max-old-space-size=320` in the Dockerfile): JS heap cap for a ~512 MB container; raise it with the container.
+
+Run it under a supervisor that restarts on exit (Railway: restart policy "On failure"; Docker: `--restart unless-stopped`). The process exits on purpose after an uncaught exception, on running out of heap, and (after 25 s) on a SIGTERM that did not drain. On SIGTERM it stops accepting, lets in-flight requests finish (up to 15 s), then closes the pool. A warning line `event loop was blocked` (with `maxMs`) is logged when the loop stalls over 200 ms; `/healthz` reports the last window as `loopMaxMs`.
 
 ## Settings
 

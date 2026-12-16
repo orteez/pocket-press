@@ -17,7 +17,7 @@ const Stores = Layer.unwrap(
     const url = yield* databaseUrl
     if (url !== undefined) {
       yield* Effect.logInfo("DATABASE_URL set: using Postgres")
-      return Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg).pipe(Layer.provide(layerFromUrl(url)))
+      return Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg).pipe(Layer.provideMerge(layerFromUrl(url)))
     }
     yield* Effect.logWarning("No DATABASE_URL: using the in-memory store. For testing only: every draft, account and blog is lost when this process restarts.")
     return Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory)

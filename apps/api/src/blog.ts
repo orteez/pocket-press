@@ -1,6 +1,7 @@
 import {
   escapeHtml, links, renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, renderSeriesPage, themeCss, excerpt, type BlogInfo, type SeriesPlace
 } from "@pocketpress/renderer"
+import { makeGate } from "./overload.ts"
 import { isServableHandle, tagSlug, type BlogSettings, type ThemeId } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
@@ -29,8 +30,15 @@ export interface BlogAddressShape {
   readonly subdomains: boolean
 }
 
+/** Without trailing slashes. (A regex like /\/+$/ takes quadratic time on a long run of slashes: 16 KB of them blocked the server for half a second.) */
+export const trimSlashes = (s: string): string => {
+  let end = s.length
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--
+  return s.slice(0, end)
+}
+
 export const parseBlogDomain = (raw: string): { protocol: string; host: string } | undefined => {
-  const value = raw.trim().replace(/\/+$/, "")
+  const value = trimSlashes(raw.trim())
   if (!value) return undefined
   const url = URL.parse(value.includes("://") ? value : `https://${value}`)
   return url ? { protocol: url.protocol, host: url.host.toLowerCase() } : undefined
@@ -226,7 +234,7 @@ const pageOf = (rest: ReadonlyArray<string>): { page: number; head: ReadonlyArra
 }
 
 /** Render one blog request: `rest` is the path inside the blog ("/", "/slug", "/tags/x", "/feed.xml"). */
-export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
+const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const request = yield* HttpServerRequest.HttpServerRequest
   const publishing = yield* Publishing
   const address = yield* BlogAddress
@@ -255,7 +263,7 @@ export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: stri
   })
   /** One page, kept under a key made from what it is (never from the raw path), so odd spellings of an address share one entry. */
   const page = (key: string, canonical: string, make: Effect.Effect<Rendered>) =>
-    cache.through(`p:${userId}|${origin.url}|${origin.app}|${key}`, stamp, make, (r) => (r ? r.body.length : 0) + 600)
+    cache.through(`p:${userId}|${origin.url}|${origin.app}|${key}`, stamp, renderGate.run(make), (r) => (r ? r.body.length : 0) + 600)
   const notFoundPage = page("404", "/", Effect.sync(() =>
     render(renderNotFoundPage({ themeId: theme, blog: blogFor("/") }), { contentType: HTML, status: 404, themeId: theme })))
   const page404 = () => Effect.map(notFoundPage, (r) => respond(request, r))
@@ -381,6 +389,10 @@ export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: stri
 
   return yield* page404()
 })
+
+/** Rendering a page blocks the event loop for as long as the post is long. Cache hits skip this; misses go a few at a time, and the rest wait briefly or get a 503 and Retry-After. */
+const renderGate = makeGate(4, 40, "page views")
+export const serveBlog = (handle: string, rest: string) => renderBlog(handle, rest)
 
 /** `/@handle/...` on this server. With blog subdomains it redirects there instead. */
 const PathRoute = Effect.gen(function* () {

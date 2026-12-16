@@ -1,6 +1,7 @@
 import { ByteSize, Config, Effect, Option } from "effect"
 import { HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { originOf } from "./auth.ts"
+import { makeGate, makeKeyedGate, Overloaded } from "./overload.ts"
 
 /**
  * Cross-site writes. The session cookie is SameSite=Lax, which still rides along on requests from
@@ -14,6 +15,26 @@ export const MAX_BODY_BYTES = 8 * 1024 * 1024
 /** Sign-in, report and OAuth requests are small forms; strangers get a far smaller limit than signed-in writers syncing posts. */
 export const MAX_PUBLIC_BODY_BYTES = 32 * 1024
 const isPublicForm = (path: string) => path.startsWith("/api/auth/") || path === "/report"
+/**
+ * Everything else takes small JSON (a title, an email, a settings form), so it gets a small cap: a
+ * multi-megabyte body to /api/auth/link is only ever an attack, and parsing one costs CPU and memory.
+ * Only block syncs and assistant (MCP) calls carry real documents.
+ */
+export const MAX_SMALL_BODY_BYTES = 256 * 1024
+const LARGE_BODY_PATH = /^\/api\/posts\/[^/]+\/sync$|^\/mcp(\/|$)/
+const SYNC_OR_EXPORT = /^\/api\/posts\/[^/]+\/sync$|^\/api\/account\/export$|^\/mcp(\/|$)/
+
+/** At most this many requests in flight at once (a request holds memory and maybe a database connection); more are turned away with a 503 and Retry-After. */
+const MAX_IN_FLIGHT = Number(process.env.MAX_IN_FLIGHT) || 400
+/** A request that hasn't finished by now is abandoned. */
+const REQUEST_TIMEOUT = "45 seconds"
+/** A request body must arrive within this long (an 8 MiB sync at 1 Mbit/s takes about a minute). */
+const BODY_TIMEOUT = "90 seconds"
+// Syncs, exports and assistant calls parse and re-encode whole documents, which blocks the event loop for
+// tens of milliseconds each. Let a few run at once and queue a few more; one client gets less than the whole queue.
+const heavy = makeGate(3, 24, "large requests")
+const heavyPerClient = makeKeyedGate(2, 4, "large requests from one client")
+let inFlight = 0
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"])
 const OAUTH_CALLBACK = /^\/api\/auth\/[a-z]+\/callback$/
 
@@ -32,6 +53,12 @@ const defaults = (https: boolean): Record<string, string> => ({
   ...(https ? { "strict-transport-security": "max-age=15552000" } : {})
 })
 
+const busyResponse = (o: Overloaded) =>
+  HttpServerResponse.jsonUnsafe(
+    { message: o.status === 429 ? "You're doing that too fast. Please wait a moment and try again." : "PocketPress is busy right now. Please try again in a moment." },
+    { status: o.status, headers: { "retry-after": String(o.retryAfterSeconds), "cache-control": "no-store" } }
+  )
+
 export const SecurityMiddleware = HttpRouter.middleware(
   Effect.gen(function* () {
     const publicUrl = yield* Config.option(Config.String("PUBLIC_URL"))
@@ -46,7 +73,32 @@ export const SecurityMiddleware = HttpRouter.middleware(
             return HttpServerResponse.jsonUnsafe({ message: "Cross-site request refused." }, { status: 403 })
           }
         }
-        const response = yield* Effect.provideService(httpEffect, HttpIncomingMessage.MaxBodySize, ByteSize.bytes(isPublicForm(path) ? MAX_PUBLIC_BODY_BYTES : MAX_BODY_BYTES))
+        // Health checks are exempt from everything below, so they answer even when the server is saturated.
+        if (path === "/healthz") return yield* httpEffect
+        const large = LARGE_BODY_PATH.test(path)
+        const maxBody = Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(large ? MAX_BODY_BYTES : isPublicForm(path) ? MAX_PUBLIC_BODY_BYTES : MAX_SMALL_BODY_BYTES))
+        // Read the body first, before any permit is taken: a client trickling its body (slow-body attack) then
+        // holds only its own socket, not a slot that honest requests need. The read is cached for the handler,
+        // and a body that is too big or malformed fails there, as before.
+        if (!SAFE_METHODS.has(request.method)) {
+          const arrived = yield* request.arrayBuffer.pipe(
+            Effect.as(true),
+            Effect.timeoutOrElse({ duration: BODY_TIMEOUT, orElse: () => Effect.succeed(false) }),
+            Effect.catchCause(() => Effect.succeed(true)),
+            maxBody
+          )
+          if (!arrived) return HttpServerResponse.jsonUnsafe({ message: "The request took too long to arrive." }, { status: 408, headers: { connection: "close" } })
+        }
+        if (inFlight >= MAX_IN_FLIGHT) return busyResponse(new Overloaded("The server is busy", 2))
+        inFlight++
+        const client = request.headers["cookie"] ?? request.headers["authorization"] ?? Option.getOrElse(request.remoteAddress, () => "?")
+        const limited = maxBody(httpEffect)
+        const gated = SYNC_OR_EXPORT.test(path) ? heavyPerClient(client, heavy.run(limited)) : limited
+        const response = yield* gated.pipe(
+          Effect.timeoutOrElse({ duration: REQUEST_TIMEOUT, orElse: () => Effect.succeed(busyResponse(new Overloaded("That took too long", 5))) }),
+          Effect.catchDefect((d) => (d instanceof Overloaded ? Effect.succeed(busyResponse(d)) : Effect.die(d))),
+          Effect.ensuring(Effect.sync(() => { inFlight-- }))
+        )
         const https = originOf(request, publicUrl).startsWith("https:")
         const missing = Object.entries(defaults(https)).filter(([k]) => response.headers[k] === undefined)
         return missing.length === 0 ? response : HttpServerResponse.setHeaders(response, Object.fromEntries(missing))
