@@ -9,7 +9,7 @@ import type { EngineStatus } from "./local/engine.ts"
  * glides rather than jumps, and it keeps its last words while it closes.
  */
 export const StatusBanner = ({ status }: { status: Pick<EngineStatus, "connection" | "storage"> & Partial<Pick<EngineStatus, "refused" | "storageFull">> }) => {
-  const now = status.storageFull ? "full" : status.connection === "offline" ? "offline" : status.storage === "memory" ? "memory" : (status.refused ?? 0) > 0 ? "refused" : null
+  const now = status.storageFull ? "full" : status.connection === "offline" ? "offline" : (status.refused ?? 0) > 0 ? "refused" : status.storage === "memory" ? "memory" : null
   const last = useRef(now)
   if (now) last.current = now
   const shown = now ?? last.current
