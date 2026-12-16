@@ -469,3 +469,37 @@ describe("public pages", () => {
     expect(moved.headers.get("location")).toBe("https://amy.blogs.test/kettle-time")
   })
 })
+
+describe("public page edge cases", () => {
+  it("answers HEAD like GET without a body, on paths and subdomains", async () => {
+    const app = await setUp({ BLOG_DOMAIN: "blogs.test" })
+    await publish(app)
+    const res = await app.call("HEAD", "/kettle-time", { host: "amy.blogs.test" })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe("")
+    const plain = await setUp()
+    await publish(plain)
+    expect((await plain.call("HEAD", "/@amy/kettle-time")).status).toBe(200)
+  })
+
+  it("serves robots.txt and a sitemap for the blog", async () => {
+    const app = await setUp()
+    await publish(app)
+    const robots = await app.call("GET", "/@amy/robots.txt")
+    expect(robots.status).toBe(200)
+    expect(robots.headers.get("content-type")).toMatch(/text\/plain/)
+    expect(await robots.text()).toContain("Sitemap: http://pp.test/@amy/sitemap.xml")
+    const sitemap = await app.call("GET", "/@amy/sitemap.xml")
+    expect(sitemap.status).toBe(200)
+    const xml = await sitemap.text()
+    expect(xml).toContain("<loc>http://pp.test/@amy/kettle-time</loc>")
+    expect(xml).toContain("<loc>http://pp.test/@amy/</loc>")
+  })
+
+  it("reaches posts with an uppercase or percent-encoded path", async () => {
+    const app = await setUp()
+    await publish(app)
+    expect((await app.call("GET", "/@AMY/kettle-time")).status).toBe(200)
+    expect((await app.call("GET", "/@amy/kettle%2Dtime")).status).toBe(200)
+  })
+})

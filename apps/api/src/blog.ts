@@ -1,5 +1,5 @@
 import {
-  renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, renderSeriesPage, themeCss, excerpt, type BlogInfo, type SeriesPlace
+  escapeHtml, links, renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, renderSeriesPage, themeCss, excerpt, type BlogInfo, type SeriesPlace
 } from "@pocketpress/renderer"
 import { isServableHandle, tagSlug, type ThemeId } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
@@ -143,6 +143,25 @@ export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: stri
     const posts = live.slice(0, FEED_SIZE).map((p) => ({ ...p.publication, blocks: p.revision.blocks }))
     const updatedAt = live.map((p) => p.publication.updatedAt).sort().at(-1)
     return respond(request, renderFeed({ blog, posts, ...(updatedAt ? { updatedAt } : {}) }), { contentType: "application/rss+xml; charset=utf-8" })
+  }
+
+  if (path === "/robots.txt") {
+    return respond(request, `User-agent: *\nAllow: /\nSitemap: ${links(blog).home}sitemap.xml\n`, { contentType: "text/plain; charset=utf-8" })
+  }
+
+  if (path === "/sitemap.xml") {
+    const l = links(blog)
+    const url = (loc: string, lastmod?: string) => `<url><loc>${escapeHtml(loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</url>`
+    const urls = [
+      url(l.home),
+      ...allSeries.filter((s) => partsOf(s.seriesId).length > 0).map((s) => url(l.series(s.slug))),
+      ...live.map((p) => url(l.post(p.publication.slug), p.publication.updatedAt))
+    ]
+    return respond(
+      request,
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`,
+      { contentType: "application/xml; charset=utf-8" }
+    )
   }
 
   const segments = path.slice(1).split("/").map((s) => {
