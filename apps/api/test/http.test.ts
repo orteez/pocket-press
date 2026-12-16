@@ -3,6 +3,7 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { afterEach, describe, expect, it } from "vitest"
 import { ApiRoutes } from "../src/handlers.ts"
 import { stores, usingPostgres } from "./layers.ts"
+import { Effect } from "effect"
 import { Mailer } from "../src/Mailer.ts"
 import { BlogAddress } from "../src/blog.ts"
 
@@ -12,12 +13,10 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.dispose()))
 })
 
-const makeApp = (env: Record<string, string> = {}) => {
+const makeApp = (env: Record<string, string> = {}, mailer: Layer.Layer<Mailer> = Mailer.layerLog) => {
+  const config = ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
   const app = HttpRouter.toWebHandler(
-    ApiRoutes.pipe(Layer.provide([
-      stores, BlogAddress.layer, Mailer.layerLog, HttpServer.layerServices,
-      ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
-    ])),
+    ApiRoutes.pipe(Layer.provide([stores.pipe(Layer.provide(config)), BlogAddress.layer, mailer, HttpServer.layerServices, config])),
     { disableLogger: true }
   ) as { handler: (r: Request) => Promise<Response>; dispose: () => Promise<void> }
   apps.push(app)
@@ -164,6 +163,24 @@ describe("cross-site requests", () => {
     expect(res.headers.get("x-frame-options")).toBe("DENY")
     expect(res.headers.get("referrer-policy")).toBeTruthy()
     expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'")
+  })
+})
+
+describe("with a real mailer", () => {
+  it("rate limiting doesn't reveal which emails are members", async () => {
+    const sent: Array<string> = []
+    const mailer = Layer.succeed(Mailer, Mailer.of({ kind: "email", sendSignInLink: (e) => Effect.sync(() => void sent.push(e)) }))
+    const { call } = makeApp({ SIGNUPS: "invite", ADMIN_EMAILS: "boss@example.com", PUBLIC_URL: "https://pp.test" }, mailer)
+    const statuses = async (email: string) => {
+      const out: Array<number> = []
+      for (let i = 0; i < 8; i++) out.push((await call("POST", "/api/auth/link", { body: { email } })).status)
+      return out
+    }
+    // Strangers always get the same quiet answer; so must the admin, however many times they ask.
+    expect(new Set(await statuses("stranger@example.com"))).toEqual(new Set([200]))
+    expect(new Set(await statuses("boss@example.com"))).toEqual(new Set([200]))
+    expect(sent.filter((e) => e === "boss@example.com").length).toBe(5)
+    expect(sent).not.toContain("stranger@example.com")
   })
 })
 
