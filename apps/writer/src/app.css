@@ -375,3 +375,12 @@ button.account-link { border: 0; background: none; padding: 8px 0; min-height: 4
 .invite-email { font: 600 0.95rem system-ui, -apple-system, sans-serif; color: var(--fg); overflow-wrap: anywhere; }
 .invite-meta { font: 0.8rem system-ui, -apple-system, sans-serif; color: var(--muted); }
 .sign-in .invite-note { padding: 10px 12px; border-radius: 10px; background: #f5efe6; color: var(--fg); font: 0.88rem/1.4 system-ui, -apple-system, sans-serif; }
+
+/* Screen transitions (see transition.ts): the whole page pushes or pops (no named elements: React swapping one mid-transition would end it). */
+html[data-nav]::view-transition-group(*) { animation-duration: 240ms; animation-timing-function: cubic-bezier(.2,.7,.2,1); }
+html[data-nav=fade]::view-transition-group(root) { animation-duration: 150ms; }
+html[data-nav=forward]::view-transition-old(root), html[data-nav=back]::view-transition-new(root) { --x: -22%; --o: .5; animation-name: pp-slide; animation-direction: reverse; animation-timing-function: cubic-bezier(.8,0,.8,.3); }
+html[data-nav=back]::view-transition-new(root) { animation-direction: normal; animation-timing-function: cubic-bezier(.2,.7,.2,1); }
+html[data-nav=forward]::view-transition-new(root), html[data-nav=back]::view-transition-old(root) { --x: 100%; animation-name: pp-slide; }
+html[data-nav=back]::view-transition-old(root) { animation-direction: reverse; animation-timing-function: cubic-bezier(.8,0,.8,.3); z-index: 1; }
+@keyframes pp-slide { from { transform: translateX(var(--x)); opacity: var(--o, 1); } }

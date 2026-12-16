@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { transition } from "./transition.ts"
 
 /**
  * `?post=<id>` opens that post in the editor; `?view=assistants` the assistants screen; `?view=blog` the blog settings; `?view=account` the account page;
@@ -57,17 +58,29 @@ const urlFor = (route: Route): URL => {
 
 export const useRoute = (): [Route, (next: Route, options?: { replace?: boolean }) => void] => {
   const [route, setRoute] = useState(current)
+  const target = useRef(route) // where the latest navigation is heading
+  const show = useCallback((next: Route) => {
+    const from = target.current
+    target.current = next
+    void transition(from, next, () => {
+      setRoute(target.current)
+      window.scrollTo(0, 0)
+    })
+  }, [])
   useEffect(() => {
-    const onPop = () => setRoute(current())
+    const onPop = () => show(current())
     window.addEventListener("popstate", onPop)
     return () => window.removeEventListener("popstate", onPop)
-  }, [])
+  }, [show])
   const navigate = useCallback((next: Route, options: { replace?: boolean } = {}) => {
     const url = urlFor(next)
     if (options.replace) history.replaceState(null, "", url)
     else history.pushState(null, "", url)
-    setRoute(next)
-    window.scrollTo(0, 0)
-  }, [])
+    if (options.replace) {
+      target.current = next
+      setRoute(next)
+      window.scrollTo(0, 0)
+    } else show(next)
+  }, [show])
   return [route, navigate]
 }
