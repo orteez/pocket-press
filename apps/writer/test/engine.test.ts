@@ -129,6 +129,34 @@ describe("SyncEngine", () => {
     expect((await store.list())[0]).toMatchObject({ unsynced: false })
   })
 
+  it("a post deleted while its first upload is under way is deleted on the server too", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    const id = await store.create("Oops", [block("a", "words")])
+    const api: SyncApi = { ...real, sync: async (pid, req) => { const r = await real.sync(pid, req); await store.remove(id); return r } }
+    const engine = new SyncEngine(store, api)
+    await engine.syncNow()
+    await engine.syncNow()
+    expect(await server.get(id)).toBeNull()
+    expect(await store.list()).toEqual([])
+    expect(await store.all()).toEqual([])
+  })
+
+  it("a fragment deleted while its first upload is under way is deleted on the server too", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    await store.saveFragment("f1", "a thought")
+    const api: SyncApi = { ...real, saveFragment: async (fid, p) => { const r = await real.saveFragment(fid, p); await store.removeFragment("f1"); return r } }
+    const engine = new SyncEngine(store, api)
+    await engine.syncNow()
+    await engine.syncNow()
+    expect(await server.fragments()).toEqual([])
+    expect(await store.fragments()).toEqual([])
+    expect(await store.allFragments()).toEqual([])
+  })
+
   it("uploads a new post, then has nothing left to send", async () => {
     const server = new FakeServer()
     const { store, engine } = await device(server)

@@ -180,7 +180,10 @@ export class SyncEngine {
       }
       const stored = await this.api.saveFragment(f.fragmentId, { text: f.text, createdAt: f.createdAt, updatedAt: f.updatedAt, usedIn: f.usedIn })
       await this.store.updateFragment(f.fragmentId, (cur) => {
-        if (!cur || cur.deleted) return undefined
+        // Deleted here while it was being sent (a never-sent one is dropped outright): the server
+        // has it now, so leave a tombstone for the next cycle to delete it there too.
+        if (!cur) return { ...f, deleted: true, synced: { updatedAt: stored.updatedAt, serverEpoch: epoch } }
+        if (cur.deleted) return undefined
         // Typed into again while sending: keep that, it goes next time.
         if (cur.updatedAt !== f.updatedAt && cur.updatedAt > stored.updatedAt) return { ...cur, synced: { updatedAt: stored.updatedAt, serverEpoch: epoch } }
         return fragmentFromServer(stored, epoch)
@@ -238,7 +241,10 @@ export class SyncEngine {
 
     const now = nowIso()
     await this.store.update(postId, (cur) => {
-      if (!cur || cur.deleted) return undefined
+      // Deleted here while this was on its way (a never-sent post is dropped outright): the server
+      // has it now, so leave a tombstone for the next cycle to delete it there too.
+      if (!cur) return { postId, title: "", blocks: [], updatedAt: now, synced: { ...neverSynced, serverEpoch: epoch }, deleted: true }
+      if (cur.deleted) return undefined
       const revs: Record<string, number> = {}
       const blocks: Record<string, string> = {}
       for (const id of order) {
