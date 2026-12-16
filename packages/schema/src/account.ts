@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { Authentication } from "./auth.ts"
+import { SlowDown } from "./limits.ts"
 import { WrongConfirmation } from "./compliance.ts"
 
 /** Everything the service holds about one person, as one downloadable file. */
@@ -22,7 +23,7 @@ export type AccountExport = typeof AccountExport.Type
 
 export class AccountApi extends HttpApiGroup.make("account")
   .add(
-    HttpApiEndpoint.get("export", "/export", { success: AccountExport }),
+    HttpApiEndpoint.get("export", "/export", { success: AccountExport, error: SlowDown }),
     HttpApiEndpoint.post("delete", "/delete", {
       payload: Schema.Struct({ confirm: Schema.String }),
       success: HttpApiSchema.NoContent,

@@ -107,3 +107,7 @@ Keep host credentials and deploy tokens in your host or CI secret store, never i
 ## Running a public instance
 
 The MIT license covers the code, not the PocketPress name: if you run a public instance, use your own name and domain.
+
+## Per-account limits
+
+Quotas (posts, notes, bytes, revisions) are constants in `packages/schema/src/limits.ts`. Request rates per account can be tuned with environment variables, each a whole number: `WRITES_PER_MINUTE` (600), `READS_PER_MINUTE` (1800), `PUBLISHES_PER_MINUTE` (30), `EXPORTS_PER_HOUR` (6), `MCP_CALLS_PER_MINUTE` (120). Counts are kept in memory per process, so with N processes behind a balancer the real limit is up to N times higher.

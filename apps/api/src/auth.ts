@@ -1,5 +1,5 @@
 import {
-  Authentication, CurrentUser, EmailNotAllowed, InvalidCredentials, PocketPressApi, SESSION_COOKIE, Unauthorized
+  Authentication, CurrentUser, EmailNotAllowed, InvalidCredentials, PocketPressApi, SESSION_COOKIE, SlowDown, Unauthorized
 } from "@pocketpress/schema"
 import { Config, Effect, Layer, Option, Redacted } from "effect"
 import { HttpServerRequest } from "effect/http"
@@ -7,6 +7,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { Accounts, normalizeEmail, SESSION_MAX_AGE_SECONDS } from "./Accounts.ts"
 import { makeClientIp } from "./limits.ts"
 import { Mailer } from "./Mailer.ts"
+import { readLimiter, writeLimiter } from "./rateLimit.ts"
 import { SIGNUP_NOT_ALLOWED, SignUps } from "./signups.ts"
 
 /** Session cookie -> CurrentUser, for every endpoint that needs a signed-in user. */
@@ -14,11 +15,17 @@ export const AuthenticationLive = Layer.effect(
   Authentication,
   Effect.gen(function* () {
     const accounts = yield* Accounts
+    const writes = yield* writeLimiter
+    const reads = yield* readLimiter
     return Authentication.of({
       session: Effect.fn(function* (httpEffect, { credential }) {
         const token = Redacted.value(credential)
         const user = token ? yield* accounts.session(token) : Option.none()
         if (Option.isNone(user)) return yield* new Unauthorized({ message: "Sign in to continue." })
+        // Per account, so one person's script can't slow everyone else's writing down.
+        const request = yield* HttpServerRequest.HttpServerRequest
+        const wait = (request.method === "GET" || request.method === "HEAD" ? reads : writes).take(user.value.userId)
+        if (wait > 0) return yield* new SlowDown({ retryAfterSeconds: wait, message: "You're sending requests faster than we can keep up with. Give it a moment and it will carry on." })
         return yield* Effect.provideService(httpEffect, CurrentUser, user.value)
       })
     })

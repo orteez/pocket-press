@@ -28,6 +28,11 @@ export class AuthProblem extends Error {}
 /** The sign-in link also sets a password, and wants it typed before it signs in. */
 export class PasswordNeededProblem extends AuthProblem {}
 
+/** The account is full: the server refused to store this. Retrying won't help until something is deleted. */
+export class QuotaProblem extends Error {
+  readonly refused = true
+}
+
 /** Publishing was refused for a reason the writer can act on. */
 export class PublishProblem extends Error {
   constructor(message: string, readonly kind: "noBlog" | "changed" | "empty" | "missing" | "handleTaken" | "invalid") {
@@ -134,7 +139,7 @@ export const api = {
   getPost: (postId: string): Promise<PostDraft | null> =>
     run((c) => c.posts.get({ params: { postId } }).pipe(Effect.catchTag("PostNotFound", () => Effect.succeed(null)))),
   sync: (postId: string, payload: SyncRequest): Promise<SyncResponse> =>
-    run((c) => c.posts.sync({ params: { postId }, payload })),
+    run((c) => c.posts.sync({ params: { postId }, payload }).pipe(Effect.catchTag("QuotaExceeded", (e) => Effect.fail(new QuotaProblem(e.message))))),
 
   getBlog: (): Promise<Blog | null> => run((c) => c.publishing.getBlog()),
   saveBlog: (settings: BlogSettings): Promise<Blog> =>
@@ -189,6 +194,6 @@ export const api = {
 
   listFragments: (): Promise<ReadonlyArray<Fragment>> => run((c) => c.fragments.list()),
   saveFragment: (fragmentId: string, payload: FragmentPayload): Promise<Fragment> =>
-    run((c) => c.fragments.save({ params: { fragmentId }, payload })),
+    run((c) => c.fragments.save({ params: { fragmentId }, payload }).pipe(Effect.catchTag("QuotaExceeded", (e) => Effect.fail(new QuotaProblem(e.message))))),
   removeFragment: (fragmentId: string): Promise<void> => run((c) => c.fragments.remove({ params: { fragmentId } }))
 }

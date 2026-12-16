@@ -1,5 +1,6 @@
 import { Context, Schema } from "effect"
 import { NoSuchBlog, ReportView } from "./compliance.ts"
+import { SlowDown } from "./limits.ts"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema, HttpApiSecurity } from "effect/http-api"
 
 export const User = Schema.Struct({
@@ -60,7 +61,7 @@ export class Authentication extends HttpApiMiddleware.Service<Authentication, { 
   "pocketpress/Authentication",
   {
     security: { session: HttpApiSecurity.apiKey({ key: SESSION_COOKIE, in: "cookie" }) },
-    error: Unauthorized
+    error: [Unauthorized, SlowDown]
   }
 ) {}
 

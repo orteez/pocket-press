@@ -5,6 +5,7 @@ import { AdminApi, AuthApi, Authentication, SettingsApi, SignUpMode, TokensApi }
 import { Block } from "./content.ts"
 import { PostNotFound } from "./posts.ts"
 import { FragmentsApi } from "./fragments.ts"
+import { MAX_BLOCK_BYTES, QuotaExceeded } from "./limits.ts"
 import { PublishingApi } from "./publishing.ts"
 import { Tags } from "./tags.ts"
 
@@ -64,12 +65,23 @@ export const MAX_BLOCK_CHARS = 100_000
 
 const Id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_ID_LENGTH))
 
+/** Block attrs are small settings (a heading level, an image's address): shallow and short, never a document. */
+const attrsTooDeep = (v: unknown, depth = 0): boolean => {
+  if (typeof v !== "object" || v === null) return false
+  if (depth >= 4) return true
+  for (const x of Array.isArray(v) ? v : Object.values(v)) if (attrsTooDeep(x, depth + 1)) return true
+  return false
+}
+
 const blockProblem = (op: { blockId: string; block: Block }): string | undefined => {
   if (op.block.id !== op.blockId) return "The block's id doesn't match the op's blockId"
   if (!op.block.variants.some((v) => v.id === op.block.activeId)) return "The active version isn't one of the block's versions"
   let chars = 0
   for (const v of op.block.variants) for (const run of v.content) chars += run.text.length
-  return chars > MAX_BLOCK_CHARS ? `A block holds at most ${MAX_BLOCK_CHARS} characters` : undefined
+  if (chars > MAX_BLOCK_CHARS) return `A block holds at most ${MAX_BLOCK_CHARS} characters`
+  if (attrsTooDeep(op.block.attrs)) return "The block's settings are nested too deeply"
+  // Marks, ids and attrs cost bytes too: bound the whole block, so a block can't hide megabytes outside its text.
+  return JSON.stringify(op.block).length > MAX_BLOCK_BYTES ? "The block is too large" : undefined
 }
 
 /** One changed block. Mirrors `BlockOp` in sync.ts; `baseRev` is the server rev the client last saw. */
@@ -110,25 +122,27 @@ export class SystemApi extends HttpApiGroup.make("system", { topLevel: true }).a
   HttpApiEndpoint.get("status", "/status", { success: ServerStatus })
 ) {}
 
+const PostId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_ID_LENGTH))
+
 export class PostsApi extends HttpApiGroup.make("posts")
   .add(
     HttpApiEndpoint.get("list", "/", {
       success: Schema.Array(PostSummary)
     }),
     HttpApiEndpoint.get("get", "/:postId", {
-      params: { postId: Schema.String },
+      params: { postId: PostId },
       success: PostDraft,
       error: PostNotFound
     }),
     HttpApiEndpoint.post("sync", "/:postId/sync", {
-      params: { postId: Schema.String },
+      params: { postId: PostId },
       payload: SyncRequest,
       success: SyncResponse,
-      /** The id belongs to someone else's post. */
-      error: PostNotFound
+      /** PostNotFound: the id belongs to someone else's post. QuotaExceeded: the account (or this post) is full. */
+      error: [PostNotFound, QuotaExceeded]
     }),
     HttpApiEndpoint.delete("remove", "/:postId", {
-      params: { postId: Schema.String },
+      params: { postId: PostId },
       success: HttpApiSchema.NoContent
     })
   )

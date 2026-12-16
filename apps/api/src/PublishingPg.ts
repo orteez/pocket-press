@@ -1,5 +1,5 @@
 import {
-  BlogNotSetUp, DraftChanged, HandleTaken, MAX_SERIES, NothingToPublish, normalizeTags, plainText, resolveBlock, SeriesNotFound,
+  BlogNotSetUp, DraftChanged, HandleTaken, MAX_REVISIONS_PER_POST, MAX_SERIES, NothingToPublish, normalizeTags, plainText, resolveBlock, SeriesNotFound,
   slugify, TooManySeries, uniqueSlug,
   type BlogSettings, type Publication, type Revision
 } from "@pocketpress/schema"
@@ -84,7 +84,10 @@ export const publishingPg = Layer.effect(
               )
             } else {
               // Back after being taken down: it keeps its address, and readers see the first publish date.
-              const revisions = [...(found.revisions as Array<Revision>), revision]
+              // Publishing again without editing replaces the last revision; only the latest few are kept.
+              const earlier = found.revisions as Array<Revision>
+              const kept = earlier[earlier.length - 1]?.draftVersion === draft.version ? earlier.slice(0, -1) : earlier
+              const revisions = [...kept, revision].slice(-MAX_REVISIONS_PER_POST)
               const seriesId = request.seriesId === undefined ? found.series_id : request.seriesId
               yield* q(
                 "update publications set live = true, theme_id = $2, series_id = $3, revisions = $4 where post_id = $1",

@@ -1,4 +1,4 @@
-import type { Fragment } from "@pocketpress/schema"
+import { MAX_FRAGMENTS_PER_ACCOUNT, quotaExceeded, type Fragment } from "@pocketpress/schema"
 import { Effect, Layer } from "effect"
 import { Db } from "./Db.ts"
 import { FragmentStore } from "./FragmentStore.ts"
@@ -15,9 +15,13 @@ export const fragmentStorePg = Layer.effect(
         db.tx((q) =>
           Effect.gen(function* () {
             const incoming: Fragment = { fragmentId, ...payload }
+            yield* q("select pg_advisory_xact_lock(hashtext($1))", [`fragments:${ownerId}`])
             const rows = yield* q("select owner_id, data from fragments where fragment_id = $1 for update", [fragmentId])
             const existing = rows[0]
             if (existing && existing.owner_id !== ownerId) return incoming
+            if (!existing && ((yield* q("select count(*)::int as n from fragments where owner_id = $1", [ownerId]))[0]!.n as number) >= MAX_FRAGMENTS_PER_ACCOUNT) {
+              return yield* quotaExceeded("fragments")
+            }
             const before = existing?.data as Fragment | undefined
             if (before && before.updatedAt > payload.updatedAt) return before
             const stored = before ? { ...incoming, createdAt: before.createdAt } : incoming

@@ -1,5 +1,5 @@
 import {
-  BlogNotSetUp, DraftChanged, HandleTaken, MAX_SERIES, NothingToPublish, normalizeTags, plainText, resolveBlock, SeriesNotFound,
+  BlogNotSetUp, DraftChanged, HandleTaken, MAX_REVISIONS_PER_POST, MAX_SERIES, NothingToPublish, normalizeTags, plainText, resolveBlock, SeriesNotFound,
   slugify, TooManySeries, uniqueSlug,
   type BlogSettings, type PostDraft, type Publication, type PublishRequest, type Revision, type SeriesSettings
 } from "@pocketpress/schema"
@@ -133,10 +133,13 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           e.live = true
           e.themeId = request.themeId
           if (request.seriesId !== undefined) e.seriesId = request.seriesId
+          // Publishing again without editing replaces the last revision; only the latest few are kept.
+          if (e.revisions[e.revisions.length - 1]?.draftVersion === draft.version) e.revisions.pop()
           e.revisions.push({
             revisionId: newId("rev_"), postId: draft.postId, title, tags: normalizeTags(draft.tags), blocks,
             themeId: request.themeId, createdAt: now, draftVersion: draft.version
           })
+          if (e.revisions.length > MAX_REVISIONS_PER_POST) e.revisions.splice(0, e.revisions.length - MAX_REVISIONS_PER_POST)
           return Effect.succeed(record(draft.postId, e))
         }),
       listSeries: (userId) => Effect.sync(() => seriesOf(userId)),

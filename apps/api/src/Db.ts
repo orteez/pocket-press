@@ -79,6 +79,10 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   `
   create index sign_in_links_expires on sign_in_links (expires_at);
   create index sessions_expires on sessions (expires_at);
+  `,
+  `
+  alter table posts add column bytes integer not null default 0;
+  update posts set bytes = length(blocks::text);
   `
 ]
 

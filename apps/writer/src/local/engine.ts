@@ -35,6 +35,9 @@ export interface Seed {
   readonly blocks: ReadonlyArray<Block>
 }
 
+/** The server said the account is full (QuotaProblem in api.ts). */
+const isRefusal = (error: unknown) => (error as { refused?: unknown } | null)?.refused === true
+
 /** The blocks the server had when last confirmed, rebuilt from their canonical JSON. */
 const syncedBlocks = (s: Synced): Array<Block> =>
   s.order.flatMap((id) => {
@@ -144,11 +147,12 @@ export class SyncEngine {
       try {
         await this.push(record.postId, epoch)
       } catch (error) {
-        failure ??= { error }
+        // A refusal because the account is full (error.refused) won't change by retrying: no backoff loop, the post waits for room.
+        if (!isRefusal(error)) failure ??= { error }
       }
     }
     await this.pullFragments(epoch, status.storage)
-    await this.pushFragments(epoch)
+    await this.pushFragments(epoch).catch((error) => { if (!isRefusal(error)) throw error })
     if (failure) throw failure.error
   }
 
