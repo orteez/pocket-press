@@ -105,3 +105,7 @@ Keep host credentials and deploy tokens in your host or CI secret store, never i
 ## Running a public instance
 
 The MIT license covers the code, not the PocketPress name: if you run a public instance, use your own name and domain.
+
+## When the server is busy or being deployed
+
+Phones back off by themselves (2 s doubling to 5 min, jittered) and obey a `Retry-After` header on 429 and 503 answers, so a rate limiter or a reverse proxy that is shedding load can slow every phone down by setting it. Any other 4xx on a post makes that post wait until it is edited. Nothing to configure.
