@@ -48,6 +48,7 @@ export interface AccountsShape {
   readonly createInvite: (by: User, email: string) => Effect.Effect<Invite, AlreadyMember>
   /** Every invite, newest first: pending, used and lapsed. */
   readonly listInvites: Effect.Effect<ReadonlyArray<Invite>>
+  /** Also cancels sign-in links already sent to that address, unless it already has an account. */
   readonly revokeInvite: (inviteId: string) => Effect.Effect<void>
   /** An unused, unexpired invite for this email. */
   readonly hasOpenInvite: (email: string) => Effect.Effect<boolean>
@@ -165,7 +166,13 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           return Effect.succeed(invite)
         }),
       listInvites: Effect.sync(() => [...invites.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
-      revokeInvite: (inviteId) => Effect.sync(() => void invites.delete(inviteId)),
+      revokeInvite: (inviteId) =>
+        Effect.sync(() => {
+          const invite = invites.get(inviteId)
+          invites.delete(inviteId)
+          // A sign-in link already sent to someone with no account yet would otherwise still let them in.
+          if (invite && !usersByEmail.has(invite.email)) for (const [k, l] of links) if (l.email === invite.email) links.delete(k)
+        }),
       hasOpenInvite: (email) => Effect.sync(() => [...invites.values()].some((i) => i.email === normalizeEmail(email) && open(i, Date.now()))),
       settings: (user) => Effect.sync(() => settingsByUser.get(user.userId) ?? DEFAULT_SETTINGS),
       updateSettings: (user, settings) => Effect.sync(() => (settingsByUser.set(user.userId, settings), settings)),
