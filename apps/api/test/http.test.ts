@@ -140,6 +140,28 @@ describe("sign-in", () => {
   })
 })
 
+describe("cross-site requests", () => {
+  it("refuses a write whose Origin is another site, even with a valid session", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("a@example.com")
+    const evil = await call("PUT", "/api/settings", { body: { ai: false }, cookie, headers: { origin: "https://evil.pp.test" } })
+    expect(evil.status).toBe(403)
+    expect(await (await call("GET", "/api/settings", { cookie })).json()).toEqual({ ai: true })
+    const own = await call("PUT", "/api/settings", { body: { ai: false }, cookie, headers: { origin: "http://pp.test" } })
+    expect(own.status).toBe(200)
+    // Reads, and a null Origin on a read, are not writes.
+    expect((await call("GET", "/api/settings", { cookie, headers: { origin: "https://evil.pp.test" } })).status).toBe(200)
+    expect((await call("POST", "/api/auth/sign-out", { cookie, headers: { origin: "null" } })).status).toBe(403)
+  })
+  it("sends basic security headers", async () => {
+    const res = await makeApp().call("GET", "/api/status")
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff")
+    expect(res.headers.get("x-frame-options")).toBe("DENY")
+    expect(res.headers.get("referrer-policy")).toBeTruthy()
+    expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'")
+  })
+})
+
 describe("posts", () => {
   it("need a session", async () => {
     const { call } = makeApp()
