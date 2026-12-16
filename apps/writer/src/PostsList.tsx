@@ -1,11 +1,11 @@
 import { tagSlug, type Publication } from "@pocketpress/schema"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { useConfirm } from "./Confirm.tsx"
 import { api } from "./api.ts"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { ago, useMinute } from "./ago.ts"
 import type { ListEntry } from "./local/store.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
+import { undoable } from "./Toast.tsx"
 
 /** How far a row must be dragged left, in px, for letting go to archive it. */
 const ARCHIVE_DISTANCE = 96
@@ -105,17 +105,16 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
   email: string
   onSignOut: () => void
 }) => {
-  const [ask, confirmSheet] = useConfirm()
   const { store, engine } = useAccount()
   const status = useEngineStatus()
-  const [rows, setRows] = useState<ReadonlyArray<ListEntry> | null>(null)
+  const [stored, setRows] = useState<ReadonlyArray<ListEntry> | null>(null)
+  /** Posts deleted a moment ago: gone from view, still in the store until the Undo runs out. */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
+  const rows = useMemo(() => (stored && hidden.size > 0 ? stored.filter((r) => !hidden.has(r.postId)) : stored), [stored, hidden])
   const [waiting, setWaiting] = useState(0)
   const [filter, setFilter] = useState<string | null>(null)
   /** The main list, or the archive (where posts can be restored or deleted for good). */
   const [archive, setArchive] = useState(false)
-  /** The last post archived, for a few seconds of Undo. */
-  const [undo, setUndo] = useState<{ postId: string; title: string } | null>(null)
-  const undoTimer = useRef<number | undefined>(undefined)
   /** Published posts by id, when the server could be asked. */
   const [published, setPublished] = useState<ReadonlyMap<string, Publication>>(new Map())
   const connection = status.connection
@@ -157,7 +156,7 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
     }
     return [...count.entries()].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0])).map(([slug, { tag }]) => ({ slug, tag }))
   }, [rows, archive])
-  const archivedCount = rows?.filter((r) => r.archived).length ?? 0
+  const archivedCount = stored?.filter((r) => r.archived).length ?? 0
   const inView = useMemo(() => rows?.filter((r) => r.archived === archive) ?? null, [rows, archive])
   const shown = filter === null ? inView : inView?.filter((r) => r.tags.some((t) => tagSlug(t) === filter)) ?? null
   useEffect(() => {
@@ -167,25 +166,30 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
     if (filter !== null && !allTags.some((t) => t.slug === filter)) setFilter(null)
   }, [allTags, filter])
 
+  const setArchived = async (postId: string, archived: boolean) => {
+    await store.setArchived(postId, archived)
+    engine.kick()
+  }
   const archiveRow = async (row: ListEntry) => {
-    await store.setArchived(row.postId, true)
-    engine.kick()
-    window.clearTimeout(undoTimer.current)
-    setUndo({ postId: row.postId, title: row.title })
-    undoTimer.current = window.setTimeout(() => setUndo(null), 6000)
+    await setArchived(row.postId, true)
+    undoable({ message: `Archived “${row.title || "Untitled"}”`, undo: () => setArchived(row.postId, false) })
   }
-  const restore = async (postId: string) => {
-    window.clearTimeout(undoTimer.current)
-    setUndo(null)
-    await store.setArchived(postId, false)
-    engine.kick()
-  }
-  useEffect(() => () => window.clearTimeout(undoTimer.current), [])
+  const restore = (postId: string) => setArchived(postId, false)
 
-  const remove = async (row: ListEntry) => {
-    if (!(await ask({ title: `Delete “${row.title || "Untitled"}”?`, message: "This can't be undone.", action: "Delete" }))) return
-    await store.remove(row.postId)
-    engine.kick()
+  /** Gone at once; the real delete (which syncs as a tombstone) waits for the Undo to run out. */
+  const remove = (row: ListEntry) => {
+    const forget = () => setHidden((h) => (h.has(row.postId) ? new Set([...h].filter((x) => x !== row.postId)) : h))
+    setHidden((h) => new Set(h).add(row.postId))
+    undoable({
+      key: row.postId,
+      message: `Deleted “${row.title || "Untitled"}”`,
+      undo: forget,
+      commit: async () => {
+        await store.remove(row.postId)
+        engine.kick()
+        forget()
+      }
+    })
   }
 
   return (
@@ -272,13 +276,6 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
           </div>
         </footer>
       </main>
-      {undo && (
-        <div className="undo-bar" role="status">
-          <span className="undo-text">Archived “{undo.title || "Untitled"}”</span>
-          <button type="button" onClick={() => void restore(undo.postId)}>Undo</button>
-        </div>
-      )}
-      {confirmSheet}
     </div>
   )
 }

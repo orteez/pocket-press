@@ -160,9 +160,11 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .archived-link { display: block; margin-top: 12px; }
 .back-to-posts { color: var(--pp-accent); font-size: 0.95rem; }
 .undo-bar {
-  position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 15; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  position: fixed; left: 12px; right: 12px; bottom: calc(12px + var(--lift, 0px) + env(safe-area-inset-bottom)); z-index: 30; animation: toast-in 180ms ease-out; display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 4px 4px 4px 16px; border-radius: 14px; background: #1c1917; color: #fff; font: 0.9rem system-ui, -apple-system, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.25);
 }
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .undo-bar { animation: none; } }
 .undo-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .undo-bar button { flex: none; border: 0; background: none; color: #fdba74; font-weight: 650; font-size: 0.95rem; min-height: 44px; padding: 0 16px; }
 .post-open {

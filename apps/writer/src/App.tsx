@@ -5,6 +5,7 @@ import { api, AuthProblem, PasswordNeededProblem, SIGNED_OUT_EVENT } from "./api
 import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
 import { SignIn } from "./SignIn.tsx"
+import { flushUndos, ToastHost } from "./Toast.tsx"
 import { AccountProvider } from "./account.tsx"
 import { LocalStore } from "./local/store.ts"
 
@@ -240,6 +241,7 @@ export const App = () => {
       )}
       </Suspense>
       {confirmSheet}
+      <ToastHost routeKey={route.kind} />
     </AccountProvider>
   )
 }
