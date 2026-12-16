@@ -180,7 +180,8 @@ export class SyncEngine {
   /** True (and parked) when the failure is about this item rather than the server being unavailable. */
   private park(key: string, signature: string, error: unknown): boolean {
     const f: Failure = classify(error)
-    if (f.kind !== "refused" && f.kind !== "garbage") return false
+    // A refusal because the account is full carries `refused` rather than a status.
+    if (f.kind !== "refused" && f.kind !== "garbage" && !isRefusal(error)) return false
     this.parkFor(key, signature)
     return true
   }
