@@ -173,6 +173,23 @@ describe("SyncEngine", () => {
     expect(await server.fragments()).toHaveLength(1)
   })
 
+  it("a post refused because the account is full is not retried in a backoff loop, and doesn't hold back the others", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    const full = await store.create("Full", [block("a", "x")])
+    const good = await store.create("Good", [block("b", "y")])
+    let attempts = 0
+    const refuse = Object.assign(new Error("Your account has reached its storage limit."), { refused: true })
+    const api: SyncApi = { ...real, sync: (id, req) => (id === full ? (attempts++, Promise.reject(refuse)) : real.sync(id, req)) }
+    const engine = new SyncEngine(store, api)
+    await engine.syncNow()
+    expect(engine.status.connection).toBe("online")
+    expect(attempts).toBe(1)
+    engine.dispose()
+    expect(texts((await server.get(good))!.blocks)).toEqual(["y"])
+  })
+
   it("uploads a new post, then has nothing left to send", async () => {
     const server = new FakeServer()
     const { store, engine } = await device(server)

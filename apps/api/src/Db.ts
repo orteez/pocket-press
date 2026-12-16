@@ -74,6 +74,10 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   );
   create index reports_created on reports (created_at desc);
   create table takedowns (user_id text primary key, handle text not null, created_at text not null);
+  `,
+  `
+  alter table posts add column bytes integer not null default 0;
+  update posts set bytes = length(blocks::text);
   `
 ]
 

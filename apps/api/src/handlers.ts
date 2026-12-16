@@ -1,5 +1,5 @@
 import { enabledProviders } from "./oauth.ts"
-import { CurrentUser, HandleReserved, isValidHandle, NoSuchBlog, NotAdmin, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
+import { CurrentUser, type User, HandleReserved, SlowDown, isValidHandle, NoSuchBlog, NotAdmin, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
@@ -11,6 +11,7 @@ import { AuthenticationLive, AuthHandlers } from "./auth.ts"
 import { FragmentStore } from "./FragmentStore.ts"
 import { Moderation } from "./Moderation.ts"
 import { PostStore } from "./PostStore.ts"
+import { exportLimiter, publishLimiter } from "./rateLimit.ts"
 import { Publishing, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
 
 const startedAt = new Date().toISOString()
@@ -138,27 +139,38 @@ const AccountHandlers = HttpApiBuilder.group(
     const fragments = yield* FragmentStore
     const publishing = yield* Publishing
     const moderation = yield* Moderation
+    const exports = yield* exportLimiter
+    const exporting = new Set<string>()
+    const exportAccount = Effect.fnUntraced(function* (user: User) {
+      const summaries = yield* posts.list(user.userId)
+      const drafts = yield* Effect.forEach(summaries, (p) => posts.get(user.userId, p.postId), { concurrency: 4 })
+      const [settings, blog, series, published, frags, tokens] = yield* Effect.all([
+        accounts.settings(user), publishing.getBlog(user.userId), publishing.listSeries(user.userId), publishing.listLive(user.userId),
+        fragments.list(user.userId), accounts.listAccessTokens(user)
+      ])
+      return {
+        exportedAt: new Date().toISOString(),
+        account: { email: user.email, createdAt: user.createdAt },
+        settings,
+        blog: Option.getOrNull(blog),
+        series,
+        posts: drafts.flatMap((d) => (Option.isSome(d) ? [d.value] : [])),
+        published,
+        fragments: frags,
+        assistantTokens: tokens
+      }
+    })
     return handlers.handleAll({
       export: () =>
         Effect.gen(function* () {
           const user = yield* CurrentUser
-          const summaries = yield* posts.list(user.userId)
-          const drafts = yield* Effect.forEach(summaries, (p) => posts.get(user.userId, p.postId), { concurrency: 8 })
-          const [settings, blog, series, published, frags, tokens] = yield* Effect.all([
-            accounts.settings(user), publishing.getBlog(user.userId), publishing.listSeries(user.userId), publishing.listLive(user.userId),
-            fragments.list(user.userId), accounts.listAccessTokens(user)
-          ])
-          return {
-            exportedAt: new Date().toISOString(),
-            account: { email: user.email, createdAt: user.createdAt },
-            settings,
-            blog: Option.getOrNull(blog),
-            series,
-            posts: drafts.flatMap((d) => (Option.isSome(d) ? [d.value] : [])),
-            published,
-            fragments: frags,
-            assistantTokens: tokens
+          // A download reads the whole account: a few an hour, one at a time.
+          const wait = exports.take(user.userId)
+          if (wait > 0 || exporting.has(user.userId)) {
+            return yield* new SlowDown({ retryAfterSeconds: Math.max(wait, 30), message: "You've just downloaded your data. Try again a little later." })
           }
+          exporting.add(user.userId)
+          return yield* exportAccount(user).pipe(Effect.ensuring(Effect.sync(() => void exporting.delete(user.userId))))
         }),
       delete: ({ payload }) =>
         Effect.gen(function* () {
@@ -185,6 +197,7 @@ const PublishingHandlers = HttpApiBuilder.group(
     const publishing = yield* Publishing
     const address = yield* BlogAddress
     const signUps = yield* SignUps
+    const publishes = yield* publishLimiter
     const owner = Effect.gen(function* () { return (yield* CurrentUser).userId })
     const withUrl = Effect.fnUntraced(function* (blog: BlogSettings) {
       const request = yield* HttpServerRequest.HttpServerRequest
@@ -230,6 +243,8 @@ const PublishingHandlers = HttpApiBuilder.group(
       publish: ({ params, payload }) =>
         Effect.gen(function* () {
           const o = yield* owner
+          const wait = publishes.take(o)
+          if (wait > 0) return yield* new SlowDown({ retryAfterSeconds: wait, message: "You're publishing very quickly. Give it a moment and try again." })
           const draft = yield* store.get(o, params.postId)
           if (Option.isNone(draft)) return yield* new PostNotFound({ postId: params.postId })
           const published = yield* publishing.publish(o, draft.value, payload)

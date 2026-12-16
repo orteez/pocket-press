@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { Authentication } from "./auth.ts"
+import { SlowDown } from "./limits.ts"
 import { ResolvedBlock } from "./content.ts"
 import { PostNotFound } from "./posts.ts"
 import { Tags } from "./tags.ts"
@@ -206,7 +207,7 @@ export class PublishingApi extends HttpApiGroup.make("publishing")
       params: { postId: Schema.String },
       payload: PublishRequest,
       success: Publication,
-      error: [PostNotFound, BlogNotSetUp, DraftChanged, NothingToPublish, SeriesNotFound]
+      error: [PostNotFound, BlogNotSetUp, DraftChanged, NothingToPublish, SeriesNotFound, SlowDown]
     }),
     HttpApiEndpoint.get("listSeries", "/series", { success: Schema.Array(Series) }),
     HttpApiEndpoint.post("createSeries", "/series", {
