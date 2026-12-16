@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useConfirm } from "./Confirm.tsx"
 import { api } from "./api.ts"
 import { useAccount, useEngineStatus } from "./account.tsx"
-import { ago } from "./ago.ts"
+import { ago, useMinute } from "./ago.ts"
 import type { ListEntry } from "./local/store.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
 
@@ -15,10 +15,11 @@ const ARCHIVE_DISTANCE = 96
  * hover), and only once the drag is clearly sideways, so scrolling the list is never disturbed.
  * The action happens at release, like the version swipe in the editor.
  */
-const SwipeRow = ({ onArchive, children }: { onArchive: () => void; children: ReactNode }) => {
+const SwipeRow = ({ onArchive, children }: { onArchive: () => void | Promise<void>; children: ReactNode }) => {
   const slide = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: number; x: number; y: number; active: boolean } | null>(null)
   const swiped = useRef(false)
+  const archiving = useRef<number | undefined>(undefined)
   const [armed, setArmed] = useState(false)
 
   const move = (dx: number) => {
@@ -34,11 +35,19 @@ const SwipeRow = ({ onArchive, children }: { onArchive: () => void; children: Re
     el.style.transition = "transform 160ms ease-out"
     if (commit) {
       el.style.transform = "translateX(-100%)"
-      window.setTimeout(onArchive, 150)
+      // Once only, and never after the row is gone; if archiving fails the row slides back.
+      archiving.current ??= window.setTimeout(() => {
+        archiving.current = undefined
+        void Promise.resolve(onArchive()).catch(() => {
+          if (slide.current) slide.current.style.transform = ""
+        })
+      }, 150)
     } else {
       el.style.transform = ""
     }
   }
+
+  useEffect(() => () => window.clearTimeout(archiving.current), [])
 
   return (
     <div className="post-row">
@@ -47,7 +56,7 @@ const SwipeRow = ({ onArchive, children }: { onArchive: () => void; children: Re
         ref={slide}
         className="post-slide"
         onPointerDown={(e) => {
-          if (e.pointerType === "mouse" || !e.isPrimary) return
+          if (e.pointerType === "mouse" || !e.isPrimary || archiving.current !== undefined) return
           drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, active: false }
           swiped.current = false
           if (slide.current) slide.current.style.transition = "none"
@@ -126,17 +135,28 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
     }
   }, [store, engine])
 
-  const create = async () => onOpen(await store.create())
+  const creating = useRef(false)
+  /** A double tap must make one post, not two. */
+  const create = async () => {
+    if (creating.current) return
+    creating.current = true
+    try {
+      onOpen(await store.create())
+    } finally {
+      creating.current = false
+    }
+  }
+  useMinute()
 
   /** Every tag in use, most used first. */
   const allTags = useMemo(() => {
     const count = new Map<string, { tag: string; n: number }>()
-    for (const r of rows?.filter((x) => !x.archived) ?? []) for (const t of r.tags) {
+    for (const r of rows?.filter((x) => !!x.archived === archive) ?? []) for (const t of r.tags) {
       const k = tagSlug(t)
       count.set(k, { tag: count.get(k)?.tag ?? t, n: (count.get(k)?.n ?? 0) + 1 })
     }
     return [...count.entries()].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0])).map(([slug, { tag }]) => ({ slug, tag }))
-  }, [rows])
+  }, [rows, archive])
   const archivedCount = rows?.filter((r) => r.archived).length ?? 0
   const inView = useMemo(() => rows?.filter((r) => r.archived === archive) ?? null, [rows, archive])
   const shown = filter === null ? inView : inView?.filter((r) => r.tags.some((t) => tagSlug(t) === filter)) ?? null
@@ -223,7 +243,7 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
                     </div>
                   </div>
                 ) : (
-                  <SwipeRow onArchive={() => void archiveRow(row)}>
+                  <SwipeRow onArchive={() => archiveRow(row)}>
                   <button type="button" className="post-open" onClick={() => onOpen(row.postId)}>
                     <span className={`post-title${row.title ? "" : " is-untitled"}`}>{row.title || "Untitled"}</span>
                     {row.excerpt && <span className="post-excerpt">{row.excerpt}</span>}

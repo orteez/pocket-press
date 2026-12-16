@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useConfirm } from "./Confirm.tsx"
 import { useAccount, useEngineStatus } from "./account.tsx"
-import { ago } from "./ago.ts"
+import { ago, useMinute } from "./ago.ts"
 import { fragmentUnsynced, type FragmentRecord } from "./local/store.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
 
@@ -52,10 +52,18 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
       return next
     })
 
+  const starting = useRef(false)
+  useMinute()
   const startPost = async () => {
-    const postId = await store.startPostFromFragments([...selected])
-    engine.kick()
-    onOpenPost(postId)
+    if (starting.current) return // a double tap must make one post
+    starting.current = true
+    try {
+      const postId = await store.startPostFromFragments([...selected])
+      engine.kick()
+      onOpenPost(postId)
+    } finally {
+      starting.current = false
+    }
   }
 
   const removeSelected = async () => {
