@@ -40,8 +40,9 @@ button:active:not(:disabled) { opacity: 0.65; }
 html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: none; height: 100%; }
 .editor-frame { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 .editor-frame > .chrome { position: relative; flex: none; }
+.editor-frame .sheet-root { position: absolute; }
 .page.editor-scroll {
-  max-width: none; margin: 0; flex: 1 1 auto; min-height: 0; width: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  max-width: none; margin: 0; flex: 1 1 auto; min-height: 0; width: 100%; overflow-y: auto; overscroll-behavior: contain;
   /* The toolbar is in the flow now: a little room under the last line is enough. */
   padding-bottom: 40px;
 }
@@ -59,16 +60,16 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 }
 .toolbar button.is-on { background: #f5f5f4; color: var(--pp-accent); }
 .toolbar button:disabled { opacity: 0.35; }
-.toolbar-sep { display: none; }
 
 .sheet-root { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 .sheet-backdrop { position: absolute; inset: 0; background: rgba(28,25,23,.28); opacity: 0; transition: opacity .2s; }
 .sheet {
-  position: absolute; left: 0; right: 0; bottom: 0; max-height: 75vh; overflow-y: auto;
+  position: absolute; left: 0; right: 0; bottom: 0; max-height: 75%; overflow-y: auto;
   background: #fff; border-radius: 18px 18px 0 0; padding: 8px 16px calc(20px + env(safe-area-inset-bottom));
   transform: translateY(105%); transition: transform .24s cubic-bezier(.2,.8,.2,1);
   font-family: system-ui, -apple-system, sans-serif;
 }
+/* In the editor, sheets follow the frame (the visible area), so they sit above the keyboard rather than behind it. */
 .sheet-root.is-open { pointer-events: auto; }
 .sheet-root.is-open .sheet-backdrop { opacity: 1; }
 .sheet-root.is-open .sheet { transform: none; }
