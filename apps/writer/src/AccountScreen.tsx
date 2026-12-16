@@ -58,7 +58,7 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onBack, onBlog, o
     void refreshAdmin(email).then((yes) => {
       if (!live || yes === null) return
       setAdmin(yes)
-      if (yes) api.listInvites().then((list) => live && setPendingInvites(list.filter((i) => i.usedAt === undefined && Date.parse(i.expiresAt) > Date.now()).length), () => {})
+      if (yes) api.listInvites().then((list) => live && list && setPendingInvites(list.filter((i) => i.usedAt === undefined && Date.parse(i.expiresAt) > Date.now()).length), () => {})
     })
     if (ai) api.listTokens().then((t) => live && setTokens(t), () => {})
     return () => { live = false }

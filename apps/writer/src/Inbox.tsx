@@ -4,6 +4,7 @@ import { useAccount, useEngineStatus } from "./account.tsx"
 import { ago, useMinute } from "./ago.ts"
 import { fragmentUnsynced, type FragmentRecord } from "./local/store.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
+import { lastRows, useScrollRestore } from "./useScrollRestore.ts"
 
 /**
  * Fragments waiting to be shaped into posts. Tap one to edit it; select some and "Start a post"
@@ -16,15 +17,17 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
   onOpenPost: (postId: string) => void
 }) => {
   const [ask, confirmSheet] = useConfirm()
-  const { store, engine } = useAccount()
+  const { store, engine, email } = useAccount()
   const status = useEngineStatus()
-  const [fragments, setFragments] = useState<ReadonlyArray<FragmentRecord> | null>(null)
+  const [readRows, writeRows] = lastRows<ReadonlyArray<FragmentRecord>>(store, "fragments")
+  const [fragments, setFragments] = useState<ReadonlyArray<FragmentRecord> | null>(readRows)
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map())
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
 
   useEffect(() => {
     const refresh = () => {
       void store.fragments().then((all) => {
+        writeRows(all)
         setFragments(all)
         // Forget selections of fragments that went away (deleted or used on another phone).
         setSelected((s) => new Set([...s].filter((id) => all.some((f) => f.fragmentId === id && f.usedIn === null))))
@@ -41,6 +44,7 @@ export const Inbox = ({ onBack, onCapture, onEdit, onOpenPost }: {
     }
   }, [store, engine])
 
+  useScrollRestore(`inbox.${email}`, fragments !== null)
   const waiting = fragments?.filter((f) => f.usedIn === null) ?? []
   const used = fragments?.filter((f) => f.usedIn !== null) ?? []
 

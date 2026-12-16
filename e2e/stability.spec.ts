@@ -134,3 +134,49 @@ test("320px wide with big text: nothing clips sideways on the screens", async ({
   expect(await wide(), "account").toBeLessThanOrEqual(0)
   await context.close()
 })
+
+test("back from a post lands where you were, in the same view, with no empty flash", async ({ device }) => {
+  const page = await device()
+  await openList(page)
+  for (let i = 1; i <= 9; i++) {
+    await page.getByRole("button", { name: "+ New post" }).click()
+    await page.locator(".title-input").fill(`Note ${i}`)
+    await page.locator(".title-input").press("Enter")
+    await page.keyboard.type(`Body ${i}`)
+    await page.getByRole("button", { name: "‹ Posts" }).click()
+    await page.locator(".posts-list").waitFor()
+  }
+  // Archive one (the swipe's button is there for screen readers), then look at the archive.
+  await page.getByRole("button", { name: "Archive Note 1", exact: true }).dispatchEvent("click")
+  await page.getByRole("button", { name: /^Archived \(1\)/ }).click()
+  await expect(page.locator(".posts h1")).toHaveText("Archived")
+  await page.getByRole("button", { name: "‹ Posts" }).click()
+  // Main list, scrolled down.
+  await page.evaluate(() => window.scrollTo(0, 400))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300)
+  const before = await page.evaluate(() => window.scrollY)
+  await page.locator(".post-open", { hasText: "Note 3" }).click()
+  await page.locator(".pp-block").first().waitFor()
+  await watchStep(page, ".never") // keep a frame loop; also proves nothing throws
+  await page.getByRole("button", { name: "‹ Posts" }).click()
+  // The very first frame back already has rows (no blank list) at the old position.
+  await expect(page.locator(".post-title").first()).toBeVisible()
+  expect(await page.evaluate(() => window.scrollY)).toBe(before)
+  // The archive view is remembered too.
+  await page.getByRole("button", { name: /^Archived \(1\)/ }).click()
+  await page.locator(".post-open", { hasText: "Note 1" }).click()
+  await page.locator(".pp-block").first().waitFor()
+  await page.goBack()
+  await expect(page.locator(".posts h1")).toHaveText("Archived")
+})
+
+test("pressing Done twice in Capture leaves one history entry", async ({ device }) => {
+  const page = await device()
+  await openList(page)
+  await page.goto("/?view=capture")
+  await page.getByLabel("Fragment").fill("a thought")
+  const length = await page.evaluate(() => history.length)
+  await page.getByRole("button", { name: "Done" }).dblclick()
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible()
+  expect(await page.evaluate(() => history.length)).toBe(length + 1)
+})

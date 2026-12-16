@@ -6,6 +6,7 @@ import { useAccount, useEngineStatus } from "./account.tsx"
 import { ago, useMinute } from "./ago.ts"
 import type { ListEntry } from "./local/store.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
+import { lastRows, useRemembered, useScrollRestore } from "./useScrollRestore.ts"
 
 /** How far a row must be dragged left, in px, for letting go to archive it. */
 const ARCHIVE_DISTANCE = 96
@@ -108,11 +109,12 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
   const [ask, confirmSheet] = useConfirm()
   const { store, engine } = useAccount()
   const status = useEngineStatus()
-  const [rows, setRows] = useState<ReadonlyArray<ListEntry> | null>(null)
+  const [readRows, writeRows] = lastRows<ReadonlyArray<ListEntry>>(store, "posts")
+  const [rows, setRows] = useState<ReadonlyArray<ListEntry> | null>(readRows)
   const [waiting, setWaiting] = useState(0)
-  const [filter, setFilter] = useState<string | null>(null)
+  const [filter, setFilter] = useRemembered<string | null>(`posts.filter.${email}`, null)
   /** The main list, or the archive (where posts can be restored or deleted for good). */
-  const [archive, setArchive] = useState(false)
+  const [archive, setArchive] = useRemembered(`posts.archive.${email}`, false)
   /** The last post archived, for a few seconds of Undo. */
   const [undo, setUndo] = useState<{ postId: string; title: string } | null>(null)
   const undoTimer = useRef<number | undefined>(undefined)
@@ -121,7 +123,7 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
   const connection = status.connection
 
   useEffect(() => {
-    const refresh = () => void store.list().then(setRows)
+    const refresh = () => void store.list().then((r) => { writeRows(r); setRows(r) })
     const refreshInbox = () => void store.fragments().then((all) => setWaiting(all.filter((f) => f.usedIn === null).length))
     refresh()
     refreshInbox()
@@ -160,12 +162,13 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
   const archivedCount = rows?.filter((r) => r.archived).length ?? 0
   const inView = useMemo(() => rows?.filter((r) => r.archived === archive) ?? null, [rows, archive])
   const shown = filter === null ? inView : inView?.filter((r) => r.tags.some((t) => tagSlug(t) === filter)) ?? null
+  useScrollRestore(`posts.${email}.${archive}.${filter}`, shown !== null)
   useEffect(() => {
-    if (archive && archivedCount === 0) setArchive(false)
-  }, [archive, archivedCount])
+    if (rows !== null && archive && archivedCount === 0) setArchive(false)
+  }, [rows, archive, archivedCount])
   useEffect(() => {
-    if (filter !== null && !allTags.some((t) => t.slug === filter)) setFilter(null)
-  }, [allTags, filter])
+    if (rows !== null && filter !== null && !allTags.some((t) => t.slug === filter)) setFilter(null)
+  }, [rows, allTags, filter])
 
   const archiveRow = async (row: ListEntry) => {
     await store.setArchived(row.postId, true)

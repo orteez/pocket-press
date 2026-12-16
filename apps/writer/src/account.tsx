@@ -3,6 +3,7 @@ import { refreshAdmin } from "./adminCache.ts"
 import { api } from "./api.ts"
 import { SyncEngine, type EngineStatus } from "./local/engine.ts"
 import { migrateFromLocalStorage } from "./local/migrate.ts"
+import { LoadingShell } from "./LoadingShell.tsx"
 import { LocalStore } from "./local/store.ts"
 import { seedBlocks, seedTitle } from "./seed.ts"
 
@@ -88,6 +89,6 @@ export const AccountProvider = ({ email, children }: { email: string; children: 
   if (failed) {
     return <div className="app"><p className="loading-note">This browser can't store drafts (private mode?). PocketPress needs storage to work offline.</p></div>
   }
-  if (!account) return <div className="app"><p className="loading-note">Loading…</p></div>
+  if (!account) return <LoadingShell />
   return <AccountContext.Provider value={account}>{children}</AccountContext.Provider>
 }

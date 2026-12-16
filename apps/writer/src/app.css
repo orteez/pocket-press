@@ -96,7 +96,7 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .confirm-actions .link-btn { text-align: center; padding: 12px 0; font-size: 1rem; }
 .confirm-actions .primary-btn { margin-top: 4px; }
 .primary-btn.danger-btn { background: #b3261e; border-color: #b3261e; color: #fff; }
-.link-btn { border: 0; background: none; color: var(--muted); padding: 8px 0; min-height: 40px; min-width: 40px; font-size: 0.85rem; text-align: left; }
+.link-btn { border: 0; background: none; color: var(--muted); padding: 8px 0; min-height: 44px; min-width: 44px; font-size: 0.85rem; text-align: left; }
 
 .variant-sheet ul { list-style: none; margin: 0; padding: 0; }
 .variant-sheet li { display: flex; align-items: stretch; gap: 6px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
@@ -176,6 +176,8 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .post-title.is-untitled { color: var(--muted); font-weight: 400; font-style: italic; }
 .post-excerpt { color: #57534e; font-size: 0.95rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .post-meta { color: var(--muted); font: 0.75rem system-ui, -apple-system, sans-serif; }
+.skel { border-radius: 10px; background: #efece8; animation: skel 1.2s ease-in-out infinite alternate; }
+@keyframes skel { to { opacity: .5; } }
 .loading-note { color: var(--muted); font: 0.85rem system-ui, -apple-system, sans-serif; margin: 0 0 8px; }
 
 /* Sign in */
@@ -193,7 +195,7 @@ a.primary-btn { font-family: system-ui, -apple-system, sans-serif; display: flex
 .sign-in .primary-btn:disabled { opacity: .6; }
 .account { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line); }
 .account-email { font-size: 0.85rem; color: var(--muted); max-width: 100%; overflow-wrap: anywhere; }
-button.account-link { border: 0; background: none; padding: 8px 0; min-height: 40px; text-align: left; font-family: inherit; }
+button.account-link { border: 0; background: none; padding: 8px 0; min-height: 44px; text-align: left; font-family: inherit; }
 .account-link::after { content: " ›"; color: var(--pp-accent); }
 
 /* Account and blog overview */
@@ -234,7 +236,7 @@ button.account-link { border: 0; background: none; padding: 8px 0; min-height: 4
 
 /* Assistants */
 .account-actions { display: flex; flex-wrap: wrap; gap: 4px 22px; }
-.account .link-btn { min-height: 40px; font-size: 0.95rem; }
+.account .link-btn { font-size: 0.95rem; }
 .assistants h1 { font-size: 1.6rem; margin: 4px 0 8px; }
 .assistants h2 { font-size: 1.05rem; margin: 28px 0 8px; }
 .assistants h3 { font-size: 0.95rem; margin: 18px 0 4px; }
@@ -377,3 +379,5 @@ button.account-link { border: 0; background: none; padding: 8px 0; min-height: 4
 .invite-email { font: 600 0.95rem system-ui, -apple-system, sans-serif; color: var(--fg); overflow-wrap: anywhere; }
 .invite-meta { font: 0.8rem system-ui, -apple-system, sans-serif; color: var(--muted); }
 .sign-in .invite-note { padding: 10px 12px; border-radius: 10px; background: #f5efe6; color: var(--fg); font: 0.88rem/1.4 system-ui, -apple-system, sans-serif; }
+/* Nothing slides or fades; state changes still land (code waits on timers, not transitionend). */
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }

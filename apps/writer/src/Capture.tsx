@@ -111,8 +111,16 @@ export const Capture = ({ fragmentId: existingId, shared, onDone, onSaved, onNew
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const leaving = useRef(false)
   const done = async () => {
-    await flush()
+    if (leaving.current) return // a second tap must not push a second history entry
+    leaving.current = true
+    try {
+      await flush()
+    } catch (err) {
+      leaving.current = false
+      throw err
+    }
     onDone()
   }
 

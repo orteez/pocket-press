@@ -7,6 +7,7 @@ import { useRoute } from "./route.ts"
 import { SignIn } from "./SignIn.tsx"
 import { AccountProvider } from "./account.tsx"
 import { LocalStore } from "./local/store.ts"
+import { LoadingShell } from "./LoadingShell.tsx"
 
 type Auth =
   | { state: "loading" }
@@ -179,7 +180,7 @@ export const App = () => {
     return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut)
   }, [])
 
-  if (auth.state === "loading") return <div className="app"><p className="loading-note">Loading…</p></div>
+  if (auth.state === "loading") return <LoadingShell />
   if (auth.state === "signedOut") return <SignIn notice={auth.notice} passwordLink={auth.passwordLink} />
 
   const { user } = auth
