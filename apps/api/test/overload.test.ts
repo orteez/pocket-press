@@ -31,6 +31,38 @@ describe("gates", () => {
     await expect(Effect.runPromise(gate.run(Effect.die(new Error("boom"))))).rejects.toThrow("boom")
     expect(gate.busy).toBe(0)
   })
+  it("interrupting a queued waiter neither leaks a permit nor admits extra concurrent work", async () => {
+    const gate = makeGate(1, 4, "things")
+    let releaseFirst!: () => void
+    const firstHeld = new Promise<void>((r) => (releaseFirst = r))
+    let running = 0
+    let maxRunning = 0
+    const track = (work: Promise<unknown>) =>
+      Effect.promise(async () => {
+        running++
+        maxRunning = Math.max(maxRunning, running)
+        try { await work } finally { running-- }
+      })
+
+    const first = Effect.runPromise(gate.run(track(firstHeld)))
+    await tick()
+    // Queue a second waiter that times out (gets interrupted) while still waiting, plus a third behind it.
+    const timedOut = Effect.runPromise(
+      gate.run(Effect.succeed("should-not-run")).pipe(Effect.timeoutOrElse({ duration: "15 millis", orElse: () => Effect.succeed("timed-out") }))
+    )
+    const third = Effect.runPromise(gate.run(track(tick())))
+    expect(await timedOut).toBe("timed-out")
+    // First is still running; third must NOT have been admitted early.
+    expect(maxRunning).toBe(1)
+    expect(gate.busy).toBe(2) // first + third
+    releaseFirst()
+    await first
+    await third
+    expect(maxRunning).toBe(1)
+    expect(gate.busy).toBe(0)
+    // Permit is still healthy after interruption.
+    expect(await Effect.runPromise(gate.run(Effect.succeed("ok")))).toBe("ok")
+  })
   it("limits one key without affecting another", async () => {
     const keyed = makeKeyedGate(1, 0, "syncs")
     let release!: () => void

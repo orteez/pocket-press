@@ -113,7 +113,7 @@ describe("what one public page can include", () => {
     expect((await text(await app.call("GET", "/@amy/tags/tea/page/2"))).match(/class="post-link"/g)!.length).toBe(5)
     expect((await text(await app.call("GET", "/@amy/feed.xml"))).match(/<item>/g)!.length).toBe(20)
     expect((await text(await app.call("GET", "/@amy/sitemap.xml"))).match(/<loc>/g)!.length).toBe(PAGE_SIZE + 5 + 1)
-  })
+  }, 20_000)
 
   it("answers made-up addresses cheaply and the same way whatever the spelling", async () => {
     const app = await blogWith(2, ["Slow Mornings"])

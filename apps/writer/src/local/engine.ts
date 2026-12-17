@@ -36,6 +36,10 @@ export interface EngineStatus {
   readonly syncing: boolean
   /** How many items the server refuses for good (or sent back unreadable): they stay here, the rest syncs. */
   readonly refused: number
+  /** Server's reason for refusing an item (e.g. account quota), when one was given. */
+  readonly refusedReason?: string | undefined
+  /** The server asked us to slow down (429 / SlowDown) and we're waiting it out. */
+  readonly slowDown: boolean
   /** This device is out of storage: changes can't be kept. */
   readonly storageFull: boolean
 }
@@ -47,6 +51,12 @@ export interface Seed {
 
 /** The server said the account is full (QuotaProblem in api.ts). */
 const isRefusal = (error: unknown) => (error as { refused?: unknown } | null)?.refused === true
+const isSlowDown = (error: unknown): boolean => {
+  const e = error as { _tag?: unknown; reason?: { response?: { status?: unknown } }; response?: { status?: unknown } } | null
+  if (!e || typeof e !== "object") return false
+  if (e._tag === "SlowDown") return true
+  return (e.reason?.response?.status ?? e.response?.status) === 429
+}
 
 /** The blocks the server had when last confirmed, rebuilt from their canonical JSON. */
 const syncedBlocks = (s: Synced): Array<Block> =>
@@ -62,7 +72,7 @@ const syncedBlocks = (s: Synced): Array<Block> =>
  * server lost its memory. One cycle at a time; `kick()` asks for another.
  */
 export class SyncEngine {
-  status: EngineStatus = { connection: "connecting", storage: null, syncing: false, refused: 0, storageFull: false }
+  status: EngineStatus = { connection: "connecting", storage: null, syncing: false, refused: 0, slowDown: false, storageFull: false }
   private listeners = new Set<(s: EngineStatus) => void>()
   private running: Promise<void> | null = null
   private again = false
@@ -72,7 +82,7 @@ export class SyncEngine {
   private disposed = false
   // -- Being a good client (see resilience.ts): items the server refuses, and when we may call again.
   /** Items parked after a permanent refusal, by what was refused; retried when the item changes or after PARK_MS. */
-  private readonly parked = new Map<string, { readonly signature: string; readonly at: number }>()
+  private readonly parked = new Map<string, { readonly signature: string; readonly at: number; readonly reason?: string }>()
   /** Automatic syncs wait until then (the server said `Retry-After`, or we are backing off). */
   private blockedUntil = 0
   private lastStart = 0
@@ -80,7 +90,7 @@ export class SyncEngine {
   constructor(
     private readonly store: LocalStore,
     private readonly api: SyncApi,
-    private readonly options: { readonly seed?: Seed } = {}
+    private readonly options: { readonly seed?: Seed; /** God mode: only ever pull. */ readonly readOnly?: boolean } = {}
   ) {}
 
   subscribe(f: (s: EngineStatus) => void): () => void {
@@ -122,11 +132,11 @@ export class SyncEngine {
         this.failures = 0
         this.blockedUntil = 0
         clearTimeout(this.retryTimer)
-        this.set({ connection: "online", storageFull: false })
+        this.set({ connection: "online", slowDown: false, storageFull: false })
       } catch (error) {
         this.failures++
         const failure = classify(error)
-        this.set({ connection: "offline", ...(failure.kind === "storageFull" ? { storageFull: true } : {}) })
+        this.set({ connection: "offline", slowDown: isSlowDown(error), ...(failure.kind === "storageFull" ? { storageFull: true } : {}) })
         // Back off with jitter (2 s doubling to 5 min), or as long as the server asked.
         // Coming online or back to the app retries sooner.
         const wait = Math.max(backoffDelay(this.failures), failure.kind === "retry" ? failure.afterMs ?? 0 : 0)
@@ -158,12 +168,19 @@ export class SyncEngine {
   // the others, and must not be sent again and again. It is parked under a signature of what was
   // refused; edits change the signature and earn one more try, and so does time (PARK_MS).
 
+  private syncParkedStatus() {
+    let refusedReason: string | undefined
+    for (const p of this.parked.values()) {
+      if (p.reason) { refusedReason = p.reason; break }
+    }
+    this.set({ refused: this.parked.size, refusedReason })
+  }
   private isParked(key: string, signature: string): boolean {
     const p = this.parked.get(key)
     if (!p) return false
     if (p.signature === signature && Date.now() - p.at < PARK_MS) return true
     this.parked.delete(key)
-    this.set({ refused: this.parked.size })
+    this.syncParkedStatus()
     return false
   }
   /** Items that no longer exist here need no parking. */
@@ -171,18 +188,19 @@ export class SyncEngine {
     if (this.parked.size === 0) return
     const alive = new Set([...(await this.store.all()).map((r) => r.postId), ...(await this.store.allFragments()).map((f) => f.fragmentId)])
     for (const key of [...this.parked.keys()]) if (!alive.has(key.split(" ")[1]!) && !key.startsWith("get ")) this.parked.delete(key)
-    this.set({ refused: this.parked.size })
+    this.syncParkedStatus()
   }
-  private parkFor(key: string, signature: string) {
-    this.parked.set(key, { signature, at: Date.now() })
-    this.set({ refused: this.parked.size })
+  private parkFor(key: string, signature: string, reason?: string) {
+    this.parked.set(key, { signature, at: Date.now(), ...(reason ? { reason } : {}) })
+    this.syncParkedStatus()
   }
   /** True (and parked) when the failure is about this item rather than the server being unavailable. */
   private park(key: string, signature: string, error: unknown): boolean {
     const f: Failure = classify(error)
     // A refusal because the account is full carries `refused` rather than a status.
     if (f.kind !== "refused" && f.kind !== "garbage" && !isRefusal(error)) return false
-    this.parkFor(key, signature)
+    const reason = isRefusal(error) && error instanceof Error && error.message ? error.message : undefined
+    this.parkFor(key, signature, reason)
     return true
   }
 
@@ -203,6 +221,11 @@ export class SyncEngine {
     // One post the server refuses (too long a title, say) must not hold back the others: carry on
     // past it, and report the first failure at the end so the cycle is retried.
     let failure: { readonly error: unknown } | undefined
+    // Looking at someone else's account (god mode): never send anything.
+    if (this.options.readOnly) {
+      await this.pullFragments(epoch, status.storage)
+      return
+    }
     for (const record of await this.store.all()) {
       // Refused for good as it stands: wait until it's edited (the signature changes).
       if (this.isParked(`push ${record.postId}`, record.updatedAt)) continue

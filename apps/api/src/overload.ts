@@ -23,27 +23,43 @@ export class Overloaded extends Error {
  */
 export const makeGate = (running: number, queue: number, what: string, status: 429 | 503 = 503) => {
   let active = 0
-  const waiters: Array<() => void> = []
-  const acquire = (): Promise<void> | undefined => {
+  type Waiter = { readonly resolve: () => void; granted: boolean }
+  const waiters: Array<Waiter> = []
+  const acquire = (): { readonly promise: Promise<void>; readonly waiter: Waiter } | undefined => {
     if (active < running) { active++; return undefined }
     if (waiters.length >= queue) throw new Overloaded(`Too many ${what} at once`, 2, status)
-    return new Promise<void>((resolve) => waiters.push(resolve))
+    let resolve!: () => void
+    const promise = new Promise<void>((r) => { resolve = r })
+    const waiter: Waiter = { resolve, granted: false }
+    waiters.push(waiter)
+    return { promise, waiter }
   }
   const release = () => {
     const next = waiters.shift()
-    if (next) next() // the permit passes straight to the next waiter
-    else active--
+    if (next) {
+      next.granted = true
+      next.resolve() // the permit passes straight to the next waiter
+    } else active--
   }
   return {
     get busy() { return active + waiters.length },
     run: <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
       Effect.suspend(() => {
-        let wait: Promise<void> | undefined
-        try { wait = acquire() } catch (e) { return Effect.die(e) }
-        return (wait ? Effect.promise(() => wait!) : Effect.void).pipe(
-          // acquireUseRelease so a request interrupted while waiting or running never leaks its permit
+        let queued: { readonly promise: Promise<void>; readonly waiter: Waiter } | undefined
+        try { queued = acquire() } catch (e) { return Effect.die(e) }
+        return (queued ? Effect.promise(() => queued!.promise) : Effect.void).pipe(
           Effect.andThen(Effect.suspend(() => effect)),
-          Effect.onExit(() => Effect.sync(release))
+          // If interrupted while still queued, drop the waiter without releasing a permit we never held.
+          Effect.onExit(() =>
+            Effect.sync(() => {
+              if (queued && !queued.waiter.granted) {
+                const i = waiters.indexOf(queued.waiter)
+                if (i >= 0) waiters.splice(i, 1)
+              } else {
+                release()
+              }
+            })
+          )
         )
       })
   }

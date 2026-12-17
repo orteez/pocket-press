@@ -81,7 +81,8 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
 
 /** Throw away a post that can't be opened (here, and on the server at the next sync). */
 const DeleteBroken = ({ postId, onBack }: { postId: string; onBack: () => void }) => {
-  const { store, engine } = useAccount()
+  const { store, engine, ghost } = useAccount()
+  if (ghost) return null
   return (
     <button type="button" className="link-btn is-danger" onClick={() => void store.remove(postId).then(() => { engine.kick(); onBack() })}>Delete this post</button>
   )
@@ -103,7 +104,7 @@ const MAX_PASTE_CHARS = 200_000
 
 const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void }) => {
   const { postId } = record
-  const { store, engine, email } = useAccount()
+  const { store, engine, email, ghost } = useAccount()
   const sync = useEngineStatus()
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" })
   /** Something the writer should know: a paste was cut short, or the device is out of storage. */
@@ -151,9 +152,12 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     content: blocksToDoc(record.blocks),
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
+    // God mode only looks.
+    editable: !ghost,
     editorProps: {
       attributes: { autocapitalize: "sentences", spellcheck: "true" },
       handlePaste: (view, event) => {
+        if (ghost) return true
         const text = event.clipboardData?.getData("text/plain") ?? ""
         if (text.length <= MAX_PASTE_CHARS) return false
         // Too much for one paste: take the start, as plain text, in pieces no block can choke on.
@@ -365,7 +369,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
             onTheme={(id) => setTheme({ id, chosen: true })} />
         ) : (
           <>
-            <textarea ref={titleEl} className="title-input" rows={1} maxLength={MAX_TITLE_LENGTH} placeholder="Title" value={title}
+            <textarea ref={titleEl} className="title-input" rows={1} readOnly={ghost} maxLength={MAX_TITLE_LENGTH} placeholder="Title" value={title}
               aria-label="Post title" tabIndex={-1} enterKeyHint="next" autoCapitalize="words"
               onChange={(e) => { setTitle(e.target.value.replace(/\n/g, " ")); scheduleSave() }}
               onKeyDown={(e) => {

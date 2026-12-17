@@ -79,7 +79,7 @@ test("signing out removes drafts from the phone; signing back in brings them bac
       ...Object.keys(localStorage).filter((k) => k.startsWith("pp.writer@example.com.")),
       ...(await indexedDB.databases()).map((d) => d.name).filter((n) => n === "pocketpress:writer@example.com"),
     ])
-  expect(await keys()).toEqual(["pp.writer@example.com.admin", "pp.writer@example.com.syncedAt", "pocketpress:writer@example.com"]) // the admin answer and the last-sync time (shared by tabs) are remembered per user, and removed on sign out
+  expect((await keys()).sort()).toEqual(["pocketpress:writer@example.com", "pp.writer@example.com.admin", "pp.writer@example.com.owner", "pp.writer@example.com.syncedAt"]) // admin/owner flags and the last-sync time (shared by tabs) are remembered per user, and removed on sign out
 
   await a.getByRole("button", { name: "Sign out" }).click()
   await confirmSheet(a, "Sign out")

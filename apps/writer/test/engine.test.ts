@@ -185,9 +185,31 @@ describe("SyncEngine", () => {
     const engine = new SyncEngine(store, api)
     await engine.syncNow()
     expect(engine.status.connection).toBe("online")
+    expect(engine.status.refused).toBe(1)
+    expect(engine.status.refusedReason).toBe("Your account has reached its storage limit.")
     expect(attempts).toBe(1)
     engine.dispose()
     expect(texts((await server.get(good))!.blocks)).toEqual(["y"])
+  })
+
+  it("marks slowDown when the server asks to slow down (429 / SlowDown) and clears it once online", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    let throttled = true
+    const api: SyncApi = {
+      ...real,
+      listPosts: () => (throttled ? Promise.reject({ _tag: "SlowDown", retryAfterSeconds: 2 }) : real.listPosts())
+    }
+    const engine = new SyncEngine(store, api)
+    await engine.syncNow()
+    expect(engine.status.connection).toBe("offline")
+    expect(engine.status.slowDown).toBe(true)
+    throttled = false
+    await engine.syncNow()
+    expect(engine.status.connection).toBe("online")
+    expect(engine.status.slowDown).toBe(false)
+    engine.dispose()
   })
 
   it("uploads a new post, then has nothing left to send", async () => {

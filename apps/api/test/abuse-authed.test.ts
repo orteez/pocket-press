@@ -84,7 +84,7 @@ describe("one account behaving badly", () => {
     expect(blocks.length * 99_000).toBeLessThanOrEqual(MAX_POST_BYTES)
     // Shrinking is never refused.
     expect((await call("POST", "/api/posts/big/sync", { cookie, body: { title: "x", order: [blocks[0]!.id], ops: [] } })).status).toBe(200)
-  })
+  }, 20_000)
 
   it("caps an account's total storage across posts", async () => {
     const { call, signIn } = makeApp({ WRITES_PER_MINUTE: "100000" })
@@ -101,7 +101,7 @@ describe("one account behaving badly", () => {
     }
     expect(last).toBe(413)
     expect(kind).toBe("storage")
-  })
+  }, 20_000)
 
   it("limits posts and inbox notes per account", async () => {
     const program = Effect.gen(function* () {

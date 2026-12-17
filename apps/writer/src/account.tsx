@@ -11,6 +11,8 @@ import { seedBlocks, seedTitle } from "./seed.ts"
 
 export interface Account {
   readonly email: string
+  /** God mode: this is someone else's account, shown read-only from the server. */
+  readonly ghost: boolean
   readonly store: LocalStore
   readonly engine: SyncEngine
 }
@@ -80,7 +82,9 @@ const autoSync = (engine: SyncEngine, email: string): (() => void) => {
 }
 
 /** Opens this account's store on the device and keeps it syncing while signed in. */
-export const AccountProvider = ({ email, children }: { email: string; children: ReactNode }) => {
+export const GHOST_PREFIX = "ghost~"
+
+export const AccountProvider = ({ email, ghost = false, children }: { email: string; ghost?: boolean; children: ReactNode }) => {
   const [account, setAccount] = useState<Account | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -89,18 +93,20 @@ export const AccountProvider = ({ email, children }: { email: string; children: 
     let cleanup = () => {}
     void (async () => {
       try {
-        const store = await LocalStore.open(email)
-        await migrateFromLocalStorage(store)
+        // A ghost view keeps its own throwaway copy, never mixed with a real account's, and sends nothing.
+        const storageKey = ghost ? `${GHOST_PREFIX}${email}` : email
+        const store = await LocalStore.open(storageKey)
+        if (!ghost) await migrateFromLocalStorage(store)
         if (cancelled) return store.close()
-        const engine = new SyncEngine(store, api, { seed: { title: seedTitle, blocks: seedBlocks } })
-        const stop = autoSync(engine, email)
+        const engine = new SyncEngine(store, api, ghost ? { readOnly: true } : { seed: { title: seedTitle, blocks: seedBlocks } })
+        const stop = autoSync(engine, storageKey)
         cleanup = () => {
           stop()
           engine.dispose()
           store.close()
         }
-        void refreshAdmin(email)
-        setAccount({ email, store, engine })
+        if (!ghost) void refreshAdmin(email)
+        setAccount({ email, ghost, store, engine })
       } catch {
         setFailed(true)
       }
@@ -109,7 +115,7 @@ export const AccountProvider = ({ email, children }: { email: string; children: 
       cancelled = true
       cleanup()
     }
-  }, [email])
+  }, [email, ghost])
 
   if (failed) {
     return <div className="app"><p className="loading-note">This browser can't store drafts (private mode?). PocketPress needs storage to work offline.</p></div>

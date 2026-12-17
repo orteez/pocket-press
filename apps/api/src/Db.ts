@@ -84,6 +84,12 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   `
   alter table posts add column bytes integer not null default 0;
   update posts set bytes = length(blocks::text);
+  `,
+  `
+  alter table sessions add column ghost_by text references users(user_id) on delete cascade;
+  create table audit (
+    id bigserial primary key, at text not null, actor text not null, action text not null, target text, detail text
+  );
   `
 ]
 

@@ -41,7 +41,8 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 | `ADMIN_EMAILS` | unset | Comma-separated emails of the admins. They can always sign in (even when sign-ups are closed) and they send invites. **Set this to your own email** whenever `SIGNUPS` isn't `open`, or nobody can sign up: the server logs a warning if it's empty. |
 | `SIGN_IN_ALLOWLIST` | unset (anyone) | Comma-separated emails and `@domain` entries allowed to sign in, e.g. `me@example.com,@myteam.org`. |
 | `TRUSTED_PROXY_HOPS` | `1` on Railway, else `0` | How many proxies in front of the server append to `X-Forwarded-For`. Rate limits are per client address; with the wrong value everyone shares one address (too low) or a sender can invent addresses (too high). |
-| `MAX_CONNECTIONS` | `4096` | Most simultaneous connections the server accepts. |
+| `MAX_CONNECTIONS` | `2000` | Most simultaneous connections the server accepts. |
+| `SUPER_ADMIN_EMAILS` | unset | Comma-separated emails of the owner(s). An owner is also an admin, and gets **God mode** (Account, then God mode): a read-only view of any non-owner account, up to an hour, logged. Keep it to yourself and use a strong, unique sign-in for that email: whoever controls it can read every account. |
 | `LEGAL_NAME` | `[company name]` | The legal name shown on the Terms and Privacy pages (`/terms`, `/privacy`). Set it once the company exists. |
 | `CONTACT_EMAIL` | `[contact email]` | The address those pages and the copyright-complaint text tell people to write to. Needs to be a real, watched inbox (abuse and privacy requests go here). |
 

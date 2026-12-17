@@ -1,5 +1,5 @@
 import {
-  Authentication, CurrentUser, EmailNotAllowed, InvalidCredentials, PocketPressApi, SESSION_COOKIE, SlowDown, Unauthorized
+  Authentication, CurrentUser, EmailNotAllowed, GhostReadOnly, GhostRefused, InvalidCredentials, PocketPressApi, SESSION_COOKIE, SlowDown, Unauthorized
 } from "@pocketpress/schema"
 import { Config, Effect, Layer, Option, Redacted } from "effect"
 import { HttpServerRequest } from "effect/http"
@@ -9,6 +9,19 @@ import { makeClientIp } from "./limits.ts"
 import { Mailer } from "./Mailer.ts"
 import { readLimiter, writeLimiter } from "./rateLimit.ts"
 import { SIGNUP_NOT_ALLOWED, SignUps } from "./signups.ts"
+
+/** Hand the browser a session cookie (same settings wherever a session starts). */
+export const setSessionCookie = Effect.fn(function* (session: string, maxAgeSeconds = SESSION_MAX_AGE_SECONDS) {
+  const publicUrl = yield* Config.option(Config.String("PUBLIC_URL")).pipe(Effect.orDie)
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const secure = originOf(request, publicUrl).startsWith("https:")
+  yield* HttpApiBuilder.securitySetCookie(Authentication.security.session, session, {
+    path: "/", httpOnly: true, sameSite: "lax", secure, maxAge: `${maxAgeSeconds} seconds`
+  })
+})
+
+const GHOST_SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"])
+const EXIT_PATHS = new Set(["/api/auth/ghost/exit", "/api/auth/sign-out"])
 
 /** Session cookie -> CurrentUser, for every endpoint that needs a signed-in user. */
 export const AuthenticationLive = Layer.effect(
@@ -22,10 +35,21 @@ export const AuthenticationLive = Layer.effect(
         const token = Redacted.value(credential)
         const user = token ? yield* accounts.session(token) : Option.none()
         if (Option.isNone(user)) return yield* new Unauthorized({ message: "Sign in to continue." })
-        // Per account, so one person's script can't slow everyone else's writing down.
         const request = yield* HttpServerRequest.HttpServerRequest
-        const wait = (request.method === "GET" || request.method === "HEAD" ? reads : writes).take(user.value.userId)
-        if (wait > 0) return yield* new SlowDown({ retryAfterSeconds: wait, message: "You're sending requests faster than we can keep up with. Give it a moment and it will carry on." })
+        const path = URL.parse(request.url, "http://x")?.pathname ?? ""
+        // God mode looks, it doesn't touch: anything that could change the account is refused, except leaving.
+        if (user.value.ghost?.readOnly) {
+          if (!GHOST_SAFE_METHODS.has(request.method) && !EXIT_PATHS.has(path)) {
+            return yield* new GhostReadOnly({ message: `You're viewing ${user.value.email} in read-only god mode. Exit to change anything.` })
+          }
+        }
+        // Per account, so one person's script can't slow everyone else's writing down.
+        // Leaving god mode and signing out are always allowed; ghost reads use the owner's own bucket so they can't trip the target's limits.
+        if (!EXIT_PATHS.has(path)) {
+          const key = user.value.ghost ? `ghost:${user.value.ghost.by}` : user.value.userId
+          const wait = (request.method === "GET" || request.method === "HEAD" ? reads : writes).take(key)
+          if (wait > 0) return yield* new SlowDown({ retryAfterSeconds: wait, message: "You're sending requests faster than we can keep up with. Give it a moment and it will carry on." })
+        }
         return yield* Effect.provideService(httpEffect, CurrentUser, user.value)
       })
     })
@@ -69,13 +93,7 @@ export const AuthHandlers = HttpApiBuilder.group(
     const security = Authentication.security.session
     const clientIp = yield* makeClientIp
 
-    const setSession = Effect.fn(function* (session: string) {
-      const request = yield* HttpServerRequest.HttpServerRequest
-      const secure = originOf(request, publicUrl).startsWith("https:")
-      yield* HttpApiBuilder.securitySetCookie(security, session, {
-        path: "/", httpOnly: true, sameSite: "lax", secure, maxAge: `${SESSION_MAX_AGE_SECONDS} seconds`
-      })
-    })
+    const setSession = setSessionCookie
     /** Email a link that signs in (and, with a password, sets it): one path for sign-in links, new accounts and resets. */
     const sendLink = Effect.fn(function* (rawEmail: string, password?: string) {
       const email = normalizeEmail(rawEmail)
@@ -123,6 +141,16 @@ export const AuthHandlers = HttpApiBuilder.group(
         const session = request.cookies[SESSION_COOKIE]
         if (session) yield* accounts.endSession(session)
         yield* HttpApiBuilder.securitySetCookie(security, "", { path: "/", httpOnly: true, sameSite: "lax", maxAge: 0 })
+      }),
+      exitGhost: Effect.fn(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest
+        const session = request.cookies[SESSION_COOKIE]
+        const back = session ? yield* accounts.exitGhost(session) : Option.none()
+        if (Option.isNone(back)) return yield* new GhostRefused({ message: "This isn't a god-mode session." })
+        const viewer = yield* CurrentUser
+        yield* accounts.recordAudit({ actor: back.value.user.email, action: "ghost_exit", target: viewer.email })
+        yield* setSession(back.value.session)
+        return back.value.user
       }),
       me: () => Effect.gen(function* () { return yield* CurrentUser })
     })

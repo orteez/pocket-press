@@ -2,7 +2,8 @@
 # Build from the repository root: both apps depend on workspace packages.
 # Without DATABASE_URL the API keeps drafts in memory (testing only; the writer shows a banner).
 
-FROM node:22-alpine AS base
+ARG NODE_IMAGE=node:22-alpine
+FROM ${NODE_IMAGE} AS base
 WORKDIR /repo
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -22,7 +23,7 @@ RUN pnpm --filter @pocketpress/writer build
 FROM base AS api-deps
 RUN pnpm install --prod --frozen-lockfile --filter "@pocketpress/api..."
 
-FROM node:22-alpine
+FROM ${NODE_IMAGE}
 WORKDIR /repo
 # A small container: cap the JS heap below the container's memory so a runaway request ends in a crash and a
 # restart (see "Keeping it up" in docs/deploying.md), not in the host killing everything. Override with NODE_OPTIONS.
