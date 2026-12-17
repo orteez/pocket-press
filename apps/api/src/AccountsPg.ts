@@ -1,10 +1,10 @@
 import {
-  ACCESS_TOKEN_PREFIX, AlreadyMember, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
-  type AccessToken, type Invite, type User
+  ACCESS_TOKEN_PREFIX, AlreadyMember, GHOST_MINUTES, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  type AccessToken, type AuditEntry, type Invite, type User
 } from "@pocketpress/schema"
-import { Effect, Layer, Option } from "effect"
+import { Effect, Layer, Option, Schedule } from "effect"
 import { createHash, randomBytes } from "node:crypto"
-import { Accounts, checkPassword, hashPassword, normalizeEmail, RATE_LIMITS, SESSION_MAX_AGE_SECONDS, DUMMY_HASH, PASSWORD_NEEDED } from "./Accounts.ts"
+import { Accounts, BUSY, checkPassword, hashing, hashPassword, makeGuard, MAX_SESSIONS_PER_USER, normalizeEmail, forget, rateLimited, record, SESSION_MAX_AGE_SECONDS, SWEEP_EVERY_MS, DUMMY_HASH, PASSWORD_NEEDED } from "./Accounts.ts"
 import { Db, type Query } from "./Db.ts"
 
 const MINUTE = 60_000
@@ -29,12 +29,13 @@ export const accountsPg = Layer.effect(
   Accounts,
   Effect.gen(function* () {
     const db = yield* Db
-    const requests: Array<{ email: string; at: number }> = []
-    const failures: Array<{ email: string; at: number }> = []
-    const sweepLimits = (now: number) => {
-      while (failures.length > 0 && failures[0]!.at <= now - RATE_LIMITS.windowMs) failures.shift()
-      while (requests.length > 0 && requests[0]!.at <= now - RATE_LIMITS.windowMs) requests.shift()
-    }
+    const guard = makeGuard()
+    /** Expired sign-in links and sessions would otherwise sit in the tables for good: sweep on a timer, not per request. */
+    const sweepExpired = db.query("delete from sign_in_links where expires_at <= $1", [Date.now()]).pipe(
+      Effect.andThen(Effect.suspend(() => db.query("delete from sessions where expires_at <= $1", [Date.now()]))),
+      Effect.catchCause((cause) => Effect.logWarning("Sweeping expired sign-in links failed", cause))
+    )
+    yield* sweepExpired.pipe(Effect.repeat(Schedule.spaced(SWEEP_EVERY_MS * 10)), Effect.forkScoped)
 
     /** The user for this email (made on first sign-in) and a new session for them. */
     const startSession = (q: Query, email: string, now: number, passwordHash?: string) =>
@@ -52,25 +53,27 @@ export const accountsPg = Layer.effect(
           yield* q("delete from sessions where user_id = $1", [user.userId])
         }
         const session = newToken()
+        // Keep the newest sessions only: sign-ins in a loop can't pile up sessions for one account.
+        yield* q(
+          "delete from sessions where user_id = $1 and token_hash not in (select token_hash from sessions where user_id = $1 order by expires_at desc limit $2)",
+          [user.userId, MAX_SESSIONS_PER_USER - 1]
+        )
         yield* q("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)", [hash(session), user.userId, now + SESSION_MAX_AGE_SECONDS * 1000])
         return { user, session }
       })
 
     return Accounts.of({
-      createSignInToken: (rawEmail, password) =>
+      createSignInToken: (rawEmail, password, client = "unknown") =>
         Effect.gen(function* () {
           const now = Date.now()
-          sweepLimits(now)
           const email = normalizeEmail(rawEmail)
-          const forEmail = requests.filter((r) => r.email === email)
-          const limited = forEmail.length >= RATE_LIMITS.perEmail ? forEmail[0] : requests.length >= RATE_LIMITS.total ? requests[0] : undefined
-          if (limited) return yield* new RateLimited({ retryAfterSeconds: Math.ceil((limited.at + RATE_LIMITS.windowMs - now) / 1000) })
-          requests.push({ email, at: now })
+          const rules = guard.linkRules(email, client)
+          const limited = rateLimited(rules, now)
+          if (limited) return yield* limited
+          record(rules, now)
           // Hash only once the request is allowed: scrypt is the expensive part.
-          const passwordHash = password === undefined ? undefined : yield* Effect.promise(() => hashPassword(password))
+          const passwordHash = password === undefined ? undefined : yield* hashing(() => hashPassword(password)).pipe(Effect.tapError(() => Effect.sync(() => forget(rules))))
           const token = newToken()
-          yield* db.query("delete from sign_in_links where expires_at <= $1", [now])
-          yield* db.query("delete from sessions where expires_at <= $1", [now])
           yield* db.query(
             "insert into sign_in_links (token_hash, email, password_hash, expires_at) values ($1, $2, $3, $4)",
             [hash(token), email, passwordHash ?? null, now + SIGN_IN_LINK_MINUTES * MINUTE]
@@ -82,7 +85,8 @@ export const accountsPg = Layer.effect(
           // A link that sets a password needs that password typed, so nobody can choose someone else's.
           const peek = (yield* db.query("select password_hash from sign_in_links where token_hash = $1", [hash(token)]))[0]
           const wanted = peek?.password_hash as string | null | undefined
-          if (wanted && (password === undefined || !(yield* Effect.promise(() => checkPassword(password, wanted))))) {
+          const right = !wanted ? true : password === undefined ? false : yield* hashing(() => checkPassword(password, wanted)).pipe(Effect.catchTag("RateLimited", () => Effect.fail(new PasswordNeeded({ message: BUSY }))))
+          if (wanted && !right) {
             return yield* new PasswordNeeded({ message: password === undefined ? PASSWORD_NEEDED : "That isn't the password you chose. Try again." })
           }
           return yield* db.tx((q) =>
@@ -98,34 +102,72 @@ export const accountsPg = Layer.effect(
           )
         }),
       signInVerified: (rawEmail) => db.tx((q) => startSession(q, normalizeEmail(rawEmail), Date.now())),
-      signInWithPassword: (rawEmail, password) =>
+      signInWithPassword: (rawEmail, password, client = "unknown") =>
         Effect.gen(function* () {
           const now = Date.now()
-          sweepLimits(now)
           const email = normalizeEmail(rawEmail)
-          const recent = failures.filter((f) => f.email === email)
-          if (recent.length >= RATE_LIMITS.passwordFailures) {
-            return yield* new RateLimited({ retryAfterSeconds: Math.ceil((recent[0]!.at + RATE_LIMITS.windowMs - now) / 1000) })
-          }
+          const rules = guard.failureRules(email, client)
+          const limited = rateLimited(rules, now)
+          if (limited) return yield* limited
           // Counted before the (slow) check, so parallel guesses can't all slip under the limit.
-          const attempt = { email, at: now }
-          failures.push(attempt)
+          record(rules, now)
           const stored = (yield* db.query("select password_hash from users where email = $1", [email]))[0]?.password_hash as string | null | undefined
           // Same work whether or not the account (or its password) exists.
-          const ok = (yield* Effect.promise(() => checkPassword(password, stored ?? DUMMY_HASH))) && stored != null
+          const ok = (yield* hashing(() => checkPassword(password, stored ?? DUMMY_HASH)).pipe(Effect.tapError(() => Effect.sync(() => forget(rules))))) && stored != null
           if (!ok) return yield* new InvalidCredentials({ message: "Wrong email or password." })
-          const at = failures.indexOf(attempt)
-          if (at >= 0) failures.splice(at, 1)
+          forget(rules)
           return yield* db.tx((q) => startSession(q, email, now))
         }),
       session: (session) =>
         Effect.map(
           db.query(
-            `select u.user_id, u.email, u.created_at from sessions s join users u using (user_id) where s.token_hash = $1 and s.expires_at > $2`,
+            `select u.user_id, u.email, u.created_at, s.ghost_by as ghost_by_id, g.email as ghost_by, s.expires_at from sessions s join users u using (user_id)
+             left join users g on g.user_id = s.ghost_by where s.token_hash = $1 and s.expires_at > $2`,
             [hash(session), Date.now()]
           ),
-          (rows) => (rows[0] ? Option.some(userOf(rows[0])) : Option.none())
+          (rows) => {
+            const r = rows[0]
+            if (!r) return Option.none<User>()
+            // Never downgrade a ghost session to read-write if the owner row vanished.
+            if (r.ghost_by_id && !r.ghost_by) return Option.none<User>()
+            return Option.some(r.ghost_by ? { ...userOf(r), ghost: { by: r.ghost_by as string, readOnly: true, expiresAt: new Date(Number(r.expires_at)).toISOString() } } : userOf(r))
+          }
         ),
+      findUser: (rawEmail) =>
+        Effect.map(db.query("select user_id, email, created_at from users where email = $1", [normalizeEmail(rawEmail)]), (rows) => rows[0] ? Option.some(userOf(rows[0])) : Option.none()),
+      listUsers: (query, limit) =>
+        Effect.map(
+          db.query(
+            "select user_id, email, created_at from users where $1 = '' or position($1 in email) > 0 order by created_at desc limit $2",
+            [query.trim().toLowerCase(), limit]
+          ),
+          (rows) => rows.map(userOf)
+        ),
+      startGhost: (by, target) =>
+        Effect.gen(function* () {
+          const session = newToken()
+          const expiresAt = Date.now() + GHOST_MINUTES * MINUTE
+          yield* db.query("insert into sessions (token_hash, user_id, expires_at, ghost_by) values ($1, $2, $3, $4)", [hash(session), target.userId, expiresAt, by.userId])
+          return { session, user: { ...target, ghost: { by: by.email, readOnly: true, expiresAt: new Date(expiresAt).toISOString() } } }
+        }),
+      exitGhost: (session) =>
+        db.tx((q) =>
+          Effect.gen(function* () {
+            const gone = yield* q("delete from sessions where token_hash = $1 and ghost_by is not null returning ghost_by", [hash(session)])
+            const ownerId = gone[0]?.ghost_by as string | undefined
+            if (!ownerId) return Option.none<{ user: User; session: string }>()
+            const owner = (yield* q("select user_id, email, created_at from users where user_id = $1", [ownerId]))[0]
+            if (!owner) return Option.none<{ user: User; session: string }>()
+            const fresh = newToken()
+            yield* q("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)", [hash(fresh), ownerId, Date.now() + SESSION_MAX_AGE_SECONDS * 1000])
+            return Option.some({ user: userOf(owner), session: fresh })
+          })
+        ),
+      recordAudit: (entry) =>
+        Effect.asVoid(db.query("insert into audit (at, actor, action, target, detail) values ($1,$2,$3,$4,$5)", [new Date().toISOString(), entry.actor, entry.action, entry.target ?? null, entry.detail ?? null])),
+      listAudit: (limit) =>
+        Effect.map(db.query("select at, actor, action, target, detail from audit order by id desc limit $1", [limit]), (rows) =>
+          rows.map((r): AuditEntry => ({ at: r.at, actor: r.actor, action: r.action, ...(r.target ? { target: r.target } : {}), ...(r.detail ? { detail: r.detail } : {}) }))),
       endSession: (session) => Effect.asVoid(db.query("delete from sessions where token_hash = $1", [hash(session)])),
       userExists: (rawEmail) =>
         Effect.map(db.query("select 1 from users where email = $1", [normalizeEmail(rawEmail)]), (rows) => rows.length > 0),
@@ -190,6 +232,7 @@ export const accountsPg = Layer.effect(
             // Sessions and access tokens go with the user row (on delete cascade).
             yield* q("delete from sign_in_links where email = $1", [user.email])
             yield* q("delete from invites where email = $1", [user.email])
+            yield* q("delete from sessions where ghost_by = $1", [user.userId])
             yield* q("delete from users where user_id = $1", [user.userId])
           })
         )),

@@ -4,6 +4,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { Accounts, normalizeEmail, SESSION_MAX_AGE_SECONDS } from "./Accounts.ts"
 import { originOf, parseAllowlist } from "./auth.ts"
 import { SignUps } from "./signups.ts"
+import { blockedFor, makeClientIp, record, SlidingWindow } from "./limits.ts"
 import {
   appleClientSecret, authorizationUrl, discover, exchangeCode, IdTokenError, randomString, verifyIdToken, type ProviderId
 } from "./oidc.ts"
@@ -70,6 +71,9 @@ export const OAuthRoutes = HttpRouter.use(Effect.fnUntraced(function* (router) {
     return yield* Effect.die(new Error("PUBLIC_URL must be set when Google or Apple sign-in is on: it is the address registered with them."))
   }
   const allowed = parseAllowlist(yield* Config.String("SIGN_IN_ALLOWLIST").pipe(Config.withDefault("")))
+  const clientIp = yield* makeClientIp
+  /** Starting a sign-in costs a network round trip and a slot in `pending`; one address can't churn through them all. */
+  const starts = new SlidingWindow(STATE_TTL_MS)
   const pending = new Map<string, { provider: ProviderId; nonce: string; verifier: string; expiresAt: number }>()
   const sweep = () => {
     const now = Date.now()
@@ -92,6 +96,9 @@ export const OAuthRoutes = HttpRouter.use(Effect.fnUntraced(function* (router) {
 
     yield* router.add("GET", `/api/auth/${provider.id}/start`, Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
+      const rules = [{ limiter: starts, key: yield* clientIp, max: 30 }]
+      if (blockedFor(rules, Date.now()) !== undefined) return back(request, "failed")
+      record(rules, Date.now())
       const d = yield* Effect.tryPromise(() => discover(provider.issuer)).pipe(Effect.option)
       if (Option.isNone(d)) return back(request, "failed")
       sweep()

@@ -8,11 +8,16 @@ const NAVIGATION_TIMEOUT_MS = 3000
 
 const assetsIn = (html) => [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))]
 
+/** Does this look like the app's start page (not an error page that answered 200)? */
+const looksLikeShell = (html) => html.includes('id="root"') && assetsIn(html).length > 0
+
 /** Store this index.html and everything it loads; forget files older versions needed. */
 const cacheShell = async (response) => {
   const cache = await caches.open(CACHE)
   const html = await response.clone().text()
-  const assets = assetsIn(html)
+  if (!looksLikeShell(html)) return
+  const own = assetsIn(html)
+  const assets = [...own]
   // Screens loaded on demand aren't in index.html; the build lists every file it made.
   try {
     const manifest = await (await fetch("/asset-manifest.json", { cache: "no-cache" })).json()
@@ -23,15 +28,21 @@ const cacheShell = async (response) => {
   for (const path of assets) {
     if (await cache.match(path)) continue
     const r = await fetch(path)
-    if (r.ok) await cache.put(path, r)
+    if (r.ok && !(r.headers.get("content-type") ?? "").includes("text/html")) await cache.put(path, r)
+    // The files the start page itself needs must all arrive, or this start page is a broken deploy:
+    // keep the one we have (the page is not switched over below).
+    else if (own.includes(path)) throw new Error(`missing ${path}`)
   }
   // Only once the new files are in, switch index.html over to them.
   await cache.put("/", response)
-  const keep = new Set(assets)
+  // Keep this version's files and the previous one's: a page still open on the old version loads its screens later.
+  const previous = await cache.match("/__assets.json").then((r) => (r ? r.json() : [])).catch(() => [])
+  const keep = new Set([...assets, ...previous])
   for (const request of await cache.keys()) {
     const path = new URL(request.url).pathname
     if (path.startsWith("/assets/") && !keep.has(path)) await cache.delete(request)
   }
+  await cache.put("/__assets.json", new Response(JSON.stringify(assets)))
 }
 
 self.addEventListener("install", (event) => {
@@ -39,7 +50,8 @@ self.addEventListener("install", (event) => {
     const cache = await caches.open(CACHE)
     await cache.addAll(STATIC)
     const index = await fetch("/", { cache: "no-cache" })
-    if (index.ok) await cacheShell(index)
+    // A bad deploy (missing files, an error page): don't let the install fail forever; the app still starts from the network.
+    if (index.ok) await cacheShell(index).catch(() => {})
     await self.skipWaiting()
   })())
 })
@@ -84,7 +96,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.match(request).then((hit) =>
         hit ?? fetch(request).then(async (r) => {
-          if (r.ok) await (await caches.open(CACHE)).put(request, r.clone())
+          // An error page that answered 200 in place of a missing file must never be kept as that file.
+          if (r.ok && !(r.headers.get("content-type") ?? "").includes("text/html")) await (await caches.open(CACHE)).put(request, r.clone())
           return r
         })
       )

@@ -11,7 +11,7 @@ import type { Route } from "./route.ts"
 export type Direction = "forward" | "back" | "fade"
 
 /** How deep a screen sits: the list is the root. */
-const DEPTH: Record<Route["kind"], number> = { list: 0, post: 1, assistants: 1, blog: 1, account: 1, inbox: 1, settings: 2, invites: 2, reports: 2, capture: 2 }
+const DEPTH: Record<Route["kind"], number> = { list: 0, post: 1, assistants: 1, blog: 1, account: 1, inbox: 1, settings: 2, invites: 2, reports: 2, users: 2, capture: 2 }
 
 export const directionOf = (from: Route, to: Route): Direction => {
   const d = DEPTH[to.kind] - DEPTH[from.kind]

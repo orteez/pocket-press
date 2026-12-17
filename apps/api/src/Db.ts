@@ -1,5 +1,6 @@
 import { Config, Context, Effect, Layer, Redacted } from "effect"
 import pg from "pg"
+import { Overloaded } from "./overload.ts"
 
 /** A query that returns its rows. Failures are defects: a database that's down is a 500, not something a handler can recover from. */
 export type Query = (sql: string, params?: ReadonlyArray<unknown>) => Effect.Effect<Array<Record<string, any>>>
@@ -74,6 +75,21 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   );
   create index reports_created on reports (created_at desc);
   create table takedowns (user_id text primary key, handle text not null, created_at text not null);
+  `,
+  // The periodic sweep of expired links and sessions should not scan the tables.
+  `
+  create index sign_in_links_expires on sign_in_links (expires_at);
+  create index sessions_expires on sessions (expires_at);
+  `,
+  `
+  alter table posts add column bytes integer not null default 0;
+  update posts set bytes = length(blocks::text);
+  `,
+  `
+  alter table sessions add column ghost_by text references users(user_id) on delete cascade;
+  create table audit (
+    id bigserial primary key, at text not null, actor text not null, action text not null, target text, detail text
+  );
   `
 ]
 
@@ -82,6 +98,8 @@ export const migrate = (pool: pg.Pool) =>
   Effect.promise(async () => {
     const client = await pool.connect()
     try {
+      // A deploy may wait on another instance's migration, and a migration may be slow: no timeouts here.
+      await client.query("set statement_timeout = 0; set lock_timeout = 0")
       await client.query("select pg_advisory_lock(727274)")
       await client.query("create table if not exists schema_migrations (version integer primary key)")
       const done = new Set((await client.query("select version from schema_migrations")).rows.map((r) => r.version as number))
@@ -99,31 +117,48 @@ export const migrate = (pool: pg.Pool) =>
       }
     } finally {
       await client.query("select pg_advisory_unlock(727274)").catch(() => {})
+      await client.query("reset statement_timeout; reset lock_timeout").catch(() => {})
       client.release()
     }
   })
 
 const ignore = () => {}
 
+/** Database waits and timeouts (pool full, slow statement, lock wait) mean "busy": say so, so the caller gets a 503 with Retry-After and not a hang or an opaque 500. */
+const busy = (err: unknown): unknown => {
+  const e = err as { message?: string; code?: string }
+  if (e?.message?.includes("timeout exceeded when trying to connect") || e?.message?.includes("Connection terminated due to connection timeout")) return new Overloaded("The database is busy", 2)
+  if (e?.code === "57014" || e?.code === "55P03" || e?.code === "25P03") return new Overloaded("The database took too long", 5) // statement/lock/idle-in-transaction timeout
+  return err
+}
+/** Callers waiting for a connection beyond this many are refused at once rather than queued. */
+const MAX_WAITING = 64
+const full = (pool: pg.Pool) => { if (pool.waitingCount >= MAX_WAITING) throw new Overloaded("The database is busy", 2) }
+
 export const makeDb = (pool: pg.Pool): DbShape => {
   const broken = new Set<object>()
-  const run = (client: { query: pg.Pool["query"] }): Query => (sql, params) =>
-    Effect.promise(async () => (await client.query(sql, params as Array<unknown> | undefined)).rows)
+  const run = (client: { query: pg.Pool["query"] }, guard?: () => void): Query => (sql, params) =>
+    Effect.promise(async () => {
+      guard?.()
+      try { return (await client.query(sql, params as Array<unknown> | undefined)).rows } catch (err) { throw busy(err) }
+    })
   return {
-    query: run(pool),
+    query: run(pool, () => full(pool)),
     tx: (f) =>
       Effect.acquireUseRelease(
         Effect.promise(async () => {
-          const client = await pool.connect()
+          full(pool)
+          const client = await pool.connect().catch((err) => { throw busy(err) })
           // The pool only listens for errors on idle clients. A connection dropped mid-transaction
           // (a restart, Neon scaling to zero) would otherwise be an uncaught 'error' event that kills the server.
           client.on("error", ignore)
           try {
             await client.query("begin")
-          } catch (err) {
+          } catch (err0) {
+            const err = busy(err0)
             // Never hand back (or lose) a connection that couldn't start: the pool would leak one per failure.
             client.off("error", ignore)
-            client.release(err instanceof Error ? err : true)
+            client.release(err0 instanceof Error ? err0 : true)
             throw err
           }
           return client
@@ -146,7 +181,18 @@ export const layerFromUrl = (url: string, options: { max?: number } = {}) =>
     Effect.gen(function* () {
       // Neon (and most hosts) need TLS; the connection string says so with sslmode=require.
       const pool = yield* Effect.acquireRelease(
-        Effect.sync(() => new pg.Pool({ connectionString: url, max: options.max ?? 5 })),
+        Effect.sync(() => new pg.Pool({
+          connectionString: url,
+          max: options.max ?? (Number(process.env.DB_POOL_MAX) || 10),
+          // Never wait forever for a connection: a full pool answers 503 + Retry-After after a few seconds.
+          connectionTimeoutMillis: Number(process.env.DB_CONNECT_TIMEOUT_MS) || 4000,
+          // The server cancels any one statement (and gives up on a lock) after this long; an abandoned or runaway query can't hold a connection for ever.
+          statement_timeout: Number(process.env.DB_STATEMENT_TIMEOUT_MS) || 20_000,
+          lock_timeout: 10_000,
+          idle_in_transaction_session_timeout: 30_000,
+          query_timeout: (Number(process.env.DB_STATEMENT_TIMEOUT_MS) || 20_000) + 2000,
+          idleTimeoutMillis: 30_000
+        })),
         (p) => Effect.promise(() => p.end())
       )
       pool.on("error", () => {}) // an idle client dropped by the server: the pool replaces it

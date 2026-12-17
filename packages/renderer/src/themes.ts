@@ -114,6 +114,8 @@ figcaption{font-size:.85rem;color:var(--c-muted)}
 .series-list span{display:block;font-size:.85rem;color:var(--c-muted)}
 h2.section{font-size:var(--h3);margin:2rem 0 1rem}
 .empty{color:var(--c-muted)}
+.pager{display:flex;justify-content:space-between;gap:1rem;margin:2rem 0 0;font:.9rem var(--f-heading);color:var(--c-muted)}
+.pager a{color:var(--c-accent)}
 .foot{margin-top:4rem;padding-top:1rem;border-top:1px solid var(--c-line);font:.8rem var(--f-heading);color:var(--c-muted)}
 .foot a{color:inherit}
 `

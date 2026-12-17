@@ -1,13 +1,15 @@
 import {
   escapeHtml, links, renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, renderSeriesPage, themeCss, excerpt, type BlogInfo, type SeriesPlace
 } from "@pocketpress/renderer"
-import { isServableHandle, tagSlug, type ThemeId } from "@pocketpress/schema"
+import { makeGate } from "./overload.ts"
+import { isServableHandle, tagSlug, type BlogSettings, type ThemeId } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createHash } from "node:crypto"
 import { originOf } from "./auth.ts"
 import { Moderation } from "./Moderation.ts"
-import { Publishing, type Published } from "./Publishing.ts"
+import { BlogCache, blogCacheOptions } from "./BlogCache.ts"
+import { Publishing, type Published, type SeriesRecord } from "./Publishing.ts"
 
 /**
  * Where blogs live. With BLOG_DOMAIN (e.g. `pocketpress.blog`, or `http://lvh.me:8787` to try it
@@ -28,8 +30,15 @@ export interface BlogAddressShape {
   readonly subdomains: boolean
 }
 
+/** Without trailing slashes. (A regex like /\/+$/ takes quadratic time on a long run of slashes: 16 KB of them blocked the server for half a second.) */
+export const trimSlashes = (s: string): string => {
+  let end = s.length
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--
+  return s.slice(0, end)
+}
+
 export const parseBlogDomain = (raw: string): { protocol: string; host: string } | undefined => {
-  const value = raw.trim().replace(/\/+$/, "")
+  const value = trimSlashes(raw.trim())
   if (!value) return undefined
   const url = URL.parse(value.includes("://") ? value : `https://${value}`)
   return url ? { protocol: url.protocol, host: url.host.toLowerCase() } : undefined
@@ -82,32 +91,55 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("base64")
  */
 const CACHE_CONTROL = "public, max-age=0, s-maxage=60, stale-while-revalidate=600"
 
-const respond = (
-  request: HttpServerRequest.HttpServerRequest,
-  body: string,
-  o: { contentType: string; status?: number; themeId?: ThemeId }
-): HttpServerResponse.HttpServerResponse => {
-  const etag = `W/"${createHash("sha1").update(body).digest("base64url")}"`
+const HTML = "text/html; charset=utf-8"
+/** Items in the RSS feed. */
+const FEED_SIZE = 20
+/** Posts on one page of the home page, a tag page or a series page; older ones are behind "Older posts" links. */
+export const PAGE_SIZE = 250
+/** Newest live posts a blog's lists, sitemap and series are built from. A post beyond this is still served at its own address. */
+export const MAX_LISTED_POSTS = 5000
+/** Longest path (after the handle) that can name anything; longer ones are "not found" without looking. */
+const MAX_PATH = 1024
+
+/** A finished response body with its headers, as kept in the cache. */
+interface Rendered {
+  readonly status: number
+  readonly contentType: string
+  readonly body: Buffer
+  readonly headers: Readonly<Record<string, string>>
+  readonly etag: string
+}
+
+const cspFor = new Map<ThemeId, string>()
+const cspOf = (themeId: ThemeId) => {
+  let v = cspFor.get(themeId)
+  if (!v) {
+    // No scripts at all; only this page's own stylesheet.
+    v = `default-src 'none'; style-src 'sha256-${sha256(themeCss(themeId))}'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+    cspFor.set(themeId, v)
+  }
+  return v
+}
+
+const render = (body: string, o: { contentType: string; status?: number; themeId?: ThemeId }): Rendered => {
+  const buf = Buffer.from(body, "utf8")
+  const etag = `W/"${createHash("sha1").update(buf).digest("base64url")}"`
   const headers: Record<string, string> = {
     "cache-control": CACHE_CONTROL,
     etag,
     "x-content-type-options": "nosniff",
     "referrer-policy": "strict-origin-when-cross-origin"
   }
-  if (o.themeId) {
-    // No scripts at all; only this page's own stylesheet.
-    headers["content-security-policy"] =
-      `default-src 'none'; style-src 'sha256-${sha256(themeCss(o.themeId))}'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
-  }
-  const status = o.status ?? 200
-  if (status === 200 && request.headers["if-none-match"]?.split(",").some((t) => t.trim() === etag)) {
-    return HttpServerResponse.empty({ status: 304, headers })
-  }
-  return HttpServerResponse.text(body, { status, contentType: o.contentType, headers })
+  if (o.themeId) headers["content-security-policy"] = cspOf(o.themeId)
+  return { status: o.status ?? 200, contentType: o.contentType, body: buf, headers, etag }
 }
 
-const HTML = "text/html; charset=utf-8"
-const FEED_SIZE = 20
+const respond = (request: HttpServerRequest.HttpServerRequest, r: Rendered): HttpServerResponse.HttpServerResponse => {
+  if (r.status === 200 && request.headers["if-none-match"]?.split(",").some((t) => t.trim() === r.etag)) {
+    return HttpServerResponse.empty({ status: 304, headers: r.headers })
+  }
+  return HttpServerResponse.uint8Array(r.body, { status: r.status, contentType: r.contentType, headers: r.headers })
+}
 
 const notFound = (request: HttpServerRequest.HttpServerRequest, message = "No blog here.") =>
   HttpServerResponse.text(message, { status: 404, headers: { "cache-control": CACHE_CONTROL, "x-content-type-options": "nosniff" } })
@@ -118,68 +150,141 @@ const takenDown = (request: HttpServerRequest.HttpServerRequest) =>
     status: 410, headers: { "cache-control": "no-store", "x-robots-tag": "noindex", "x-content-type-options": "nosniff" }
   })
 
+interface Identity {
+  readonly userId: string
+  readonly blog: BlogSettings
+  readonly takenDown: boolean
+}
+
+interface ListedPost {
+  readonly postId: string
+  readonly title: string
+  readonly slug: string
+  readonly excerpt: string
+  readonly publishedAt: string
+  readonly updatedAt: string
+  readonly seriesId: string | null
+  readonly tags: ReadonlyArray<string>
+}
+
+/** Everything the list-like pages need about a blog's live posts, without their text. */
+interface Digest {
+  /** Newest first, at most MAX_LISTED_POSTS. */
+  readonly posts: ReadonlyArray<ListedPost>
+  readonly bySlug: ReadonlyMap<string, ListedPost>
+  readonly truncated: boolean
+  readonly series: ReadonlyArray<{ readonly record: SeriesRecord; readonly parts: ReadonlyArray<ListedPost> }>
+  readonly tags: ReadonlyMap<string, { readonly name: string; readonly posts: ReadonlyArray<ListedPost> }>
+  readonly bytes: number
+}
+
+const buildDigest = (live: ReadonlyArray<Published>, allSeries: ReadonlyArray<SeriesRecord>): Digest => {
+  let bytes = 1000
+  const posts = live.map((p): ListedPost => {
+    const e: ListedPost = {
+      postId: p.publication.postId, title: p.publication.title, slug: p.publication.slug, excerpt: excerpt(p.revision.blocks),
+      publishedAt: p.publication.publishedAt, updatedAt: p.publication.updatedAt, seriesId: p.publication.seriesId, tags: p.publication.tags
+    }
+    bytes += 2 * (e.title.length + e.slug.length + e.excerpt.length + e.tags.join("").length) + 400
+    return e
+  })
+  const bySlug = new Map(posts.map((p) => [p.slug, p]))
+  const tags = new Map<string, { name: string; posts: Array<ListedPost> }>()
+  for (const p of posts) {
+    const seen = new Set<string>()
+    for (const t of p.tags) {
+      const slug = tagSlug(t)
+      if (!slug || seen.has(slug)) continue
+      seen.add(slug)
+      const found = tags.get(slug)
+      if (found) found.posts.push(p)
+      else tags.set(slug, { name: t, posts: [p] })
+    }
+  }
+  const series = allSeries.map((record) => ({
+    record,
+    parts: posts.filter((p) => p.seriesId === record.seriesId).sort((a, b) => a.publishedAt.localeCompare(b.publishedAt))
+  }))
+  return { posts, bySlug, truncated: live.length >= MAX_LISTED_POSTS, series, tags, bytes: bytes + posts.length * 100 }
+}
+
+const caches = new WeakMap<object, BlogCache>()
+const cacheFor = (publishing: object) => {
+  let c = caches.get(publishing)
+  if (!c) caches.set(publishing, (c = new BlogCache(blogCacheOptions())))
+  return c
+}
+
+/** Which page of a list, and the page's links. */
+const paginate = <A>(items: ReadonlyArray<A>, page: number, href: (page: number) => string) => {
+  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
+  if (page > pages) return undefined
+  return {
+    items: items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    pager: { page, pages, ...(page > 1 ? { newer: href(page - 1) } : {}), ...(page < pages ? { older: href(page + 1) } : {}) }
+  }
+}
+
+/** `/page/N` at the end of a path: N is 2 or more, in plain digits. */
+const pageOf = (rest: ReadonlyArray<string>): { page: number; head: ReadonlyArray<string> } | undefined | null => {
+  if (rest.length < 2 || rest[rest.length - 2] !== "page") return null
+  const n = rest[rest.length - 1]!
+  if (!/^[2-9]$|^[1-9][0-9]{1,5}$/.test(n)) return undefined
+  return { page: Number(n), head: rest.slice(0, -2) }
+}
+
 /** Render one blog request: `rest` is the path inside the blog ("/", "/slug", "/tags/x", "/feed.xml"). */
-export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
+const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const request = yield* HttpServerRequest.HttpServerRequest
   const publishing = yield* Publishing
   const address = yield* BlogAddress
-  const found = yield* publishing.blogByHandle(handle)
-  if (Option.isNone(found)) return notFound(request)
-  const { userId, blog: settings } = found.value
+  const moderation = yield* Moderation
+  const cache = cacheFor(publishing)
+  const handleStamp = publishing.stamp(`h:${handle}`)
+  const identity = yield* cache.through(
+    `i:${handle}`, handleStamp,
+    Effect.gen(function* () {
+      const found = yield* publishing.blogByHandle(handle)
+      if (Option.isNone(found)) return null
+      return { userId: found.value.userId, blog: found.value.blog, takenDown: yield* moderation.isTakenDown(found.value.userId) } satisfies Identity as Identity | null
+    }),
+    (i) => (i ? 1500 : 100), (i) => i === null
+  )
+  if (identity === null) return notFound(request)
+  const { userId, blog: settings } = identity
   // A blog an admin took down: gone from the web for readers and search engines, nothing kept private about why.
-  if (yield* (yield* Moderation).isTakenDown(userId)) return takenDown(request)
-  const path = rest.replace(/\/+$/, "") || "/"
-  const blog: BlogInfo = {
-    title: settings.title, description: settings.description, url: address.urlFor(handle, request),
-    reportUrl: `${address.appUrl(request)}/report?blog=${encodeURIComponent(handle)}${path === "/" ? "" : `&page=${encodeURIComponent(path.slice(1))}`}`
-  }
+  if (identity.takenDown) return takenDown(request)
+  const stamp = handleStamp + publishing.stamp(`u:${userId}`)
+  const origin = { url: address.urlFor(handle, request), app: address.appUrl(request) }
   const theme = settings.themeId
-
-  const live = yield* publishing.listLive(userId)
-  const entry = (p: Published) => ({
-    title: p.publication.title, slug: p.publication.slug, excerpt: excerpt(p.revision.blocks), publishedAt: p.publication.publishedAt
+  const blogFor = (canonical: string): BlogInfo => ({
+    title: settings.title, description: settings.description, url: origin.url,
+    reportUrl: `${origin.app}/report?blog=${encodeURIComponent(handle)}${canonical === "/" ? "" : `&page=${encodeURIComponent(canonical.slice(1))}`}`
   })
-  const allSeries = yield* publishing.listSeries(userId)
-  /** A series' live posts in reading order: oldest first. */
-  const partsOf = (seriesId: string) =>
-    live.filter((p) => p.publication.seriesId === seriesId).sort((a, b) => a.publication.publishedAt.localeCompare(b.publication.publishedAt))
-  const page404 = () => respond(request, renderNotFoundPage({ themeId: theme, blog }), { contentType: HTML, status: 404, themeId: theme })
+  /** One page, kept under a key made from what it is (never from the raw path), so odd spellings of an address share one entry. */
+  const page = (key: string, canonical: string, make: Effect.Effect<Rendered>) =>
+    cache.through(`p:${userId}|${origin.url}|${origin.app}|${key}`, stamp, renderGate.run(make), (r) => (r ? r.body.length : 0) + 600)
+  const notFoundPage = page("404", "/", Effect.sync(() =>
+    render(renderNotFoundPage({ themeId: theme, blog: blogFor("/") }), { contentType: HTML, status: 404, themeId: theme })))
+  const page404 = () => Effect.map(notFoundPage, (r) => respond(request, r))
+  const digest = cache.through(
+    `d:${userId}`, stamp,
+    Effect.gen(function* () {
+      const [live, allSeries] = yield* Effect.all([publishing.listLive(userId, MAX_LISTED_POSTS), publishing.listSeries(userId)])
+      return buildDigest(live, allSeries)
+    }),
+    (d) => d.bytes
+  )
+  const entry = (p: ListedPost) => ({ title: p.title, slug: p.slug, excerpt: p.excerpt, publishedAt: p.publishedAt })
 
-  if (path === "/") {
-    // A series with nothing live isn't shown.
-    const series = allSeries.flatMap((s) => {
-      const postCount = partsOf(s.seriesId).length
-      return postCount > 0 ? [{ title: s.title, slug: s.slug, description: s.description, postCount }] : []
-    })
-    return respond(request, renderIndexPage({ themeId: theme, blog, posts: live.map(entry), series }), { contentType: HTML, themeId: theme })
-  }
-
-  if (path === "/feed.xml") {
-    const posts = live.slice(0, FEED_SIZE).map((p) => ({ ...p.publication, blocks: p.revision.blocks }))
-    const updatedAt = live.map((p) => p.publication.updatedAt).sort().at(-1)
-    return respond(request, renderFeed({ blog, posts, ...(updatedAt ? { updatedAt } : {}) }), { contentType: "application/rss+xml; charset=utf-8" })
-  }
+  if (rest.length > MAX_PATH) return yield* page404()
+  const path = rest.replace(/\/+$/, "") || "/"
 
   if (path === "/robots.txt") {
-    return respond(request, `User-agent: *\nAllow: /\nSitemap: ${links(blog).home}sitemap.xml\n`, { contentType: "text/plain; charset=utf-8" })
+    return respond(request, render(`User-agent: *\nAllow: /\nSitemap: ${links(blogFor("/")).home}sitemap.xml\n`, { contentType: "text/plain; charset=utf-8" }))
   }
 
-  if (path === "/sitemap.xml") {
-    const l = links(blog)
-    const url = (loc: string, lastmod?: string) => `<url><loc>${escapeHtml(loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</url>`
-    const urls = [
-      url(l.home),
-      ...allSeries.filter((s) => partsOf(s.seriesId).length > 0).map((s) => url(l.series(s.slug))),
-      ...live.map((p) => url(l.post(p.publication.slug), p.publication.updatedAt))
-    ]
-    return respond(
-      request,
-      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`,
-      { contentType: "application/xml; charset=utf-8" }
-    )
-  }
-
-  const segments = path.slice(1).split("/").map((s) => {
+  const segments = path === "/" ? [] : path.slice(1).split("/").map((s) => {
     try {
       return decodeURIComponent(s)
     } catch {
@@ -187,50 +292,107 @@ export const serveBlog = Effect.fnUntraced(function* (handle: string, rest: stri
     }
   })
 
-  if (segments.length === 2 && segments[0] === "tags") {
-    const slug = tagSlug(segments[1]!)
-    const tagged = live.filter((p) => p.revision.tags.some((t) => tagSlug(t) === slug))
-    const name = tagged[0]?.revision.tags.find((t) => tagSlug(t) === slug)
-    if (!name) return page404()
-    return respond(request, renderIndexPage({ themeId: theme, blog, posts: tagged.map(entry), tag: name }), { contentType: HTML, themeId: theme })
+  if (path === "/feed.xml") {
+    return respond(request, yield* page("feed", "/feed.xml", Effect.gen(function* () {
+      const d = yield* digest
+      const live = yield* publishing.listLive(userId, FEED_SIZE)
+      const posts = live.map((p) => ({ ...p.publication, blocks: p.revision.blocks }))
+      const updatedAt = d.posts.map((p) => p.updatedAt).sort().at(-1)
+      return render(renderFeed({ blog: blogFor("/feed.xml"), posts, ...(updatedAt ? { updatedAt } : {}) }), { contentType: "application/rss+xml; charset=utf-8" })
+    })))
   }
 
-  if (segments.length === 2 && segments[0] === "series") {
-    const found = yield* publishing.seriesBySlug(userId, segments[1]!)
-    if (Option.isNone(found)) return page404()
-    const parts = partsOf(found.value.seriesId)
-    if (parts.length === 0) return page404()
-    return respond(
-      request,
-      renderSeriesPage({ themeId: theme, blog, series: found.value, posts: parts.map(entry) }),
-      { contentType: HTML, themeId: theme }
-    )
+  if (path === "/sitemap.xml") {
+    return respond(request, yield* page("sitemap", "/sitemap.xml", Effect.gen(function* () {
+      const d = yield* digest
+      const l = links(blogFor("/sitemap.xml"))
+      const url = (loc: string, lastmod?: string) => `<url><loc>${escapeHtml(loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</url>`
+      const urls = [
+        url(l.home),
+        ...d.series.filter((s) => s.parts.length > 0).map((s) => url(l.series(s.record.slug))),
+        ...d.posts.map((p) => url(l.post(p.slug), p.updatedAt))
+      ]
+      return render(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`, { contentType: "application/xml; charset=utf-8" })
+    })))
   }
 
-  if (segments.length === 1) {
-    const post = yield* publishing.liveBySlug(userId, segments[0]!)
-    if (Option.isNone(post)) return page404()
-    const { publication: pub, revision } = post.value
-    const themeId = pub.themeId ?? theme
-    const seriesRecord = allSeries.find((s) => s.seriesId === pub.seriesId)
-    const parts = seriesRecord ? partsOf(seriesRecord.seriesId) : []
-    const at = parts.findIndex((p) => p.publication.postId === pub.postId)
-    const pick = (p: Published | undefined) => (p ? { title: p.publication.title, slug: p.publication.slug } : undefined)
-    const previous = pick(parts[at - 1])
-    const next = pick(parts[at + 1])
-    const place: SeriesPlace | undefined = seriesRecord && at >= 0
-      ? { title: seriesRecord.title, slug: seriesRecord.slug, number: at + 1, total: parts.length, ...(previous ? { previous } : {}), ...(next ? { next } : {}) }
-      : undefined
-    const html = renderPostPage({
-      themeId, blog,
-      post: { title: pub.title, slug: pub.slug, tags: pub.tags, blocks: revision.blocks, publishedAt: pub.publishedAt, updatedAt: pub.updatedAt },
-      ...(place ? { series: place } : {})
-    })
-    return respond(request, html, { contentType: HTML, themeId })
+  const paged = pageOf(segments)
+  if (paged === undefined) return yield* page404()
+  const pageNo = paged?.page ?? 1
+  const head = paged ? paged.head : segments
+  const keyOf = (name: string) => (pageNo > 1 ? `${name}#${pageNo}` : name)
+
+  if (head.length === 0) {
+    const d = yield* digest
+    const l = links(blogFor("/"))
+    const shown = paginate(d.posts, pageNo, (n) => (n === 1 ? l.home : `${l.home}page/${n}`))
+    if (!shown) return yield* page404()
+    return respond(request, yield* page(keyOf("home"), "/", Effect.sync(() => {
+      // A series with nothing live isn't shown.
+      const series = d.series.flatMap((s) => (s.parts.length > 0 ? [{ title: s.record.title, slug: s.record.slug, description: s.record.description, postCount: s.parts.length }] : []))
+      return render(renderIndexPage({ themeId: theme, blog: blogFor("/"), posts: shown.items.map(entry), series, pager: shown.pager }), { contentType: HTML, themeId: theme })
+    })))
   }
 
-  return page404()
+  if (head.length === 2 && head[0] === "tags") {
+    const d = yield* digest
+    const found = d.tags.get(tagSlug(head[1]!))
+    if (!found) return yield* page404()
+    const canonical = `/tags/${tagSlug(head[1]!)}`
+    const l = links(blogFor(canonical))
+    const shown = paginate(found.posts, pageNo, (n) => (n === 1 ? l.tag(found.name) : `${l.tag(found.name)}/page/${n}`))
+    if (!shown) return yield* page404()
+    return respond(request, yield* page(keyOf(`tag:${tagSlug(head[1]!)}`), canonical, Effect.sync(() =>
+      render(renderIndexPage({ themeId: theme, blog: blogFor(canonical), posts: shown.items.map(entry), tag: found.name, pager: shown.pager }), { contentType: HTML, themeId: theme }))))
+  }
+
+  if (head.length === 2 && head[0] === "series") {
+    const d = yield* digest
+    const found = d.series.find((s) => s.record.slug === head[1])
+    if (!found || found.parts.length === 0) return yield* page404()
+    const canonical = `/series/${encodeURIComponent(found.record.slug)}`
+    const l = links(blogFor(canonical))
+    const shown = paginate(found.parts, pageNo, (n) => (n === 1 ? l.series(found.record.slug) : `${l.series(found.record.slug)}/page/${n}`))
+    if (!shown) return yield* page404()
+    return respond(request, yield* page(keyOf(`series:${found.record.slug}`), canonical, Effect.sync(() =>
+      render(renderSeriesPage({ themeId: theme, blog: blogFor(canonical), series: found.record, posts: shown.items.map(entry), pager: shown.pager }), { contentType: HTML, themeId: theme }))))
+  }
+
+  if (!paged && segments.length === 1) {
+    const slug = segments[0]!
+    const d = yield* digest
+    // A slug the digest doesn't list doesn't exist (unless the digest was cut short): no store lookup for a 404.
+    if (!d.bySlug.has(slug) && !d.truncated) return yield* page404()
+    const canonical = `/${encodeURIComponent(slug)}`
+    const rendered = yield* page(`post:${slug}`, canonical, Effect.gen(function* () {
+      const post = yield* publishing.liveBySlug(userId, slug)
+      if (Option.isNone(post)) return undefined as unknown as Rendered
+      const { publication: pub, revision } = post.value
+      const themeId = pub.themeId ?? theme
+      const group = pub.seriesId ? d.series.find((s) => s.record.seriesId === pub.seriesId) : undefined
+      const at = group ? group.parts.findIndex((p) => p.postId === pub.postId) : -1
+      const pick = (p: ListedPost | undefined) => (p ? { title: p.title, slug: p.slug } : undefined)
+      const previous = pick(group?.parts[at - 1])
+      const next = pick(group?.parts[at + 1])
+      const place: SeriesPlace | undefined = group && at >= 0
+        ? { title: group.record.title, slug: group.record.slug, number: at + 1, total: group.parts.length, ...(previous ? { previous } : {}), ...(next ? { next } : {}) }
+        : undefined
+      const html = renderPostPage({
+        themeId, blog: blogFor(canonical),
+        post: { title: pub.title, slug: pub.slug, tags: pub.tags, blocks: revision.blocks, publishedAt: pub.publishedAt, updatedAt: pub.updatedAt },
+        ...(place ? { series: place } : {})
+      })
+      return render(html, { contentType: HTML, themeId })
+    }))
+    return rendered ? respond(request, rendered) : yield* page404()
+  }
+
+  return yield* page404()
 })
+
+/** Rendering a page blocks the event loop for as long as the post is long. Cache hits skip this; misses go a few at a time, and the rest wait briefly or get a 503 and Retry-After. */
+const renderGate = makeGate(4, 40, "page views")
+export const serveBlog = (handle: string, rest: string) => renderBlog(handle, rest)
 
 /** `/@handle/...` on this server. With blog subdomains it redirects there instead. */
 const PathRoute = Effect.gen(function* () {

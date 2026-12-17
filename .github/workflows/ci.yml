@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: pp
           POSTGRES_PASSWORD: pp
@@ -81,11 +81,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t pocketpress:ci .
+      - run: docker build --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22-alpine -t pocketpress:ci .
       - name: Smoke test
         run: |
           docker run -d --name pp -p 8080:8080 pocketpress:ci
-          for i in $(seq 1 30); do curl -fs localhost:8080/api/status && break; sleep 1; done
+          for i in $(seq 1 30); do curl -fs localhost:8080/healthz && break; sleep 1; done
+          curl -fs localhost:8080/healthz | grep -q '"ok":true'
           curl -fs localhost:8080/api/status | grep -q '"storage":"memory"'
           curl -fs localhost:8080/ | grep -q '<div id="root">'
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/@nobody)" = 404

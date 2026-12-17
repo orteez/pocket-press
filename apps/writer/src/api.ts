@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type AccessToken, type AccountExport, type ReportView, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type AccountExport, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -14,19 +14,44 @@ const client = HttpApiClient.make(PocketPressApi, {
 /** Fired when the server says the session is gone (expired, signed out elsewhere, server restarted). */
 export const SIGNED_OUT_EVENT = "pp:signed-out"
 
-const run = <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknown>): Promise<A> =>
-  Effect.runPromise(
-    Effect.flatMap(client, f).pipe(
-      Effect.tapError((e) =>
-        Predicate.isTagged(e, "Unauthorized") ? Effect.sync(() => window.dispatchEvent(new Event(SIGNED_OUT_EVENT))) : Effect.void
+/** No answer for this long counts as the server being down: a hung request must not hold the sync engine forever. */
+const REQUEST_TIMEOUT_MS = 45_000
+/** At most this many requests in flight from one phone; the rest wait their turn. */
+const MAX_IN_FLIGHT = 4
+let inFlight = 0
+const waiting: Array<() => void> = []
+const acquire = (): Promise<void> => (inFlight < MAX_IN_FLIGHT ? (inFlight++, Promise.resolve()) : new Promise((resolve) => waiting.push(resolve)))
+const release = () => {
+  const next = waiting.shift()
+  if (next) next() // the slot passes straight on
+  else inFlight--
+}
+
+const run = async <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<A> => {
+  await acquire()
+  try {
+    return await Effect.runPromise(
+      Effect.flatMap(client, f).pipe(
+        Effect.tapError((e) =>
+          Predicate.isTagged(e, "Unauthorized") ? Effect.sync(() => window.dispatchEvent(new Event(SIGNED_OUT_EVENT))) : Effect.void
+        ),
+        Effect.timeoutOrElse({ duration: timeoutMs, orElse: () => Effect.fail(new Error("The server took too long to answer.")) })
       )
     )
-  )
+  } finally {
+    release()
+  }
+}
 
 /** A failure the user should read, as opposed to the network being down. */
 export class AuthProblem extends Error {}
 /** The sign-in link also sets a password, and wants it typed before it signs in. */
 export class PasswordNeededProblem extends AuthProblem {}
+
+/** The account is full: the server refused to store this. Retrying won't help until something is deleted. */
+export class QuotaProblem extends Error {
+  readonly refused = true
+}
 
 /** Publishing was refused for a reason the writer can act on. */
 export class PublishProblem extends Error {
@@ -72,6 +97,17 @@ export const api = {
       )
     ),
   isAdmin: (): Promise<boolean> => run((c) => c.admin.access()).then((r) => r.admin),
+  /** Whether this account administers the server, and whether it's the owner (god mode). */
+  access: (): Promise<{ admin: boolean; owner: boolean }> => run((c) => c.admin.access()).then((r) => ({ admin: r.admin, owner: r.owner === true })),
+  listUsers: (q: string): Promise<ReadonlyArray<AdminUser>> =>
+    run((c) => c.admin.listUsers({ query: q.trim() ? { q: q.trim() } : {} }).pipe(Effect.catchTag("NotOwner", (e) => Effect.fail(new AuthProblem(e.message))))),
+  listAudit: (): Promise<ReadonlyArray<AuditEntry>> =>
+    run((c) => c.admin.audit().pipe(Effect.catchTag("NotOwner", (e) => Effect.fail(new AuthProblem(e.message))))),
+  /** Start looking at someone's account, read-only. The browser's session becomes theirs until `exitGhost`. */
+  startGhost: (email: string): Promise<User> =>
+    run((c) => c.admin.ghost({ payload: { email } }).pipe(Effect.catchTags({ NotOwner: (e) => Effect.fail(new AuthProblem(e.message)), GhostRefused: (e) => Effect.fail(new AuthProblem(e.message)) }))),
+  exitGhost: (): Promise<User> =>
+    run((c) => c.auth.exitGhost().pipe(Effect.catchTag("GhostRefused", (e) => Effect.fail(new AuthProblem(e.message))))),
   /** The invites, or null when this account isn't an admin. */
   listInvites: (): Promise<ReadonlyArray<Invite> | null> =>
     run((c) => c.admin.listInvites().pipe(Effect.catchTag("NotAdmin", () => Effect.succeed(null)))),
@@ -99,7 +135,7 @@ export const api = {
       )
     ),
   /** Everything the server holds about this account. */
-  exportAccount: (): Promise<AccountExport> => run((c) => c.account.export()),
+  exportAccount: (): Promise<AccountExport> => run((c) => c.account.export(), 5 * 60_000),
   /** Erases the account and all its content on the server. */
   deleteAccount: (confirm: string): Promise<void> =>
     run((c) => c.account.delete({ payload: { confirm } }).pipe(Effect.catchTag("WrongConfirmation", (e) => Effect.fail(new AuthProblem(e.message))))),
@@ -134,7 +170,7 @@ export const api = {
   getPost: (postId: string): Promise<PostDraft | null> =>
     run((c) => c.posts.get({ params: { postId } }).pipe(Effect.catchTag("PostNotFound", () => Effect.succeed(null)))),
   sync: (postId: string, payload: SyncRequest): Promise<SyncResponse> =>
-    run((c) => c.posts.sync({ params: { postId }, payload })),
+    run((c) => c.posts.sync({ params: { postId }, payload }).pipe(Effect.catchTag("QuotaExceeded", (e) => Effect.fail(new QuotaProblem(e.message))))),
 
   getBlog: (): Promise<Blog | null> => run((c) => c.publishing.getBlog()),
   saveBlog: (settings: BlogSettings): Promise<Blog> =>
@@ -189,6 +225,6 @@ export const api = {
 
   listFragments: (): Promise<ReadonlyArray<Fragment>> => run((c) => c.fragments.list()),
   saveFragment: (fragmentId: string, payload: FragmentPayload): Promise<Fragment> =>
-    run((c) => c.fragments.save({ params: { fragmentId }, payload })),
+    run((c) => c.fragments.save({ params: { fragmentId }, payload }).pipe(Effect.catchTag("QuotaExceeded", (e) => Effect.fail(new QuotaProblem(e.message))))),
   removeFragment: (fragmentId: string): Promise<void> => run((c) => c.fragments.remove({ params: { fragmentId } }))
 }

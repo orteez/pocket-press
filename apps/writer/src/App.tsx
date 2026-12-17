@@ -1,3 +1,4 @@
+import { lsGet, lsRemove, lsSet } from "./safeStorage.ts"
 import type { User } from "@pocketpress/schema"
 import { type ComponentType, Suspense, use, useEffect, useState } from "react"
 import { useConfirm } from "./Confirm.tsx"
@@ -6,9 +7,11 @@ import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
 import { registerScreen } from "./transition.ts"
 import { SignIn } from "./SignIn.tsx"
+import { GhostBanner } from "./GhostBanner.tsx"
 import { flushUndos, ToastHost } from "./Toast.tsx"
 import { AccountProvider } from "./account.tsx"
 import { LocalStore } from "./local/store.ts"
+import { ErrorBoundary } from "./ErrorBoundary.tsx"
 import { LoadingShell } from "./LoadingShell.tsx"
 
 type Auth =
@@ -20,7 +23,7 @@ type Auth =
 const ME = "pp.me"
 const cachedMe = (): User | null => {
   try {
-    return JSON.parse(localStorage.getItem(ME) ?? "null") as User | null
+    return JSON.parse(lsGet(ME) ?? "null") as User | null
   } catch {
     return null
   }
@@ -95,7 +98,8 @@ const start = async (): Promise<Auth> => {
 const onDemand = <P extends object>(importScreen: () => Promise<ComponentType<P>>) => {
   let loaded: ComponentType<P> | null = null
   let pending: Promise<ComponentType<P>> | null = null
-  const load = () => (pending ??= importScreen().then((c) => (loaded = c)))
+  // A failed load (offline, or the file is gone after an update) isn't kept: the next try asks again.
+  const load = () => (pending ??= importScreen().then((c) => (loaded = c), (e) => { pending = null; throw e }))
   const Screen = (props: P) => {
     const C = loaded ?? use(load())
     return <C {...props} />
@@ -108,6 +112,7 @@ const blog = onDemand(() => import("./BlogScreen.tsx").then((m) => m.BlogScreen)
 const account = onDemand(() => import("./AccountScreen.tsx").then((m) => m.AccountScreen))
 const settings = onDemand(() => import("./SettingsScreen.tsx").then((m) => m.SettingsScreen))
 const invites = onDemand(() => import("./InvitesScreen.tsx").then((m) => m.InvitesScreen))
+const users = onDemand(() => import("./UsersScreen.tsx").then((m) => m.UsersScreen))
 const reports = onDemand(() => import("./ReportsScreen.tsx").then((m) => m.ReportsScreen))
 const inbox = onDemand(() => import("./Inbox.tsx").then((m) => m.Inbox))
 const capture = onDemand(() => import("./Capture.tsx").then((m) => m.Capture))
@@ -117,6 +122,7 @@ registerScreen("blog", blog.load)
 registerScreen("account", account.load)
 registerScreen("settings", settings.load)
 registerScreen("invites", invites.load)
+registerScreen("users", users.load)
 registerScreen("reports", reports.load)
 registerScreen("inbox", inbox.load)
 registerScreen("capture", capture.load)
@@ -126,13 +132,14 @@ const BlogScreen = blog.Screen
 const AccountScreen = account.Screen
 const SettingsScreen = settings.Screen
 const InvitesScreen = invites.Screen
+const UsersScreen = users.Screen
 const ReportsScreen = reports.Screen
 const Inbox = inbox.Screen
 const Capture = capture.Screen
 
 /** Fetch the other screens once the list is up and the phone is idle (and cache them for offline). */
 const prefetchScreens = () => {
-  const go = () => void Promise.all([editor, assistants, blog, account, settings, invites, reports, inbox, capture].map((x) => x.load().catch(() => {})))
+  const go = () => void Promise.all([editor, assistants, blog, account, settings, invites, reports, users, inbox, capture].map((x) => x.load().catch(() => {})))
   // Not right at launch: parsing the editor would compete with the first taps. A couple of seconds in,
   // when the phone is idle, is soon enough for anyone who opens a post.
   setTimeout(() => ("requestIdleCallback" in window ? window.requestIdleCallback(go, { timeout: 4000 }) : go()), 2000)
@@ -143,14 +150,14 @@ const prefetchScreens = () => {
  * connect); this device remembers it so the app opens right, offline too. On by default.
  */
 /** Only "off" is stored: on is the default, and nothing should be left behind for people who never touch it. */
-const remember = (key: string, on: boolean) => (on ? localStorage.removeItem(key) : localStorage.setItem(key, "off"))
+const remember = (key: string, on: boolean) => (on ? lsRemove(key) : lsSet(key, "off"))
 
 const useAiSetting = (email: string | null): [boolean, (on: boolean) => void] => {
   const key = email ? `pp.${email}.ai` : null
   const [ai, setAiState] = useState(true)
   useEffect(() => {
     if (!key) return
-    setAiState(localStorage.getItem(key) !== "off")
+    setAiState(lsGet(key) !== "off")
     let live = true
     api.getSettings().then((s) => {
       if (!live) return
@@ -180,13 +187,15 @@ export const App = () => {
   useEffect(() => {
     prefetchScreens()
     void start().then((a) => {
-      if (a.state === "signedIn") localStorage.setItem(ME, JSON.stringify(a.user))
-      else localStorage.removeItem(ME)
+      // A god-mode view is never remembered as "who was signed in here".
+      if (a.state === "signedIn" && a.user.ghost) { /* keep the owner's own cached identity out of it */ }
+      else if (a.state === "signedIn") lsSet(ME, JSON.stringify(a.user))
+      else lsRemove(ME)
       setAuth(a)
     })
     const onSignedOut = () => {
       // Keep this device's drafts: signing back in as the same email picks them up again.
-      localStorage.removeItem(ME)
+      lsRemove(ME)
       setAuth({ state: "signedOut", notice: "You've been signed out. Sign in again to keep syncing; your drafts are still on this device." })
     }
     window.addEventListener(SIGNED_OUT_EVENT, onSignedOut)
@@ -206,18 +215,20 @@ export const App = () => {
   const leave = async (endSession: boolean) => {
     await flushUndos()
     if (endSession) await api.signOut().catch(() => {})
-    localStorage.removeItem(ME)
+    lsRemove(ME)
     navigate({ kind: "list" })
     // Unmount first so the store closes, then delete it.
     setAuth({ state: "signedOut" })
     await LocalStore.destroy(user.email).catch(() => {})
-    for (const key of Object.keys(localStorage)) if (key.startsWith(`pp.${user.email}.`)) localStorage.removeItem(key)
+    for (const key of (() => { try { return Object.keys(localStorage) } catch { return [] } })()) if (key.startsWith(`pp.${user.email}.`)) lsRemove(key)
   }
 
   const toList = () => navigate({ kind: "list" })
   const toInbox = () => navigate({ kind: "inbox" })
   return (
-    <AccountProvider key={user.email} email={user.email}>
+    <AccountProvider key={`${user.ghost ? "ghost~" : ""}${user.email}`} email={user.email} ghost={user.ghost !== undefined}>
+      {user.ghost && <GhostBanner email={user.email} by={user.ghost.by} expiresAt={user.ghost.expiresAt} />}
+      <ErrorBoundary resetKey={JSON.stringify(route)} onBack={toList}>
       <Suspense fallback={<div className="app" />}>
       {route.kind === "post" ? (
         <EditorScreen key={route.postId} postId={route.postId} onBack={toList} />
@@ -225,6 +236,8 @@ export const App = () => {
         <SettingsScreen ai={ai} onAi={setAi} onBack={toList} />
       ) : route.kind === "invites" ? (
         <InvitesScreen onBack={() => navigate({ kind: "account" })} />
+      ) : route.kind === "users" ? (
+        <UsersScreen onBack={() => navigate({ kind: "account" })} />
       ) : route.kind === "reports" ? (
         <ReportsScreen onBack={() => navigate({ kind: "account" })} />
       ) : route.kind === "assistants" ? (
@@ -236,6 +249,7 @@ export const App = () => {
           onSettings={() => navigate({ kind: "settings" })}
           onInvites={() => navigate({ kind: "invites" })}
           onReports={() => navigate({ kind: "reports" })}
+          onUsers={() => navigate({ kind: "users" })}
           onDeleted={() => void leave(false)}
           onBlog={() => navigate({ kind: "blog" })}
           onAssistants={() => navigate({ kind: "assistants" })}
@@ -262,6 +276,7 @@ export const App = () => {
           onSignOut={() => void signOut()} />
       )}
       </Suspense>
+      </ErrorBoundary>
       {confirmSheet}
       <ToastHost routeKey={route.kind} />
     </AccountProvider>

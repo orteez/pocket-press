@@ -1,20 +1,23 @@
 import {
-  BlogNotSetUp, DraftChanged, HandleTaken, MAX_SERIES, NothingToPublish, normalizeTags, plainText, resolveBlock, SeriesNotFound,
+  BlogNotSetUp, DraftChanged, HandleTaken, MAX_REVISIONS_PER_POST, MAX_SERIES, NothingToPublish, normalizeTags, plainText, resolveBlock, SeriesNotFound,
   slugify, TooManySeries, uniqueSlug,
   type BlogSettings, type Publication, type Revision
 } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { randomBytes } from "node:crypto"
 import { Db } from "./Db.ts"
-import { Publishing, type Published, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
+import { makeStamps, Publishing, type Published, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
 
 const newId = (prefix: string) => `${prefix}${randomBytes(9).toString("base64url")}`
 
 const seriesOf = (r: Record<string, any>): SeriesRecord => ({ seriesId: r.series_id, slug: r.slug, title: r.title, description: r.description })
 
+/** What a public page needs of a publication: its row without the revision history, carrying only the newest revision as `last`. */
+const LIVE_COLUMNS = "post_id, slug, published_at, series_id, revisions->-1 as last"
+
 const publishedOf = (r: Record<string, any>): Published => {
-  const revisions = r.revisions as Array<Revision>
-  const last = revisions[revisions.length - 1]!
+  const revisions = r.revisions as Array<Revision> | undefined
+  const last = (r.last ?? revisions![revisions!.length - 1]) as Revision
   const publication: PublicationRecord = {
     postId: r.post_id, revisionId: last.revisionId, slug: r.slug, title: last.title, tags: last.tags, themeId: last.themeId,
     seriesId: r.series_id ?? null, publishedAt: r.published_at, updatedAt: last.createdAt, draftVersion: last.draftVersion
@@ -27,6 +30,7 @@ export const publishingPg = Layer.effect(
   Publishing,
   Effect.gen(function* () {
     const db = yield* Db
+    const stamps = makeStamps()
     const lock = (q: typeof db.query, userId: string) => q("select pg_advisory_xact_lock(hashtext($1))", [`publishing:${userId}`])
 
     return Publishing.of({
@@ -45,10 +49,12 @@ export const publishingPg = Layer.effect(
             if (owner !== undefined && owner !== userId) return yield* new HandleTaken({ handle: settings.handle })
             // One row per writer: a new handle frees the old one, and the old address stops working.
             const saved = { ...settings, title: settings.title.trim(), description: settings.description.trim() }
+            const before = (yield* q("select handle from blogs where user_id = $1", [userId]))[0]?.handle as string | undefined
             yield* q(
               `insert into blogs (user_id, handle, settings) values ($1,$2,$3) on conflict (user_id) do update set handle = $2, settings = $3`,
               [userId, saved.handle, JSON.stringify(saved)]
             )
+            stamps.bump(`u:${userId}`, `h:${saved.handle}`, ...(before ? [`h:${before}`] : []))
             return saved
           })
         ),
@@ -84,13 +90,17 @@ export const publishingPg = Layer.effect(
               )
             } else {
               // Back after being taken down: it keeps its address, and readers see the first publish date.
-              const revisions = [...(found.revisions as Array<Revision>), revision]
+              // Publishing again without editing replaces the last revision; only the latest few are kept.
+              const earlier = found.revisions as Array<Revision>
+              const kept = earlier[earlier.length - 1]?.draftVersion === draft.version ? earlier.slice(0, -1) : earlier
+              const revisions = [...kept, revision].slice(-MAX_REVISIONS_PER_POST)
               const seriesId = request.seriesId === undefined ? found.series_id : request.seriesId
               yield* q(
                 "update publications set live = true, theme_id = $2, series_id = $3, revisions = $4 where post_id = $1",
                 [draft.postId, request.themeId, seriesId, JSON.stringify(revisions)]
               )
             }
+            stamps.bump(`u:${userId}`)
             return publishedOf((yield* q("select * from publications where post_id = $1", [draft.postId]))[0]!).publication
           })
         ),
@@ -112,6 +122,7 @@ export const publishingPg = Layer.effect(
               seriesId: newId("ser_"), title, description: settings.description.trim(), slug: uniqueSlug(slugify(title), new Set(mine.map((s) => s.slug as string)))
             }
             yield* q("insert into series (series_id, user_id, slug, title, description) values ($1,$2,$3,$4,$5)", [created.seriesId, userId, created.slug, created.title, created.description])
+            stamps.bump(`u:${userId}`)
             return created
           })
         ),
@@ -122,6 +133,7 @@ export const publishingPg = Layer.effect(
             [userId, seriesId, settings.title.trim(), settings.description.trim()]
           )
           if (!rows[0]) return yield* new SeriesNotFound({ seriesId })
+          stamps.bump(`u:${userId}`)
           return seriesOf(rows[0])
         }),
       deleteSeries: (userId, seriesId) =>
@@ -129,23 +141,33 @@ export const publishingPg = Layer.effect(
           Effect.gen(function* () {
             yield* q("delete from series where user_id = $1 and series_id = $2", [userId, seriesId])
             yield* q("update publications set series_id = null where user_id = $1 and series_id = $2", [userId, seriesId])
+            stamps.bump(`u:${userId}`)
           })
         ),
-      unpublish: (userId, postId) => Effect.asVoid(db.query("update publications set live = false where post_id = $1 and user_id = $2", [postId, userId])),
-      forget: (userId, postId) => Effect.asVoid(db.query("delete from publications where post_id = $1 and user_id = $2", [postId, userId])),
+      unpublish: (userId, postId) =>
+        Effect.andThen(db.query("update publications set live = false where post_id = $1 and user_id = $2", [postId, userId]), Effect.sync(() => stamps.bump(`u:${userId}`))),
+      forget: (userId, postId) =>
+        Effect.andThen(db.query("delete from publications where post_id = $1 and user_id = $2", [postId, userId]), Effect.sync(() => stamps.bump(`u:${userId}`))),
       purge: (userId) =>
         db.tx((q) =>
           Effect.gen(function* () {
             yield* lock(q, userId)
+            const handle = (yield* q("select handle from blogs where user_id = $1", [userId]))[0]?.handle as string | undefined
             yield* q("delete from publications where user_id = $1", [userId])
             yield* q("delete from series where user_id = $1", [userId])
             yield* q("delete from blogs where user_id = $1", [userId])
+            stamps.bump(`u:${userId}`, ...(handle ? [`h:${handle}`] : []))
           })
         ),
-      listLive: (userId) =>
-        Effect.map(db.query("select * from publications where user_id = $1 and live order by published_at desc", [userId]), (rows) => rows.map(publishedOf)),
+      listLive: (userId, limit) =>
+        Effect.map(
+          db.query(`select ${LIVE_COLUMNS} from publications where user_id = $1 and live order by published_at desc${limit === undefined ? "" : " limit $2"}`, limit === undefined ? [userId] : [userId, limit]),
+          (rows) => rows.map(publishedOf)
+        ),
       liveBySlug: (userId, slug) =>
-        Effect.map(db.query("select * from publications where user_id = $1 and live and slug = $2", [userId, slug]), (rows) => rows[0] ? Option.some(publishedOf(rows[0])) : Option.none())
+        Effect.map(db.query(`select ${LIVE_COLUMNS} from publications where user_id = $1 and live and slug = $2`, [userId, slug]), (rows) => rows[0] ? Option.some(publishedOf(rows[0])) : Option.none()),
+      stamp: stamps.get,
+      touch: (userId, handle) => Effect.sync(() => stamps.bump(`u:${userId}`, `h:${handle}`))
     })
   })
 )

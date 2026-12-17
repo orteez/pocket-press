@@ -226,6 +226,19 @@ ${seriesNav}</article>
   })
 }
 
+/** Older/newer links under a long list (a blog with more posts than one page shows). */
+export interface Pager {
+  readonly page: number
+  readonly pages: number
+  readonly newer?: string
+  readonly older?: string
+}
+
+const pagerHtml = (p: Pager | undefined): string =>
+  p && p.pages > 1
+    ? `\n<nav class="pager" aria-label="Pages">${p.newer ? `<a class="newer" href="${escapeHtml(p.newer)}" rel="prev">Newer posts</a>` : ""}<span>Page ${p.page} of ${p.pages}</span>${p.older ? `<a class="older" href="${escapeHtml(p.older)}" rel="next">Older posts</a>` : ""}</nav>`
+    : ""
+
 export interface IndexEntry {
   readonly title: string
   readonly slug: string
@@ -241,6 +254,7 @@ export const renderIndexPage = (o: {
   tag?: string
   /** The blog's series, shown above the posts on the home page. */
   series?: ReadonlyArray<SeriesEntry>
+  pager?: Pager
 }): string => {
   const { blog } = o
   const l = links(blog)
@@ -251,7 +265,7 @@ export const renderIndexPage = (o: {
     ? `<p class="empty">${o.tag === undefined ? "Nothing here yet." : "No posts with this tag."}</p>`
     : `<ul class="posts">${o.posts.map((p) =>
       `<li><a class="post-link" href="${escapeHtml(l.post(p.slug))}">${escapeHtml(p.title)}</a><time datetime="${escapeHtml(p.publishedAt)}">${formatDate(p.publishedAt)}</time>${p.excerpt ? `<p>${escapeHtml(p.excerpt)}</p>` : ""}</li>`
-    ).join("\n")}</ul>`
+    ).join("\n")}</ul>${pagerHtml(o.pager)}`
   const seriesList = o.tag === undefined && o.series && o.series.length > 0
     ? `<h2 class="section">Series</h2>\n<ul class="series-list">${o.series.map((s) =>
       `<li><a href="${escapeHtml(l.series(s.slug))}">${escapeHtml(s.title)}</a><span>${s.postCount} ${s.postCount === 1 ? "part" : "parts"}${s.description ? ` · ${escapeHtml(s.description)}` : ""}</span></li>`
@@ -262,7 +276,7 @@ export const renderIndexPage = (o: {
     blog,
     title: o.tag === undefined ? blog.title : `#${o.tag} · ${blog.title}`,
     description: o.tag === undefined ? blog.description : "",
-    canonical: o.tag === undefined ? l.home : l.tag(o.tag),
+    canonical: o.pager && o.pager.page > 1 ? `${o.tag === undefined ? l.home.replace(/\/$/, "") : l.tag(o.tag)}/page/${o.pager.page}` : o.tag === undefined ? l.home : l.tag(o.tag),
     ogType: "website",
     body: `<main class="index">\n${heading}\n${seriesList}${list}\n</main>`
   })
@@ -274,18 +288,19 @@ export const renderSeriesPage = (o: {
   blog: BlogInfo
   series: { readonly title: string; readonly slug: string; readonly description: string }
   posts: ReadonlyArray<IndexEntry>
+  pager?: Pager
 }): string => {
   const { blog, series } = o
   const l = links(blog)
   const list = `<ol class="posts">${o.posts.map((p) =>
     `<li><a class="post-link" href="${escapeHtml(l.post(p.slug))}">${escapeHtml(p.title)}</a><time datetime="${escapeHtml(p.publishedAt)}">${formatDate(p.publishedAt)}</time>${p.excerpt ? `<p>${escapeHtml(p.excerpt)}</p>` : ""}</li>`
-  ).join("\n")}</ol>`
+  ).join("\n")}</ol>${pagerHtml(o.pager)}`
   return page({
     themeId: o.themeId,
     blog,
     title: `${series.title} · ${blog.title}`,
     description: series.description,
-    canonical: l.series(series.slug),
+    canonical: o.pager && o.pager.page > 1 ? `${l.series(series.slug)}/page/${o.pager.page}` : l.series(series.slug),
     ogType: "website",
     body: `<main class="index">\n<p class="series-note">A series on <a href="${escapeHtml(l.home)}">${escapeHtml(blog.title)}</a></p>\n<h1>${escapeHtml(series.title)}</h1>${series.description ? `<p class="lede">${escapeHtml(series.description)}</p>` : ""}\n${list}\n</main>`
   })
@@ -304,6 +319,9 @@ export const renderNotFoundPage = (o: { themeId: ThemeId; blog: BlogInfo }): str
 const xml = (s: string) =>
   escapeHtml(s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, ""))
 
+/** A post longer than this (as HTML) goes into the feed as its excerpt and a link only, so one huge post can't make every feed fetch huge. */
+export const MAX_FEED_ITEM_CHARS = 250_000
+
 /** RSS 2.0 with the full post in content:encoded. Entries newest first. */
 export const renderFeed = (o: { blog: BlogInfo; posts: ReadonlyArray<PostInfo>; updatedAt?: string }): string => {
   const { blog } = o
@@ -317,7 +335,7 @@ export const renderFeed = (o: { blog: BlogInfo; posts: ReadonlyArray<PostInfo>; 
 <pubDate>${new Date(p.publishedAt).toUTCString()}</pubDate>
 ${p.tags.map((t) => `<category>${xml(t)}</category>`).join("")}
 <description>${xml(excerpt(p.blocks, 280))}</description>
-<content:encoded>${xml(blocksHtml(p.blocks))}</content:encoded>
+${(() => { const html = blocksHtml(p.blocks); return html.length > MAX_FEED_ITEM_CHARS ? "" : `<content:encoded>${xml(html)}</content:encoded>` })()}
 </item>`
   })
   return `<?xml version="1.0" encoding="UTF-8"?>

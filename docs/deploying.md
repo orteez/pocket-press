@@ -9,9 +9,22 @@ docker build -t pocketpress .
 docker run -p 8080:8080 pocketpress
 ```
 
-The root `Dockerfile` builds the writer app (`apps/writer`) and runs the API (`apps/api`, Node 22). The API serves `/api/*` and the writer's files from the same origin. Point your host's health check at `GET /api/status` (the image also carries a Docker `HEALTHCHECK` on it). The server compresses the app's HTML, scripts and styles (gzip or brotli) itself; it never compresses `/api` JSON. Unknown `/api/*` and `/mcp/*` addresses answer with a JSON 404, not the app.
+The root `Dockerfile` builds the writer app (`apps/writer`) and runs the API (`apps/api`, Node 22). The API serves `/api/*` and the writer's files from the same origin. Point your host's health check at `GET /healthz` (the image also carries a Docker `HEALTHCHECK` on it): it answers 200 `{ok:true}` quickly even under load, and 503 when the database doesn't answer `select 1` within 2 s. The server compresses the app's HTML, scripts and styles (gzip or brotli) itself; it never compresses `/api` JSON. Unknown `/api/*` and `/mcp/*` addresses answer with a JSON 404, not the app.
 
 The writer installs a service worker (`/sw.js`) so it can start without a connection. If you put a CDN in front, let it cache `/assets/*` forever but pass `/`, `/sw.js` and `/manifest.webmanifest` through uncached (the server already sends `no-cache` for them); otherwise phones keep starting an old version. Serve the app over `https`: browsers only run service workers on secure origins (and `localhost`).
+
+## Keeping it up
+
+The server limits what any one client can use, so a flood from one place leaves everyone else working. Tunable with environment variables (defaults in brackets):
+
+- `MAX_CONNECTIONS` (2000): open sockets; more are refused at accept. Idle sockets without a request are closed after 15 s.
+- `MAX_IN_FLIGHT` (400): requests being handled at once; more get 503 with `Retry-After`.
+- `DB_POOL_MAX` (10): Postgres connections. Keep it under your database's limit divided by the number of instances.
+- `DB_CONNECT_TIMEOUT_MS` (4000): how long a request waits for a free connection before getting 503 + `Retry-After`.
+- `DB_STATEMENT_TIMEOUT_MS` (20000): the database cancels any statement that runs longer (503).
+- `NODE_OPTIONS` (`--max-old-space-size=320` in the Dockerfile): JS heap cap for a ~512 MB container; raise it with the container.
+
+Run it under a supervisor that restarts on exit (Railway: restart policy "On failure"; Docker: `--restart unless-stopped`). The process exits on purpose after an uncaught exception, on running out of heap, and (after 25 s) on a SIGTERM that did not drain. On SIGTERM it stops accepting, lets in-flight requests finish (up to 15 s), then closes the pool. A warning line `event loop was blocked` (with `maxMs`) is logged when the loop stalls over 200 ms; `/healthz` reports the last window as `loopMaxMs`.
 
 ## Settings
 
@@ -22,9 +35,14 @@ The writer installs a service worker (`/sw.js`) so it can start without a connec
 | `WRITER_DIST` | `apps/writer/dist` | Where the built writer app is. Without it, only the API is served. |
 | `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment. With an email service configured it is required: the server refuses to start without it, because a link built from a forged `Host` header could send someone's sign-in token to another site. |
 | `BLOG_DOMAIN` | unset | Gives every blog its own subdomain: `amy.<BLOG_DOMAIN>`. Needs a wildcard DNS record (`*.<BLOG_DOMAIN>`) and a wildcard certificate pointing at this server. Include a scheme and port to try it locally, e.g. `http://lvh.me:8787`. Unset: blogs are served from this server at `/@<handle>`. See "Blogs" below. |
+| `BLOG_CACHE_MB` | `64` | Memory the public-page render cache may use (a budget, estimated). `0` turns the cache off. |
+| `BLOG_CACHE_SECONDS` | `5` | Longest a cached public page may be served after a change made on another instance sharing the database (changes made on the same instance show at once). With several instances behind a balancer, set `PUBLIC_URL` too, so odd `Host` headers can't fill the cache with variants. |
 | `SIGNUPS` | `invite` with a database, `open` without | Who may create an account: `open` (anyone), `invite` (only people an admin invited) or `closed` (no new accounts). People who already have an account can always sign in. See "Who can sign up". |
 | `ADMIN_EMAILS` | unset | Comma-separated emails of the admins. They can always sign in (even when sign-ups are closed) and they send invites. **Set this to your own email** whenever `SIGNUPS` isn't `open`, or nobody can sign up: the server logs a warning if it's empty. |
 | `SIGN_IN_ALLOWLIST` | unset (anyone) | Comma-separated emails and `@domain` entries allowed to sign in, e.g. `me@example.com,@myteam.org`. |
+| `TRUSTED_PROXY_HOPS` | `1` on Railway, else `0` | How many proxies in front of the server append to `X-Forwarded-For`. Rate limits are per client address; with the wrong value everyone shares one address (too low) or a sender can invent addresses (too high). |
+| `MAX_CONNECTIONS` | `2000` | Most simultaneous connections the server accepts. |
+| `SUPER_ADMIN_EMAILS` | unset | Comma-separated emails of the owner(s). An owner is also an admin, and gets **God mode** (Account, then God mode): a read-only view of any non-owner account, up to an hour, logged. Keep it to yourself and use a strong, unique sign-in for that email: whoever controls it can read every account. |
 | `LEGAL_NAME` | `[company name]` | The legal name shown on the Terms and Privacy pages (`/terms`, `/privacy`). Set it once the company exists. |
 | `CONTACT_EMAIL` | `[contact email]` | The address those pages and the copyright-complaint text tell people to write to. Needs to be a real, watched inbox (abuse and privacy requests go here). |
 
@@ -105,3 +123,11 @@ Keep host credentials and deploy tokens in your host or CI secret store, never i
 ## Running a public instance
 
 The MIT license covers the code, not the PocketPress name: if you run a public instance, use your own name and domain.
+
+## Per-account limits
+
+Quotas (posts, notes, bytes, revisions) are constants in `packages/schema/src/limits.ts`. Request rates per account can be tuned with environment variables, each a whole number: `WRITES_PER_MINUTE` (600), `READS_PER_MINUTE` (1800), `PUBLISHES_PER_MINUTE` (30), `EXPORTS_PER_HOUR` (6), `MCP_CALLS_PER_MINUTE` (120). Counts are kept in memory per process, so with N processes behind a balancer the real limit is up to N times higher.
+
+## When the server is busy or being deployed
+
+Phones back off by themselves (2 s doubling to 5 min, jittered) and obey a `Retry-After` header on 429 and 503 answers, so a rate limiter or a reverse proxy that is shedding load can slow every phone down by setting it. Any other 4xx on a post makes that post wait until it is edited. Nothing to configure.

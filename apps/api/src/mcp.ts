@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto"
 import { Accounts } from "./Accounts.ts"
 import { FragmentStore } from "./FragmentStore.ts"
 import { PostStore } from "./PostStore.ts"
+import { mcpLimiter } from "./rateLimit.ts"
 
 /**
  * MCP server for assistants (Claude and others). Owner's call: assistants may read posts,
@@ -203,7 +204,8 @@ const ToolHandlers = PocketPressTools.toLayer(
         ]).pipe(
           Effect.map(() => true),
           Effect.catchTag("BlockMoved", () => Effect.succeed(false)),
-          Effect.catchTag("PostNotFound", () => Effect.fail(new ToolError({ message: `No post ${postId}.` })))
+          Effect.catchTag("PostNotFound", () => Effect.fail(new ToolError({ message: `No post ${postId}.` }))),
+          Effect.catchTag("QuotaExceeded", (q) => Effect.fail(new ToolError({ message: q.message })))
         )
         if (written) return next.result
       }
@@ -242,7 +244,7 @@ const ToolHandlers = PocketPressTools.toLayer(
           title,
           order: draft.map((b) => b.id),
           ops: draft.map((b) => ({ opId: id("op_mcp_"), blockId: b.id, baseRev: 0, block: b }))
-        }).pipe(Effect.mapError(() => new ToolError({ message: "Could not create the draft. Try again." })))
+        }).pipe(Effect.mapError((e) => new ToolError({ message: e._tag === "QuotaExceeded" ? e.message : "Could not create the draft. Try again." })))
         return { postId, slug: post.slug }
       }),
 
@@ -283,6 +285,7 @@ const ToolHandlers = PocketPressTools.toLayer(
 const McpAuth = HttpRouter.middleware<{ provides: CurrentUser }>()(
   Effect.gen(function* () {
     const accounts = yield* Accounts
+    const calls = yield* mcpLimiter
     return (httpEffect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
@@ -293,6 +296,13 @@ const McpAuth = HttpRouter.middleware<{ provides: CurrentUser }>()(
           return HttpServerResponse.jsonUnsafe(
             { error: "unauthorized", message: "Send a PocketPress access token: Authorization: Bearer ppat_… (If you did, the writer may have switched assistants off in PocketPress settings.)" },
             { status: 401, headers: { "www-authenticate": 'Bearer realm="pocketpress"' } }
+          )
+        }
+        const wait = calls.take(user.value.userId)
+        if (wait > 0) {
+          return HttpServerResponse.jsonUnsafe(
+            { error: "rate_limited", message: `Too many calls for now. Wait ${wait} seconds and try again.`, retryAfterSeconds: wait },
+            { status: 429, headers: { "retry-after": String(wait) } }
           )
         }
         return yield* Effect.provideService(httpEffect, CurrentUser, user.value)

@@ -112,7 +112,7 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
   email: string
   onSignOut: () => void
 }) => {
-  const { store, engine } = useAccount()
+  const { store, engine, ghost } = useAccount()
   const status = useEngineStatus()
   const [readRows, writeRows] = lastRows<ReadonlyArray<ListEntry>>(store, "posts")
   const [stored, setRows] = useState<ReadonlyArray<ListEntry> | null>(readRows)
@@ -221,7 +221,7 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
           <h1>{archive ? "Archived" : "Posts"}</h1>
           {archive
             ? <button type="button" className="link-btn back-to-posts" onClick={() => setArchive(false)}>‹ Posts</button>
-            : <button type="button" className="primary-btn new-post" onClick={() => void create()}>+ New post</button>}
+            : ghost ? null : <button type="button" className="primary-btn new-post" onClick={() => void create()}>+ New post</button>}
         </div>
         {allTags.length > 0 && (
           <div className="tag-filter" role="toolbar" aria-label="Filter by tag">

@@ -1,11 +1,23 @@
 import { Context, Schema } from "effect"
 import { NoSuchBlog, ReportView } from "./compliance.ts"
+import { SlowDown } from "./limits.ts"
+import { AdminUser, AuditEntry, GhostReadOnly, GhostRefused, NotOwner } from "./god.ts"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema, HttpApiSecurity } from "effect/http-api"
+
+/** Present when the owner is looking at this account through god mode: a read-only view, not a sign-in. */
+export const Ghost = Schema.Struct({
+  /** Who is looking. */
+  by: Schema.String,
+  readOnly: Schema.Boolean,
+  expiresAt: Schema.String
+})
+export type Ghost = typeof Ghost.Type
 
 export const User = Schema.Struct({
   userId: Schema.String,
   email: Schema.String,
-  createdAt: Schema.String
+  createdAt: Schema.String,
+  ghost: Schema.optional(Ghost)
 })
 export type User = typeof User.Type
 
@@ -60,7 +72,7 @@ export class Authentication extends HttpApiMiddleware.Service<Authentication, { 
   "pocketpress/Authentication",
   {
     security: { session: HttpApiSecurity.apiKey({ key: SESSION_COOKIE, in: "cookie" }) },
-    error: Unauthorized
+    error: [Unauthorized, GhostReadOnly, SlowDown]
   }
 ) {}
 
@@ -113,6 +125,10 @@ export class AuthApi extends HttpApiGroup.make("auth")
     HttpApiEndpoint.post("signOut", "/sign-out", {
       success: HttpApiSchema.NoContent
     })
+  )
+  .add(
+    /** Leave god mode: the ghost session ends and the owner is signed back in as themselves. */
+    HttpApiEndpoint.post("exitGhost", "/ghost/exit", { success: User, error: GhostRefused }).middleware(Authentication)
   )
   .add(
     HttpApiEndpoint.get("me", "/me", { success: User }).middleware(Authentication)
@@ -210,7 +226,7 @@ export class AlreadyMember extends Schema.TaggedError<AlreadyMember>()(
 export class AdminApi extends HttpApiGroup.make("admin")
   .add(
     // Always answers, so the app can ask "am I an admin?" without an error in the console for everyone else.
-    HttpApiEndpoint.get("access", "/access", { success: Schema.Struct({ admin: Schema.Boolean }) }),
+    HttpApiEndpoint.get("access", "/access", { success: Schema.Struct({ admin: Schema.Boolean, owner: Schema.optional(Schema.Boolean) }) }),
     HttpApiEndpoint.get("listInvites", "/invites", { success: Schema.Array(Invite), error: NotAdmin }),
     HttpApiEndpoint.post("createInvite", "/invites", {
       payload: Schema.Struct({ email: Email }),
@@ -222,6 +238,10 @@ export class AdminApi extends HttpApiGroup.make("admin")
       success: HttpApiSchema.NoContent,
       error: NotAdmin
     }),
+    // God mode: the owner (SUPER_ADMIN_EMAILS) only.
+    HttpApiEndpoint.get("listUsers", "/users", { query: { q: Schema.optional(Schema.String) }, success: Schema.Array(AdminUser), error: NotOwner }),
+    HttpApiEndpoint.post("ghost", "/ghost", { payload: Schema.Struct({ email: Schema.String }), success: User, error: [NotOwner, GhostRefused] }),
+    HttpApiEndpoint.get("audit", "/audit", { success: Schema.Array(AuditEntry), error: NotOwner }),
     HttpApiEndpoint.get("listReports", "/reports", { success: Schema.Array(ReportView), error: NotAdmin }),
     HttpApiEndpoint.post("resolveReport", "/reports/:reportId/resolve", {
       params: { reportId: Schema.String },
