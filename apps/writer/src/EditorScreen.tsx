@@ -170,6 +170,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     onUpdate: ({ transaction }) => {
       // Changes synced in from elsewhere aren't edits.
       if (!transaction.getMeta(FROM_STORE)) scheduleSave()
+      scheduleWords()
     }
   })
 
@@ -281,12 +282,26 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         blockId: (block?.attrs.blockId ?? null) as string | null,
         canUndo: e.can().undo(),
         canRedo: e.can().redo(),
-        link: e.isActive("link"),
-        // Counting words walks the whole document on every keystroke: past a point, estimate.
-        words: e.state.doc.content.size > 300_000 ? Math.round(e.state.doc.content.size / 6) : e.state.doc.textBetween(0, e.state.doc.content.size, " ", " ").split(/\s+/).filter(Boolean).length
+        link: e.isActive("link")
       }
     }
   })
+
+  // Counting words walks the whole document, so it waits for a pause in typing instead of
+  // running on every key (and every Enter). Past a point, estimate.
+  const countWords = () => {
+    const doc = editor.state.doc
+    return doc.content.size > 300_000
+      ? Math.round(doc.content.size / 6)
+      : doc.textBetween(0, doc.content.size, " ", " ").split(/\s+/).filter(Boolean).length
+  }
+  const [words, setWords] = useState(countWords)
+  const wordsTimer = useRef(0)
+  const scheduleWords = () => {
+    window.clearTimeout(wordsTimer.current)
+    wordsTimer.current = window.setTimeout(() => { if (!editor.isDestroyed) setWords(countWords()) }, 400)
+  }
+  useEffect(() => () => window.clearTimeout(wordsTimer.current), [])
 
   // Toolbar buttons must not steal focus, or iOS drops the keyboard.
   const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault()
@@ -380,7 +395,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
               }} />
             <TagsField tags={tags} onChange={changeTags} />
             <EditorContent editor={editor} className="pp-editor" />
-            <p className="word-count" aria-live="off">{ui.words === 1 ? "1 word" : `${ui.words} words`}</p>
+            <p className="word-count" aria-live="off">{words === 1 ? "1 word" : `${words} words`}</p>
           </>
         )}
       </main>
