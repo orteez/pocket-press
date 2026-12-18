@@ -33,13 +33,15 @@ test("vertical and short drags don't flip", async ({ device }) => {
   expect(await blockText(page, "b_intro")).toBe(before)
 })
 
-test("tapping a dotted phrase picks an alternative", async ({ device }) => {
+test("tapping a dotted phrase opens an inline popover and picks an alternative", async ({ device }) => {
   const page = await openDemo(device)
   await block(page, "b_alt").locator(".pp-alt").first().tap()
-  const sheet = page.locator(".sheet-root.is-open")
-  await expect(sheet.locator(".chip-main")).toHaveText(["slowly", "on its own terms", "unhurried"])
-  await sheet.locator(".chip-main", { hasText: "unhurried" }).tap()
+  const pop = page.locator(".alt-popover")
+  await expect(pop).toBeVisible()
+  await expect(pop.locator(".chip-main")).toHaveText(["slowly", "on its own terms", "unhurried"])
+  await pop.locator(".chip-main", { hasText: "unhurried" }).tap()
   await expect(block(page, "b_alt").locator(".pp-content")).toContainText("let the day arrive unhurried.")
+  await expect(pop).toHaveCount(0)
 })
 
 test("picking a version resolves a sync conflict", async ({ device }) => {
@@ -83,7 +85,7 @@ test("Alt turns a selection into a phrase with alternatives", async ({ device })
   const alt = block(page, "b_quote").locator(".pp-alt")
   await expect(alt).toHaveText("kettle")
   await alt.tap()
-  await expect(page.locator(".sheet-root.is-open .chip-main")).toHaveText(["kettle"])
+  await expect(page.locator(".alt-popover .chip-main")).toHaveText(["kettle"])
 })
 
 test("+ Version adds a version and stops at five", async ({ device }) => {
@@ -156,14 +158,14 @@ test("the versions sheet updates as soon as a version is deleted", async ({ devi
   await expect(picks).toHaveCount(before - 2, { timeout: 300 })
 })
 
-test("the alternatives sheet updates as soon as an option is removed", async ({ device }) => {
+test("the alternatives popover updates as soon as an option is removed", async ({ device }) => {
   const page = await openDemo(device)
   await block(page, "b_alt").locator(".pp-alt").first().tap()
-  const sheet = page.locator(".sheet-root.is-open")
-  await sheet.getByRole("button", { name: "Remove “on its own terms”" }).tap()
-  await expect(sheet.locator(".chip-main")).toHaveText(["slowly", "unhurried"], { timeout: 300 })
-  await sheet.getByRole("button", { name: "Remove “unhurried”" }).tap()
-  await expect(sheet.locator(".chip-main")).toHaveText(["slowly"], { timeout: 300 })
+  const pop = page.locator(".alt-popover")
+  await pop.getByRole("button", { name: "Remove “on its own terms”" }).tap()
+  await expect(pop.locator(".chip-main")).toHaveText(["slowly", "unhurried"], { timeout: 300 })
+  await pop.getByRole("button", { name: "Remove “unhurried”" }).tap()
+  await expect(pop.locator(".chip-main")).toHaveText(["slowly"], { timeout: 300 })
 })
 
 test("an edit survives leaving with the browser's back, before the autosave pause", async ({ device }) => {
@@ -190,6 +192,20 @@ test("markdown at the start of a line makes headings and quotes", async ({ devic
   await page.keyboard.type("> Slow down")
   await expect(page.locator('.pp-block[data-block-type="quote"]', { hasText: "Slow down" })).toHaveCount(1)
   await expect(page.locator(".pp-block", { hasText: "## " })).toHaveCount(0)
+})
+
+test("inline markdown formats bold, italic, code and --- dividers", async ({ device }) => {
+  const page = await openDemo(device)
+  await newBlock(page)
+  await page.keyboard.type("Use **bold**, *italic*, and `code`")
+  const fresh = page.locator(".pp-block", { hasText: "Use bold, italic, and code" })
+  await expect(fresh.locator("strong")).toHaveText("bold")
+  await expect(fresh.locator("em")).toHaveText("italic")
+  await expect(fresh.locator("code")).toHaveText("code")
+  await page.keyboard.press("Enter")
+  const hrsBefore = await page.locator(".pp-editor hr").count()
+  await page.keyboard.type("---")
+  await expect(page.locator(".pp-editor hr")).toHaveCount(hrsBefore + 1)
 })
 
 test("quotes, dashes and ellipses come out typographic", async ({ device }) => {
@@ -242,7 +258,7 @@ test("the word count follows the text", async ({ device }) => {
 
 test("a sheet takes focus, keeps Tab inside, and gives focus back on Escape", async ({ device }) => {
   const page = await openDemo(device)
-  await block(page, "b_alt").locator(".pp-alt").first().tap()
+  await block(page, "b_intro").locator(".pp-pager").tap()
   const sheet = page.locator(".sheet-root.is-open .sheet")
   await expect(sheet).toBeFocused()
   for (let i = 0; i < 12; i++) {
@@ -272,16 +288,75 @@ test("typing - starts a list; Enter adds items; Enter on an empty item ends it",
   await expect(list).toContainText("eggs")
 })
 
-test("the block-type button cycles through bullets and numbers", async ({ device }) => {
+test("the block-type picker explicitly selects bullets, numbers, headings and dividers", async ({ device }) => {
   const page = await openDemo(device)
   await newBlock(page)
   await page.keyboard.type("one")
   const kind = page.getByRole("button", { name: "Change block type" })
-  // paragraph -> heading -> quote -> bullets -> numbers
-  for (let i = 0; i < 3; i++) await kind.tap()
+  await kind.tap()
+  await page.getByRole("menuitemradio", { name: /Bulleted list/ }).tap()
   const bullets = page.locator('.pp-block[data-block-type="list"][data-ordered="false"]')
   await expect(bullets).toHaveCount(1)
   await expect(bullets.locator(".pp-marker")).toHaveText(["•"])
+
   await kind.tap()
+  await page.getByRole("menuitemradio", { name: /Numbered list/ }).tap()
   await expect(page.locator('.pp-block[data-block-type="list"][data-ordered="true"] .pp-marker')).toHaveText(["1."])
+
+  await kind.tap()
+  await page.getByRole("menuitemradio", { name: /Subheading/ }).tap()
+  await expect(page.locator('.pp-block[data-block-type="heading"] h3', { hasText: "one" })).toHaveCount(1)
+
+  const hrsBefore = await page.locator(".pp-editor hr").count()
+  await kind.tap()
+  await page.getByRole("menuitemradio", { name: /Divider/ }).tap()
+  await expect(page.locator(".pp-editor hr")).toHaveCount(hrsBefore + 1)
+})
+
+test("slash commands filter live and insert blocks", async ({ device }) => {
+  const page = await openDemo(device)
+  await newBlock(page)
+  await page.keyboard.type("/quo")
+  const menu = page.locator(".slash-menu")
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole("option", { name: /Quote/ })).toBeVisible()
+  await page.keyboard.press("Enter")
+  await expect(menu).toHaveCount(0)
+  await page.keyboard.type("Quiet mornings")
+  await expect(page.locator('.pp-block[data-block-type="quote"]', { hasText: "Quiet mornings" })).toHaveCount(1)
+})
+
+test("the variant pill sits inside its own block and never overlaps the next paragraph", async ({ device }) => {
+  const page = await openDemo(device)
+  await block(page, "b_intro").locator(".pp-content").click()
+  const pill = block(page, "b_intro").locator(".pp-pill")
+  await expect(pill).toBeVisible()
+  const overlap = await page.evaluate(() => {
+    const intro = document.querySelector('.pp-block[data-block-id="b_intro"]')!
+    const pillRect = intro.querySelector(".pp-pill")!.getBoundingClientRect()
+    const next = intro.nextElementSibling!.getBoundingClientRect()
+    return pillRect.bottom - next.top
+  })
+  expect(overlap).toBeLessThanOrEqual(1)
+})
+
+test("the versions sheet highlights word-level changes against the active version", async ({ device }) => {
+  const page = await openDemo(device)
+  await block(page, "b_intro").locator(".pp-pager").tap()
+  const sheet = page.locator(".sheet-root.is-open")
+  await expect(sheet.locator("ins.diff-add").first()).toBeVisible()
+  await expect(sheet.locator("del.diff-del").first()).toBeVisible()
+  await sheet.getByRole("button", { name: "Hide changes" }).tap()
+  await expect(sheet.locator("ins.diff-add")).toHaveCount(0)
+  await sheet.getByRole("button", { name: "Show changes" }).tap()
+  await expect(sheet.locator("ins.diff-add").first()).toBeVisible()
+})
+
+test("ArrowUp from the first block moves focus to the title", async ({ device }) => {
+  const page = await openDemo(device)
+  const first = page.locator(".pp-block .pp-content").first()
+  await first.click()
+  await page.keyboard.press("Home")
+  await page.keyboard.press("ArrowUp")
+  await expect(page.locator(".title-input")).toBeFocused()
 })

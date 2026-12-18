@@ -4,14 +4,17 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { ErrorBoundary } from "./ErrorBoundary.tsx"
-import { AltSheet } from "./AltSheet.tsx"
+import { AltPopover } from "./AltPopover.tsx"
 import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
 import { api } from "./api.ts"
+import { BlockPicker, type BlockKind } from "./BlockPicker.tsx"
 import { isQuotaError, postProblem } from "./local/resilience.ts"
 import { hasUnsyncedChanges, sameBlocks, type PostRecord } from "./local/store.ts"
 import { Preview } from "./Preview.tsx"
 import { LinkSheet } from "./LinkSheet.tsx"
 import { PublishSheet } from "./PublishSheet.tsx"
+import { SelectionMenu } from "./SelectionMenu.tsx"
+import { SlashMenu } from "./SlashMenu.tsx"
 import { TagsField } from "./TagsField.tsx"
 import { Sheet } from "./Sheet.tsx"
 import { success, tap, tick } from "./haptics.ts"
@@ -21,20 +24,15 @@ import { VariantSheet } from "./VariantSheet.tsx"
 
 type SheetState =
   | { kind: "none" }
-  | { kind: "alt"; altId: string }
   | { kind: "variants"; blockId: string; limit: boolean }
   | { kind: "publish" }
   | { kind: "link" }
 
-/** What the block-type button cycles through. Lists come in two kinds. */
-type Kind = "paragraph" | "heading" | "quote" | "bullets" | "numbers"
-const nextKind: Record<Kind, Kind> = { paragraph: "heading", heading: "quote", quote: "bullets", bullets: "numbers", numbers: "paragraph" }
-const kindGlyph: Record<Kind, string> = { paragraph: "¶", heading: "H", quote: "❝", bullets: "•", numbers: "1." }
-const kindOf = (type: TextBlockType, ordered: boolean): Kind => (type === "list" ? (ordered ? "numbers" : "bullets") : type)
-const setKind = (editor: { chain: () => { focus: () => { setBlockType: (t: TextBlockType, level?: number, ordered?: boolean) => { run: () => boolean } } } }, kind: Kind) =>
-  kind === "bullets" ? editor.chain().focus().setBlockType("list", 2, false).run()
-  : kind === "numbers" ? editor.chain().focus().setBlockType("list", 2, true).run()
-  : editor.chain().focus().setBlockType(kind).run()
+const kindGlyph: Record<BlockKind, string> = { paragraph: "¶", h2: "H2", h3: "H3", quote: "❝", bullets: "•", numbers: "1." }
+const kindOf = (type: TextBlockType, level: number, ordered: boolean): BlockKind =>
+  type === "list" ? (ordered ? "numbers" : "bullets")
+  : type === "heading" ? (level === 3 ? "h3" : "h2")
+  : type
 
 type Load = { kind: "loading" } | { kind: "ready"; record: PostRecord } | { kind: "missing"; offline: boolean }
 
@@ -107,6 +105,8 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   const { store, engine, email, ghost } = useAccount()
   const sync = useEngineStatus()
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" })
+  const [altId, setAltId] = useState<string | null>(null)
+  const [blockPickerOpen, setBlockPickerOpen] = useState(false)
   /** Something the writer should know: a paste was cut short, or the device is out of storage. */
   const [notice, setNotice] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
@@ -135,16 +135,33 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   const frameRef = useRef<HTMLDivElement>(null)
   const keyboardUp = useViewportFrame(frameRef)
   const close = useCallback(() => setSheet({ kind: "none" }), [])
+  const closeAlt = useCallback(() => setAltId(null), [])
+  const closeBlockPicker = useCallback(() => setBlockPickerOpen(false), [])
+  const openSheet = useCallback((next: SheetState) => {
+    setAltId(null)
+    setBlockPickerOpen(false)
+    setSheet(next)
+  }, [])
 
   // Callbacks from inside ProseMirror plugins are wired once; route them through a ref.
   const openRef = useRef<{ variants: (pos: number, limit: boolean) => void }>({ variants: () => {} })
 
   const extensions = useMemo(() => pocketPressExtensions({
-    onOpen: (info) => setSheet({ kind: "alt", altId: info.altId }),
+    onOpen: (info) => {
+      setBlockPickerOpen(false)
+      setAltId(info.altId)
+    },
     onOpenVariants: (pos) => openRef.current.variants(pos, false),
     onVariantLimit: (pos) => openRef.current.variants(pos, true),
     onVariantChange: tick,
-    placeholder: "Write something…"
+    onExitTop: () => {
+      const el = titleEl.current
+      if (!el) return
+      el.focus()
+      const end = el.value.length
+      el.setSelectionRange(end, end)
+    },
+    placeholder: "Write something, or type / for blocks…"
   }), [])
 
   const editor = useEditor({
@@ -235,7 +252,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
 
   openRef.current.variants = (pos, limit) => {
     const id = editor.state.doc.nodeAt(pos)?.attrs.blockId as string | undefined
-    if (id) setSheet({ kind: "variants", blockId: id, limit })
+    if (id) openSheet({ kind: "variants", blockId: id, limit })
   }
 
   // Leaving the editor some other way than the back button (the browser's back, a link):
@@ -271,15 +288,20 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     selector: ({ editor: e }) => {
       const { $from, empty } = e.state.selection
       const block = $from.depth >= 1 ? $from.node(1) : null
+      const isVariant = block?.type.name === "variantBlock"
+      const variants = isVariant ? (block.attrs.variants as ReadonlyArray<unknown> | undefined) : undefined
       return {
         bold: e.isActive("bold"),
         italic: e.isActive("italic"),
+        code: e.isActive("code"),
         hasSelection: !empty && $from.sameParent(e.state.selection.$to),
         kind: kindOf(
-          (block?.type.name === "variantBlock" ? block.attrs.blockType : "paragraph") as TextBlockType,
-          block?.type.name === "variantBlock" && block.attrs.ordered === true
+          (isVariant ? block.attrs.blockType : "paragraph") as TextBlockType,
+          isVariant && typeof block.attrs.level === "number" ? block.attrs.level : 2,
+          isVariant && block.attrs.ordered === true
         ),
         blockId: (block?.attrs.blockId ?? null) as string | null,
+        variantCount: variants?.length ?? 1,
         canUndo: e.can().undo(),
         canRedo: e.can().redo(),
         link: e.isActive("link")
@@ -349,6 +371,8 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   }
 
   const togglePreview = () => {
+    setAltId(null)
+    setBlockPickerOpen(false)
     setSaved(docToBlocks(editor.state.doc))
     if (!preview) void loadTheme()
     setPreview((p) => !p)
@@ -362,6 +386,8 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     return engine.status.connection === "online" && r !== undefined && !hasUnsyncedChanges(r)
   }
 
+  const overlayOpen = sheet.kind !== "none" || altId !== null || blockPickerOpen
+
   return (
     <div className="app editor-frame" ref={frameRef}>
       <div className="chrome">
@@ -371,7 +397,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
           <span className={`sync-dot is-${sync.connection}${sync.syncing ? " is-pending" : ""}`}
             title={sync.connection === "online" ? (sync.syncing ? "Syncing…" : "Synced") : sync.connection === "offline" ? "Offline: saved on this device" : "Connecting…"} />
           <button type="button" onClick={togglePreview} aria-pressed={preview}>{preview ? "Edit" : "Preview"}</button>
-          <button type="button" onClick={() => setSheet({ kind: "publish" })}>Publish</button>
+          <button type="button" onClick={() => openSheet({ kind: "publish" })}>Publish</button>
         </div>
       </header>
       <StatusBanner status={sync} />
@@ -385,12 +411,18 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         ) : (
           <>
             <textarea ref={titleEl} className="title-input" rows={1} readOnly={ghost} maxLength={MAX_TITLE_LENGTH} placeholder="Title" value={title}
-              aria-label="Post title" tabIndex={-1} enterKeyHint="next" autoCapitalize="words"
+              aria-label="Post title" enterKeyHint="next" autoCapitalize="words"
               onChange={(e) => { setTitle(e.target.value.replace(/\n/g, " ")); scheduleSave() }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault()
                   editor.commands.focus("start")
+                } else if (e.key === "ArrowDown") {
+                  const el = e.currentTarget
+                  if (el.selectionStart === el.selectionEnd && el.selectionEnd === el.value.length) {
+                    e.preventDefault()
+                    editor.commands.focus("start")
+                  }
                 }
               }} />
             <TagsField tags={tags} onChange={changeTags} />
@@ -400,29 +432,63 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
         )}
       </main>
 
+      {!preview && !ghost && (
+        <>
+          <SlashMenu editor={editor} frameRef={frameRef} disabled={sheet.kind !== "none" || altId !== null} />
+          <SelectionMenu editor={editor} frameRef={frameRef} suppressed={overlayOpen} onOpenLink={() => openSheet({ kind: "link" })} />
+          {altId && <AltPopover editor={editor} altId={altId} frameRef={frameRef} onDone={closeAlt} />}
+          <BlockPicker open={blockPickerOpen} active={ui.kind} editor={editor} onClose={closeBlockPicker} />
+        </>
+      )}
+
       {!preview && (
         <nav className={`toolbar${keyboardUp ? " is-docked" : ""}`} onPointerDown={keep} onMouseDown={keep} aria-label="Formatting">
+          <button
+            type="button"
+            className={`toolbar-kind${blockPickerOpen ? " is-on" : ""}`}
+            aria-label="Change block type"
+            aria-haspopup="menu"
+            aria-expanded={blockPickerOpen}
+            onClick={() => {
+              setAltId(null)
+              setBlockPickerOpen((o) => !o)
+              tick()
+            }}
+          >
+            <span>{kindGlyph[ui.kind]}</span>
+          </button>
           <button type="button" className={ui.bold ? "is-on" : ""} onClick={() => { editor.chain().focus().toggleBold().run(); tick() }} aria-label="Bold"><b>B</b></button>
           <button type="button" className={ui.italic ? "is-on" : ""} onClick={() => { editor.chain().focus().toggleItalic().run(); tick() }} aria-label="Italic"><i>I</i></button>
-          <button type="button" onClick={() => { setKind(editor, nextKind[ui.kind]); tick() }} aria-label="Change block type">
-            {kindGlyph[ui.kind]}
+          <button type="button" className={ui.code ? "is-on" : ""} onClick={() => { editor.chain().focus().toggleCode().run(); tick() }} aria-label="Code" title="Inline code">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5" /></svg>
           </button>
-          <button type="button" className={ui.link ? "is-on" : ""} disabled={!ui.hasSelection && !ui.link} onClick={() => setSheet({ kind: "link" })} aria-label="Link">🔗</button>
-          <button type="button" disabled={!ui.hasSelection} onClick={() => { editor.chain().focus().setAlt().run(); tap() }}>Alt</button>
+          <button type="button" className={ui.link ? "is-on" : ""} disabled={!ui.hasSelection && !ui.link} onClick={() => openSheet({ kind: "link" })} aria-label="Link" title="Link">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.4 4.5" /><path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07l1.43-1.4" /></svg>
+          </button>
+          <button type="button" className="toolbar-alt" disabled={!ui.hasSelection} onClick={() => { editor.chain().focus().setAlt().run(); tap() }}>Alt</button>
           <button type="button" onClick={() => { editor.chain().focus().addVariant().run() }} aria-label="+ Version" title="Add a version">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5" /><path d="M12 8.5v7M8.5 12h7" /></svg>
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5" /><path d="M12 8.5v7M8.5 12h7" /></svg>
           </button>
-          <button type="button" disabled={!ui.blockId} onClick={() => ui.blockId && setSheet({ kind: "variants", blockId: ui.blockId, limit: false })} aria-label="Versions" title="Versions">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="7.5" y="3.5" width="13" height="13" rx="3" /><path d="M4.5 8v9a3 3 0 0 0 3 3h9" /></svg>
+          <button
+            type="button"
+            className="toolbar-versions"
+            disabled={!ui.blockId}
+            onClick={() => ui.blockId && openSheet({ kind: "variants", blockId: ui.blockId, limit: false })}
+            aria-label="Versions"
+            title="Versions"
+          >
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="7.5" y="3.5" width="13" height="13" rx="3" /><path d="M4.5 8v9a3 3 0 0 0 3 3h9" /></svg>
+            {ui.variantCount > 1 && <span className="toolbar-badge" aria-hidden="true">{ui.variantCount}</span>}
           </button>
-          <button type="button" disabled={!ui.canUndo} onClick={() => editor.chain().focus().undo().run()} aria-label="Undo">↶</button>
-          <button type="button" disabled={!ui.canRedo} onClick={() => editor.chain().focus().redo().run()} aria-label="Redo">↷</button>
+          <button type="button" disabled={!ui.canUndo} onClick={() => editor.chain().focus().undo().run()} aria-label="Undo" title="Undo">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+          </button>
+          <button type="button" disabled={!ui.canRedo} onClick={() => editor.chain().focus().redo().run()} aria-label="Redo" title="Redo">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+          </button>
         </nav>
       )}
 
-      <Sheet open={sheet.kind === "alt"} onClose={close} title="Pick a phrase">
-        {sheet.kind === "alt" && <AltSheet editor={editor} altId={sheet.altId} onDone={close} />}
-      </Sheet>
       <Sheet open={sheet.kind === "link"} onClose={close} title="Link">
         {sheet.kind === "link" && <LinkSheet editor={editor} onDone={close} />}
       </Sheet>

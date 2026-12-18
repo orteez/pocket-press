@@ -2,6 +2,8 @@ import type { Editor } from "@tiptap/core"
 import { useEditorState } from "@tiptap/react"
 import { variantNodeToBlock } from "@pocketpress/editor"
 import { MAX_VARIANTS, plainText, type Variant } from "@pocketpress/schema"
+import { useState } from "react"
+import { diffWords } from "./wordDiff.ts"
 
 export const findBlockPos = (editor: Editor, blockId: string): number | null => {
   let found: number | null = null
@@ -24,6 +26,7 @@ export const VariantSheet = ({ editor, blockId, limit, onDone }: {
   limit: boolean
   onDone: () => void
 }) => {
+  const [showDiff, setShowDiff] = useState(true)
   // The editor doesn't re-render React on its own changes; follow the block so a dropped
   // version disappears from this list at once.
   const block = useEditorState({
@@ -35,6 +38,9 @@ export const VariantSheet = ({ editor, blockId, limit, onDone }: {
     }
   })
   if (!block) return <p className="sheet-empty">Block not found.</p>
+
+  const activeVariant = block.variants.find((v) => v.id === block.activeId) ?? block.variants[0]
+  const activeText = activeVariant ? plainText(activeVariant.content) : ""
 
   const choose = (id: string) => {
     const p = findBlockPos(editor, blockId)
@@ -61,20 +67,48 @@ export const VariantSheet = ({ editor, blockId, limit, onDone }: {
       {block.conflict && !limit && (
         <p className="sheet-note">You edited this on two devices. Both versions are kept; pick the one to use.</p>
       )}
+      {block.variants.length > 1 && (
+        <div className="variant-sheet-bar">
+          <span className="variant-sheet-hint">Comparing against active version</span>
+          <button type="button" className="variant-diff-toggle" aria-pressed={showDiff} onClick={() => setShowDiff((d) => !d)}>
+            {showDiff ? "Hide changes" : "Show changes"}
+          </button>
+        </div>
+      )}
       <ul>
-        {block.variants.map((v, i) => (
-          <li key={v.id} className={v.id === block.activeId ? "is-active" : ""}>
-            <button type="button" className="variant-pick" onClick={() => choose(v.id)}>
-              <span className={`variant-tag${v.source === "ai" ? " is-ai" : ""}`}>{label(v, i)}</span>
-              <span className="variant-text">{plainText(v.content) || <em>empty</em>}</span>
-            </button>
-            {block.variants.length > 1 && (
-              <button type="button" className="variant-drop" aria-label="Delete this version" onClick={() => drop(v.id)}>
-                Delete
+        {block.variants.map((v, i) => {
+          const isActive = v.id === block.activeId
+          const text = plainText(v.content)
+          const chunks = !isActive && showDiff && text ? diffWords(activeText, text) : null
+          return (
+            <li key={v.id} className={isActive ? "is-active" : ""}>
+              <button type="button" className="variant-pick" onClick={() => choose(v.id)}>
+                <span className="variant-head">
+                  <span className={`variant-tag${v.source === "ai" ? " is-ai" : ""}`}>{label(v, i)}</span>
+                  {isActive && <span className="variant-current">Active</span>}
+                </span>
+                <span className="variant-text">
+                  {!text ? (
+                    <em>empty</em>
+                  ) : chunks ? (
+                    chunks.map((c, idx) =>
+                      c.kind === "add" ? <ins key={idx} className="diff-add">{c.text}</ins>
+                      : c.kind === "del" ? <del key={idx} className="diff-del">{c.text}</del>
+                      : <span key={idx}>{c.text}</span>
+                    )
+                  ) : (
+                    text
+                  )}
+                </span>
               </button>
-            )}
-          </li>
-        ))}
+              {block.variants.length > 1 && (
+                <button type="button" className="variant-drop" aria-label="Delete this version" onClick={() => drop(v.id)}>
+                  Delete
+                </button>
+              )}
+            </li>
+          )
+        })}
       </ul>
       {!limit && block.variants.length < MAX_VARIANTS && (
         <button type="button" className="primary-btn" onClick={() => {

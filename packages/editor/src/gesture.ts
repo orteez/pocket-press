@@ -39,12 +39,16 @@ export const commitStep = (dx: number, width: number, velocity: number): -1 | 0 
 }
 
 export interface SwipeOptions {
-  /** Number of variants; with 1 the block only rubber-bands. */
+  /** Number of variants; blocks with 1 variant ignore swipes completely (no accidental wobble while scrolling). */
   count: () => number
   /** Apply the change. Called at release, so the new text is on screen straight away. */
   onCommit: (step: 1 | -1) => void
   /** Whether a text selection inside this block should block swiping. */
   hasSelection: () => boolean
+  /** Optional element that peeks the adjacent variant alongside the card being dragged. */
+  peek?: HTMLElement
+  /** Called when the swipe direction changes (or resets to 0), so the host can populate `peek`. */
+  onPreview?: (step: -1 | 0 | 1) => void
 }
 
 export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOptions): (() => void) => {
@@ -53,11 +57,36 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
   let x0 = 0, y0 = 0, t0 = 0
   let lastX = 0, lastT = 0, velocity = 0
   let suppressClickUntil = 0
+  let previewDir: -1 | 0 | 1 = 0
+  let clearPeekTimer = 0
 
   const setX = (x: number, animate: boolean, opacity = 1) => {
-    track.style.transition = animate ? "transform 140ms cubic-bezier(.2,.8,.2,1), opacity 140ms" : "none"
+    track.style.transition = animate ? "transform 150ms cubic-bezier(.2,.8,.2,1), opacity 150ms" : "none"
     track.style.transform = x === 0 ? "" : `translate3d(${x}px,0,0)`
     track.style.opacity = opacity === 1 ? "" : String(opacity)
+  }
+
+  const setPeek = (x: number, animate: boolean, opacity: number) => {
+    const peek = opts.peek
+    if (!peek) return
+    peek.style.transition = animate ? "transform 150ms cubic-bezier(.2,.8,.2,1), opacity 150ms" : "none"
+    peek.style.transform = `translate3d(${x}px,0,0)`
+    peek.style.opacity = String(opacity)
+  }
+
+  const clearPeek = () => {
+    window.clearTimeout(clearPeekTimer)
+    clearPeekTimer = 0
+    if (previewDir !== 0) {
+      previewDir = 0
+      opts.onPreview?.(0)
+    }
+    const peek = opts.peek
+    if (peek) {
+      peek.style.transition = "none"
+      peek.style.transform = ""
+      peek.style.opacity = ""
+    }
   }
 
   const reset = () => {
@@ -68,7 +97,9 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
 
   const onDown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" || phase !== "idle") return
+    if (opts.count() <= 1) return
     if ((e.target as HTMLElement).closest(".pp-meta")) return
+    window.clearTimeout(clearPeekTimer)
     phase = "pending"
     pointerId = e.pointerId
     x0 = lastX = e.clientX
@@ -83,7 +114,7 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
     const dy = e.clientY - y0
     if (phase === "pending") {
       const next = classify(dx, dy, e.timeStamp - t0)
-      if (next === "swiping" && opts.hasSelection()) phase = "rejected"
+      if (next === "swiping" && (opts.hasSelection() || opts.count() <= 1)) phase = "rejected"
       else phase = next
       if (phase === "rejected") return reset()
       if (phase !== "swiping") return
@@ -96,9 +127,17 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
     velocity = (e.clientX - lastX) / dt
     lastX = e.clientX
     lastT = e.timeStamp
-    // Rubber-band when there's nothing to swipe to.
-    const x = opts.count() > 1 ? dx : dx * 0.25
-    setX(x, false, 1 - Math.min(0.35, Math.abs(x) / (root.clientWidth * 2)))
+    const width = root.clientWidth || 1
+    const dir: -1 | 1 = dx < 0 ? 1 : -1
+    if (dir !== previewDir) {
+      previewDir = dir
+      opts.onPreview?.(dir)
+    }
+    const progress = Math.min(1, Math.abs(dx) / (width * COMMIT_FRACTION))
+    setX(dx, false, 1 - Math.min(0.45, Math.abs(dx) / (width * 1.4)))
+    // Bring the incoming card in beside the current one, scaled by drag distance.
+    const peekX = dx + (dir === 1 ? width * 0.82 : -width * 0.82)
+    setPeek(peekX, false, 0.25 + 0.7 * progress)
   }
 
   const finish = (e: PointerEvent, cancelled: boolean) => {
@@ -110,11 +149,19 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
     const dx = e.clientX - x0
     const width = root.clientWidth || 1
     const step = cancelled || opts.count() <= 1 ? 0 : commitStep(dx, width, velocity)
-    if (step === 0) return setX(0, true)
-    // Change the text now, at the moment of release, then let the new card slide in from the side
-    // the finger was heading. Waiting for the old card to leave first costs ~150ms for nothing.
+    if (step === 0) {
+      setX(0, true)
+      if (previewDir !== 0) {
+        setPeek(previewDir === 1 ? width * 0.82 : -width * 0.82, true, 0)
+        clearPeekTimer = window.setTimeout(clearPeek, 160)
+      }
+      return
+    }
+    // Commit immediately at release, then glide the new card in from where the peek card sat.
+    const startX = step === 1 ? Math.max(24, width * 0.38 + dx * 0.25) : Math.min(-24, -width * 0.38 + dx * 0.25)
+    clearPeek()
     opts.onCommit(step)
-    setX(step === 1 ? width * 0.35 : -width * 0.35, false, 0.2)
+    setX(startX, false, 0.35)
     void track.offsetWidth // reflow so the next transition runs
     setX(0, true)
   }
@@ -134,6 +181,7 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
   root.addEventListener("pointercancel", onCancel)
   root.addEventListener("click", onClick, true)
   return () => {
+    window.clearTimeout(clearPeekTimer)
     root.removeEventListener("pointerdown", onDown)
     root.removeEventListener("pointermove", onMove)
     root.removeEventListener("pointerup", onUp)

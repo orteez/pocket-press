@@ -1,8 +1,8 @@
 import { Node, type NodeViewRendererProps } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
-import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state"
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView, type NodeView, type ViewMutationRecord } from "@tiptap/pm/view"
-import { MAX_VARIANTS, type AiMode, type TextRun, type Variant } from "@pocketpress/schema"
+import { MAX_VARIANTS, plainText, type AiMode, type TextRun, type Variant } from "@pocketpress/schema"
 import { nodeToRuns, runsToContent, type TextBlockType, type VariantBlockAttrs } from "./convert.ts"
 import { attachSwipe } from "./gesture.ts"
 import { newId, nowIso } from "./ids.ts"
@@ -17,6 +17,8 @@ export interface VariantBlockOptions {
   onVariantLimit: (pos: number) => void
   /** Called after the active variant changes (haptics hook). */
   onVariantChange: () => void
+  /** Called when pressing ArrowUp at the very top of the document (or Backspace in an empty first block) to focus the title. */
+  onExitTop?: () => void
 }
 
 declare module "@tiptap/core" {
@@ -27,10 +29,12 @@ declare module "@tiptap/core" {
       /** Add a variant (default: a copy of the current text, so the writer can edit it) and switch to it. */
       addVariant: (init?: { content?: Array<TextRun>; source?: "human" | "ai"; mode?: AiMode; activate?: boolean }, pos?: number) => ReturnType
       dropVariant: (variantId: string, pos?: number) => ReturnType
-      /** Enter in a list: next item, or leave the list from an empty last item. False elsewhere. */
+      /** Enter in a list: next item, split on empty middle item, or leave on empty last item. False elsewhere. */
       listEnter: () => ReturnType
-      /** Backspace at the very start of a list: turn it back into a paragraph. False elsewhere. */
+      /** Backspace at the very start of a list/heading/quote: turn it back into a paragraph. False elsewhere. */
       listBackspace: () => ReturnType
+      /** Insert a horizontal divider block and move the caret into a fresh paragraph below it. */
+      insertDivider: () => ReturnType
       setBlockType: (type: TextBlockType, level?: number, ordered?: boolean) => ReturnType
     }
   }
@@ -52,14 +56,38 @@ const liveVariants = (node: PMNode): Array<Variant> => {
   return a.variants.map((v) => (v.id === a.activeId ? { ...v, content: live } : v))
 }
 
+const freshParagraphAttrs = (): VariantBlockAttrs => {
+  const vid = newId("v_")
+  return {
+    blockId: newId("b_"),
+    blockType: "paragraph",
+    level: 2,
+    ordered: false,
+    variants: [{ id: vid, content: [], source: "human", createdAt: nowIso() }],
+    activeId: vid,
+    rev: 0,
+    conflict: false
+  }
+}
+
 const switchTo = (tr: Transaction, pos: number, variants: Array<Variant>, targetId: string) => {
   const node = tr.doc.nodeAt(pos)!
   const a = node.attrs as VariantBlockAttrs
   const target = variants.find((v) => v.id === targetId)!
   const schema = tr.doc.type.schema
+  const prevSel = tr.selection
+  const inBlock = prevSel.from >= pos + 1 && prevSel.to <= pos + node.nodeSize - 1
+  const relOffset = inBlock ? prevSel.from - (pos + 1) : null
   const content = runsToContent(target.content).map((j) => schema.nodeFromJSON(j))
   tr.replaceWith(pos + 1, pos + node.nodeSize - 1, content)
   tr.setNodeMarkup(pos, undefined, { ...a, variants, activeId: targetId, rev: a.rev + 1, conflict: false })
+  if (relOffset !== null) {
+    const updated = tr.doc.nodeAt(pos)
+    if (updated) {
+      const targetPos = pos + 1 + Math.min(relOffset, updated.content.size)
+      tr.setSelection(TextSelection.near(tr.doc.resolve(targetPos)))
+    }
+  }
   tr.setMeta(INTERNAL, true)
 }
 
@@ -91,7 +119,11 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
     return [
       { tag: "p", attrs: { blockType: "paragraph" } },
       ...[1, 2, 3, 4].map((level) => ({ tag: `h${level}`, attrs: { blockType: "heading", level: Math.min(Math.max(level, 2), 3) } })),
-      { tag: "blockquote", attrs: { blockType: "quote" }, contentElement: (el: HTMLElement) => el.querySelector("p") ?? el }
+      { tag: "blockquote", attrs: { blockType: "quote" }, contentElement: (el: HTMLElement) => el.querySelector("p") ?? el },
+      { tag: 'div[data-pp-list="bullet"]', attrs: { blockType: "list", ordered: false } },
+      { tag: 'div[data-pp-list="ordered"]', attrs: { blockType: "list", ordered: true } },
+      { tag: "ul", attrs: { blockType: "list", ordered: false } },
+      { tag: "ol", attrs: { blockType: "list", ordered: true } }
     ]
   },
 
@@ -177,12 +209,13 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
         }
         return true
       },
-      listEnter: () => ({ state, chain }) => {
+      listEnter: () => ({ state, tr, dispatch, chain }) => {
         const { selection } = state
         const $from = selection.$from
         const block = $from.parent
         if (!selection.empty || block.type.name !== "variantBlock" || block.attrs.blockType !== "list") return false
         const before = $from.nodeBefore
+        const after = $from.nodeAfter
         const atLineStart = $from.parentOffset === 0 || before?.type.name === "hardBreak"
         const atEnd = $from.parentOffset === block.content.size
         if (atLineStart && atEnd) {
@@ -190,14 +223,84 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
           if ($from.parentOffset === 0) return chain().setBlockType("paragraph").run()
           return chain().deleteRange({ from: $from.pos - 1, to: $from.pos }).splitBlock().setBlockType("paragraph").run()
         }
+        if (atLineStart && after?.type.name === "hardBreak") {
+          // An empty item before more items: break out into a plain paragraph between the two halves.
+          if (dispatch) {
+            const p = $from.before(1)
+            const schema = state.schema
+            const blockType = schema.nodes.variantBlock!
+            const para = blockType.create(freshParagraphAttrs())
+            if ($from.parentOffset === 0) {
+              // Empty first item: strip leading break and insert a paragraph above the list.
+              tr.delete($from.pos, $from.pos + after.nodeSize)
+              tr.insert(p, para)
+              tr.setSelection(TextSelection.create(tr.doc, p + 1))
+            } else {
+              // Empty middle item: keep head items in this list, insert paragraph, move tail items to a new list.
+              const tailFrag = block.content.cut($from.parentOffset + after.nodeSize)
+              const tailVid = newId("v_")
+              const tailList = blockType.create(
+                {
+                  ...freshParagraphAttrs(),
+                  blockType: "list",
+                  ordered: block.attrs.ordered === true,
+                  variants: [{ id: tailVid, content: [], source: "human", createdAt: nowIso() }],
+                  activeId: tailVid
+                },
+                tailFrag
+              )
+              const headEnd = $from.pos - (before?.nodeSize ?? 0)
+              const blockEnd = p + block.nodeSize - 1
+              tr.delete(headEnd, blockEnd)
+              const insertAt = tr.mapping.map(p + block.nodeSize)
+              tr.insert(insertAt, [para, tailList])
+              tr.setSelection(TextSelection.create(tr.doc, insertAt + 1))
+            }
+          }
+          return true
+        }
         return chain().setHardBreak().run()
       },
       listBackspace: () => ({ state, chain }) => {
         const { selection } = state
         const $from = selection.$from
         if (!selection.empty || $from.parentOffset !== 0) return false
-        if ($from.parent.type.name !== "variantBlock" || $from.parent.attrs.blockType !== "list") return false
-        return chain().setBlockType("paragraph").run()
+        if ($from.parent.type.name !== "variantBlock") return false
+        const t = $from.parent.attrs.blockType as TextBlockType
+        if (t === "list" || t === "heading" || t === "quote") {
+          return chain().setBlockType("paragraph").run()
+        }
+        if (t === "paragraph" && $from.pos === 1 && $from.parent.content.size === 0 && this.options.onExitTop) {
+          this.options.onExitTop()
+          return true
+        }
+        return false
+      },
+      insertDivider: () => ({ state, tr, dispatch }) => {
+        const { selection } = state
+        const $from = selection.$from
+        if ($from.depth < 1) return false
+        const p = $from.before(1)
+        const cur = state.doc.nodeAt(p)
+        if (!cur) return false
+        const hrType = state.schema.nodes.horizontalRule
+        const blockType = state.schema.nodes.variantBlock
+        if (!hrType || !blockType) return false
+        if (dispatch) {
+          const hr = hrType.create({ blockId: newId("b_") })
+          const para = blockType.create(freshParagraphAttrs())
+          const isEmptyParagraph = cur.type.name === "variantBlock" && cur.attrs.blockType === "paragraph" && cur.content.size === 0
+          if (isEmptyParagraph) {
+            tr.replaceWith(p, p + cur.nodeSize, [hr, para])
+            tr.setSelection(TextSelection.create(tr.doc, p + hr.nodeSize + 1))
+          } else {
+            const after = p + cur.nodeSize
+            tr.insert(after, [hr, para])
+            tr.setSelection(TextSelection.create(tr.doc, after + hr.nodeSize + 1))
+          }
+          tr.scrollIntoView()
+        }
+        return true
       },
       setBlockType: (type, level = 2, ordered = false) => ({ state, tr, dispatch }) => {
         const p = blockPos(state)
@@ -216,8 +319,21 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
     return {
       Enter: () => this.editor.commands.listEnter(),
       Backspace: () => this.editor.commands.listBackspace(),
-      "Alt-ArrowRight": () => this.editor.commands.cycleVariant(1),
-      "Alt-ArrowLeft": () => this.editor.commands.cycleVariant(-1)
+      ArrowUp: () => {
+        if (!this.options.onExitTop) return false
+        const { state, view } = this.editor
+        const { selection } = state
+        if (!selection.empty) return false
+        const { $from } = selection
+        if ($from.depth < 1 || $from.index(0) !== 0) return false
+        const atTopLine = $from.parentOffset === 0 || (typeof view.endOfTextblock === "function" && view.endOfTextblock("up"))
+        if (!atTopLine) return false
+        this.options.onExitTop()
+        return true
+      },
+      // Avoid plain Alt+ArrowLeft/Right, which is word-by-word navigation on macOS.
+      "Mod-Alt-ArrowRight": () => this.editor.commands.cycleVariant(1),
+      "Mod-Alt-ArrowLeft": () => this.editor.commands.cycleVariant(-1)
     }
   },
 
@@ -226,7 +342,7 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
   },
 
   addProseMirrorPlugins() {
-    return [blockIntegrityPlugin(), listMarkersPlugin()]
+    return [blockIntegrityPlugin(), listMarkersPlugin(), listPastePlugin(), activeBlockPlugin()]
   }
 })
 
@@ -292,9 +408,104 @@ const blockIntegrityPlugin = () =>
         if (next) tr.setNodeMarkup(pos, undefined, next)
       })
       if (!tr.docChanged) return null
+      if (newState.storedMarks) tr.setStoredMarks(newState.storedMarks)
       return tr.setMeta(INTERNAL, true).setMeta("addToHistory", false)
     }
   })
+
+/**
+ * Flatten pasted `<ul>`/`<ol>` lists so each `<li>` becomes a line separated by `<br>`,
+ * matching PocketPress's single-block list shape while preserving inline formatting.
+ */
+const flattenListHtml = (html: string): string => {
+  if (!/<[uo]l[\s>]/i.test(html) || typeof DOMParser === "undefined") return html
+  const doc = new DOMParser().parseFromString(html, "text/html")
+  const lists = [...doc.body.querySelectorAll("ul, ol")].filter((el) => !el.parentElement?.closest("ul, ol"))
+  if (lists.length === 0) return html
+
+  const collectItems = (list: Element): Array<string> => {
+    const out: Array<string> = []
+    for (const child of [...list.children]) {
+      if (child.tagName === "LI") {
+        const clone = child.cloneNode(true) as HTMLElement
+        const nested = [...clone.children].filter((c) => c.tagName === "UL" || c.tagName === "OL")
+        for (const n of nested) n.remove()
+        // Unwrap block wrappers like `<p>` inside `<li>` (common in Notion/Google Docs/Markdown).
+        for (const p of [...clone.querySelectorAll("p, div")]) {
+          const parent = p.parentNode
+          if (!parent) continue
+          while (p.firstChild) parent.insertBefore(p.firstChild, p)
+          if (p.nextSibling) parent.insertBefore(doc.createElement("br"), p)
+          p.remove()
+        }
+        const itemHtml = clone.innerHTML.trim()
+        if (itemHtml) out.push(itemHtml)
+        for (const n of nested) out.push(...collectItems(n))
+      } else if (child.tagName === "UL" || child.tagName === "OL") {
+        out.push(...collectItems(child))
+      }
+    }
+    return out
+  }
+
+  for (const list of lists) {
+    const items = collectItems(list)
+    if (items.length === 0) continue
+    const div = doc.createElement("div")
+    div.setAttribute("data-pp-list", list.tagName === "OL" ? "ordered" : "bullet")
+    div.innerHTML = items.join("<br>")
+    list.parentNode?.replaceChild(div, list)
+  }
+  return doc.body.innerHTML
+}
+
+const listPastePlugin = () =>
+  new Plugin({
+    key: new PluginKey("listPaste"),
+    props: {
+      transformPastedHTML: flattenListHtml
+    }
+  })
+
+/**
+ * Adds `.pp-focused` to the block containing the caret while the editor has focus.
+ * CSS `:focus-within` on `.pp-block` never matches ProseMirror's caret because `contenteditable`
+ * lives on the parent `.ProseMirror` element, not each block.
+ */
+const activeBlockPlugin = () => {
+  const key = new PluginKey<boolean>("activeBlock")
+  return new Plugin<boolean>({
+    key,
+    state: {
+      init: () => false,
+      apply(tr, focused) {
+        const meta = tr.getMeta(key)
+        return typeof meta === "boolean" ? meta : focused
+      }
+    },
+    props: {
+      handleDOMEvents: {
+        focus(view) {
+          if (!key.getState(view.state)) view.dispatch(view.state.tr.setMeta(key, true))
+          return false
+        },
+        blur(view) {
+          if (key.getState(view.state)) view.dispatch(view.state.tr.setMeta(key, false))
+          return false
+        }
+      },
+      decorations(state) {
+        if (!key.getState(state)) return null
+        const $from = state.selection.$from
+        if ($from.depth < 1) return null
+        const pos = $from.before(1)
+        const node = state.doc.nodeAt(pos)
+        if (!node || node.type.name !== "variantBlock") return null
+        return DecorationSet.create(state.doc, [Decoration.node(pos, pos + node.nodeSize, { class: "pp-focused" })])
+      }
+    }
+  })
+}
 
 /**
  * Bullets and numbers for list blocks, drawn before each line (the block start and after every
@@ -335,15 +546,21 @@ const listMarkersPlugin = () =>
 const SOURCE_LABEL = (v: Variant, i: number): string =>
   v.source === "ai" ? `AI${v.mode ? ` · ${v.mode}` : ""}` : v.id.includes("~") ? "Other device" : i === 0 ? "Original" : `Mine ${i + 1}`
 
+const contentTagOf = (a: VariantBlockAttrs): string =>
+  a.blockType === "heading" ? `h${a.level}` : a.blockType === "quote" ? "blockquote" : "p"
+
 class VariantBlockView implements NodeView {
   dom: HTMLElement
   contentDOM: HTMLElement
+  private peek: HTMLElement
   private track: HTMLElement
   private meta: HTMLElement
   private node: PMNode
   private view: EditorView
   private getPos: () => number | undefined
   private detach: () => void
+  private lastActive: string | null = null
+  private lastMetaKey = ""
 
   constructor(props: NodeViewRendererProps, private options: VariantBlockOptions) {
     this.node = props.node
@@ -353,15 +570,19 @@ class VariantBlockView implements NodeView {
 
     this.dom = document.createElement("div")
     this.dom.className = "pp-block"
+    this.peek = document.createElement("div")
+    this.peek.className = "pp-peek"
+    this.peek.contentEditable = "false"
+    this.peek.setAttribute("aria-hidden", "true")
     this.track = document.createElement("div")
     this.track.className = "pp-track"
-    this.contentDOM = document.createElement(a.blockType === "heading" ? `h${a.level}` : a.blockType === "quote" ? "blockquote" : "p")
+    this.contentDOM = document.createElement(contentTagOf(a))
     this.contentDOM.className = "pp-content"
     this.track.appendChild(this.contentDOM)
     this.meta = document.createElement("div")
     this.meta.className = "pp-meta"
     this.meta.contentEditable = "false"
-    this.dom.append(this.track, this.meta)
+    this.dom.append(this.peek, this.track, this.meta)
     this.meta.addEventListener("click", this.onMetaClick)
     this.render()
 
@@ -373,8 +594,29 @@ class VariantBlockView implements NodeView {
         if (sel.empty || pos === undefined) return false
         return sel.from < pos + this.node.nodeSize && sel.to > pos
       },
+      peek: this.peek,
+      onPreview: (dir) => this.renderPeek(dir),
       onCommit: (step) => this.cycle(step)
     })
+  }
+
+  private renderPeek(step: -1 | 0 | 1) {
+    if (step === 0) {
+      this.peek.replaceChildren()
+      this.peek.classList.remove("is-visible")
+      return
+    }
+    const a = this.node.attrs as VariantBlockAttrs
+    if (a.variants.length < 2) return
+    const i = Math.max(0, a.variants.findIndex((v) => v.id === a.activeId))
+    const nextIdx = (i + step + a.variants.length) % a.variants.length
+    const target = a.variants[nextIdx]!
+    const label = SOURCE_LABEL(target, nextIdx)
+    const text = plainText(target.content) || "Empty version"
+    this.peek.innerHTML =
+      `<span class="pp-peek-tag${target.source === "ai" ? " is-ai" : ""}">${escapeHtml(label)}</span>` +
+      `<div class="pp-peek-text">${escapeHtml(text)}</div>`
+    this.peek.classList.add("is-visible")
   }
 
   private cycle(step: 1 | -1) {
@@ -404,8 +646,6 @@ class VariantBlockView implements NodeView {
     }
   }
 
-  private lastActive: string | null = null
-
   private render() {
     const a = this.node.attrs as VariantBlockAttrs
     const n = a.variants.length
@@ -418,16 +658,24 @@ class VariantBlockView implements NodeView {
     if (this.lastActive !== null && this.lastActive !== a.activeId) this.options.onVariantChange()
     this.lastActive = a.activeId
     if (n <= 1 && !a.conflict) {
-      this.meta.replaceChildren()
+      if (this.lastMetaKey !== "") {
+        this.lastMetaKey = ""
+        this.meta.replaceChildren()
+      }
       return
     }
     const i = Math.max(0, a.variants.findIndex((v) => v.id === a.activeId))
     const active = a.variants[i]!
+    const metaKey = `${n}|${i}|${active.id}|${active.source}|${active.mode ?? ""}|${Boolean(active.stale)}|${a.conflict}|${a.variants.map((v) => v.source).join("")}`
+    // Skip rebuilding DOM when only `rev` or text changed (every keystroke).
+    if (metaKey === this.lastMetaKey) return
+    this.lastMetaKey = metaKey
+
     const dots = a.variants
       .map((v, j) => `<span class="pp-dot${j === i ? " is-active" : ""}${v.source === "ai" ? " is-ai" : ""}"></span>`)
       .join("")
     // Two quiet parts: a thin pager in the left margin (always there, easy to ignore) and a small
-    // pill with the arrows and the source, which only shows while the writer is in this block.
+    // pill tucked into the block's own bottom padding so it never covers the paragraph below.
     this.meta.innerHTML =
       `<button type="button" class="pp-pager${active.source === "ai" ? " is-ai" : ""}" data-action="open" aria-label="Show all variants">${dots}</button>` +
       `<span class="pp-pill${active.source === "ai" ? " is-ai" : ""}${active.stale ? " is-stale" : ""}">` +
@@ -438,16 +686,16 @@ class VariantBlockView implements NodeView {
 
   update(node: PMNode) {
     if (node.type !== this.node.type) return false
-    if (node.attrs.blockType !== this.node.attrs.blockType || node.attrs.level !== this.node.attrs.level) return false
-    // Bullets to numbers: the markers are decorations, but `data-ordered` on the wrapper is ours.
-    if (node.attrs.ordered !== this.node.attrs.ordered) { this.node = node; this.render(); return true }
+    // Recreate the NodeView only when the underlying HTML element tag changes (e.g. p <-> h2 <-> blockquote).
+    if (contentTagOf(node.attrs as VariantBlockAttrs) !== contentTagOf(this.node.attrs as VariantBlockAttrs)) return false
     this.node = node
     this.render()
     return true
   }
 
   stopEvent(e: Event) {
-    return this.meta.contains(e.target as globalThis.Node)
+    const target = e.target as globalThis.Node
+    return this.meta.contains(target) || this.peek.contains(target)
   }
 
   ignoreMutation(m: ViewMutationRecord) {
