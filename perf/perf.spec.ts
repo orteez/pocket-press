@@ -400,6 +400,30 @@ test("frames on a larger library", async ({ device, server }) => {
   results["long post: type a key p50 (ms)"] = round(median(lat))
   results["long post: type a key p95 (ms)"] = round(p95(lat))
 
+  // Enter in the middle of it: key press to the next painted frame. It splits a block, so the
+  // editor builds a new one and renumbers nothing, but must not re-walk the whole post.
+  const enters: Array<number> = []
+  for (let i = 0; i < 20; i++) {
+    await page.evaluate(() => {
+      const el = document.querySelector(".ProseMirror") as HTMLElement
+      const w = window as unknown as { __enterDone?: Promise<number> }
+      const start = performance.now()
+      w.__enterDone = new Promise<number>((r) => {
+        const mo = new MutationObserver(() => {
+          mo.disconnect()
+          requestAnimationFrame(() => requestAnimationFrame(() => r(performance.now() - start)))
+        })
+        mo.observe(el, { subtree: true, characterData: true, childList: true })
+      })
+      return start
+    })
+    await page.keyboard.press("Enter")
+    enters.push(await page.evaluate(() => (window as unknown as { __enterDone: Promise<number> }).__enterDone))
+    await page.keyboard.type("y")
+  }
+  results["long post: press Enter p50 (ms)"] = round(median(enters))
+  results["long post: press Enter p95 (ms)"] = round(p95(enters))
+
   // A sheet over the long post.
   const sheet: Array<number> = []
   samples = []

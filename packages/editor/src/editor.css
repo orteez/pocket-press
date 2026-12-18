@@ -11,7 +11,8 @@
   clip-path: inset(-40px 0); /* the sliding card is clipped sideways; the pill below may hang out (overflow-x: clip cuts it on iOS) */
   -webkit-tap-highlight-color: transparent;
 }
-.pp-block .pp-track { will-change: transform; }
+/* A compositor layer per block makes every Enter (a new block) and layout pay for the whole post: promote only the card being swiped. */
+.pp-block.pp-swiping .pp-track { will-change: transform; }
 .pp-block .pp-content { margin: 0; }
 .pp-block[data-block-type="paragraph"] .pp-content { font-size: 1.0625rem; line-height: 1.6; }
 .pp-block[data-block-type="heading"] h2.pp-content { font-size: 1.5rem; line-height: 1.25; font-weight: 700; }
