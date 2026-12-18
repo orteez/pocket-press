@@ -1,0 +1,102 @@
+import type { Editor } from "@tiptap/core"
+import { useEffect, useRef } from "react"
+import { tick } from "./haptics.ts"
+
+export type BlockKind = "paragraph" | "h2" | "h3" | "quote" | "bullets" | "numbers"
+
+export interface BlockOption {
+  readonly id: BlockKind | "divider"
+  readonly glyph: string
+  readonly label: string
+  readonly hint: string
+}
+
+export const BLOCK_OPTIONS: ReadonlyArray<BlockOption> = [
+  { id: "paragraph", glyph: "¶", label: "Paragraph", hint: "Plain text" },
+  { id: "h2", glyph: "H2", label: "Heading", hint: "##" },
+  { id: "h3", glyph: "H3", label: "Subheading", hint: "###" },
+  { id: "quote", glyph: "❝", label: "Quote", hint: ">" },
+  { id: "bullets", glyph: "•", label: "Bulleted list", hint: "-" },
+  { id: "numbers", glyph: "1.", label: "Numbered list", hint: "1." },
+  { id: "divider", glyph: "—", label: "Divider", hint: "---" }
+]
+
+export const applyBlockOption = (editor: Editor, id: BlockKind | "divider"): void => {
+  if (id === "divider") {
+    editor.chain().focus().insertDivider().run()
+    return
+  }
+  if (id === "h2") editor.chain().focus().setBlockType("heading", 2, false).run()
+  else if (id === "h3") editor.chain().focus().setBlockType("heading", 3, false).run()
+  else if (id === "bullets") editor.chain().focus().setBlockType("list", 2, false).run()
+  else if (id === "numbers") editor.chain().focus().setBlockType("list", 2, true).run()
+  else editor.chain().focus().setBlockType(id, 2, false).run()
+}
+
+/** Explicit block-type and divider picker popover anchored above the editor toolbar. */
+export const BlockPicker = ({ open, active, editor, onClose }: {
+  open: boolean
+  active: BlockKind
+  editor: Editor
+  onClose: () => void
+}) => {
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault()
+        onClose()
+      }
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null
+      if (ref.current?.contains(t) || t?.closest('[aria-label="Change block type"]')) return
+      onClose()
+    }
+    window.addEventListener("keydown", onKey)
+    document.addEventListener("pointerdown", onPointerDown, true)
+    return () => {
+      window.removeEventListener("keydown", onKey)
+      document.removeEventListener("pointerdown", onPointerDown, true)
+    }
+  }, [open, onClose])
+
+  if (!open) return null
+
+  const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault()
+
+  return (
+    <div
+      ref={ref}
+      className="block-picker"
+      role="menu"
+      aria-label="Block type"
+      onPointerDown={keep}
+      onMouseDown={keep}
+    >
+      {BLOCK_OPTIONS.map((opt) => {
+        const isCurrent = opt.id === active
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="menuitemradio"
+            aria-checked={isCurrent}
+            className={`block-picker-item${isCurrent ? " is-active" : ""}`}
+            onClick={() => {
+              applyBlockOption(editor, opt.id)
+              tick()
+              onClose()
+            }}
+          >
+            <span className="block-picker-glyph" aria-hidden="true">{opt.glyph}</span>
+            <span className="block-picker-label">{opt.label}</span>
+            <span className="block-picker-hint" aria-hidden="true">{opt.hint}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}

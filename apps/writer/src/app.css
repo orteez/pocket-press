@@ -49,17 +49,94 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .page.editor-scroll > * { max-width: 40rem; margin-left: auto; margin-right: auto; }
 
 .toolbar {
-  position: relative; flex: none; z-index: 10; display: flex; align-items: center; gap: 2px;
-  padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); justify-content: space-between; /* one row of icons that always fits: buttons share the width */
+  position: relative; flex: none; z-index: 10; display: flex; align-items: center; gap: 0;
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); justify-content: space-between; /* one row of icons that always fits: buttons share the width */
   background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0,0,0,.04);
 }
 .toolbar.is-docked { padding-bottom: 4px; }
 .toolbar button {
-  flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px;
-  background: none; color: var(--fg); font-size: 0.95rem; -webkit-tap-highlight-color: transparent;
+  position: relative; flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px;
+  background: none; color: var(--fg); font-size: 0.9rem; -webkit-tap-highlight-color: transparent;
+}
+.toolbar .toolbar-kind { font-size: 0.78rem; font-weight: 650; letter-spacing: -0.02em; }
+.toolbar .toolbar-alt { font-size: 0.76rem; font-weight: 600; }
+.toolbar-badge {
+  position: absolute; top: 5px; right: 2px; min-width: 15px; height: 15px; padding: 0 3px;
+  border-radius: 8px; background: var(--pp-accent); color: #fff;
+  font: 700 0.62rem/15px system-ui, -apple-system, sans-serif; text-align: center;
 }
 .toolbar button.is-on { background: #f5f5f4; color: var(--pp-accent); }
-.toolbar button:disabled { opacity: 0.35; }
+.toolbar button:disabled { opacity: 0.32; }
+
+/* Block-type picker popover anchored above the bottom toolbar. */
+.block-picker {
+  position: absolute; left: 8px; bottom: calc(56px + env(safe-area-inset-bottom)); z-index: 18;
+  width: min(236px, calc(100% - 16px)); padding: 6px; border-radius: 14px;
+  background: #fff; border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(28, 25, 23, 0.16);
+  display: flex; flex-direction: column; gap: 2px; font-family: system-ui, -apple-system, sans-serif;
+}
+.toolbar.is-docked ~ .block-picker,
+.editor-frame:has(.toolbar.is-docked) .block-picker { bottom: 56px; }
+.block-picker-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px;
+  border: 0; border-radius: 9px; background: none; color: var(--fg); font-size: 0.9rem; text-align: left; cursor: pointer;
+}
+.block-picker-item:hover { background: #f5f5f4; }
+.block-picker-item.is-active { background: rgba(194, 65, 12, 0.09); color: var(--pp-accent); font-weight: 600; }
+.block-picker-glyph { width: 24px; text-align: center; font-weight: 700; font-size: 0.85rem; color: var(--muted); flex: none; }
+.block-picker-item.is-active .block-picker-glyph { color: var(--pp-accent); }
+.block-picker-label { flex: 1; min-width: 0; }
+.block-picker-hint { font-size: 0.75rem; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; flex: none; }
+
+/* Slash command menu anchored near the caret. */
+.slash-menu {
+  position: absolute; z-index: 18; width: min(232px, calc(100% - 24px)); padding: 6px;
+  border-radius: 14px; background: #fff; border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(28, 25, 23, 0.16);
+  display: flex; flex-direction: column; gap: 2px; font-family: system-ui, -apple-system, sans-serif;
+}
+.slash-menu.is-above { transform: translateY(-100%); }
+.slash-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 10px;
+  border: 0; border-radius: 9px; background: none; color: var(--fg); font-size: 0.9rem; text-align: left; cursor: pointer;
+}
+.slash-item.is-selected { background: rgba(194, 65, 12, 0.1); color: var(--pp-accent); font-weight: 600; }
+.slash-glyph { width: 24px; text-align: center; font-weight: 700; font-size: 0.85rem; color: var(--muted); flex: none; }
+.slash-item.is-selected .slash-glyph { color: var(--pp-accent); }
+
+/* Floating selection bubble menu (fine-pointer desktop devices). */
+.selection-menu {
+  position: absolute; z-index: 17; transform: translate(-50%, -100%);
+  display: inline-flex; align-items: center; gap: 2px; padding: 4px;
+  border-radius: 12px; background: #1c1917; color: #fff; box-shadow: 0 8px 24px rgba(28, 25, 23, 0.28);
+  font-family: system-ui, -apple-system, sans-serif;
+}
+.selection-menu.is-below { transform: translate(-50%, 0); }
+.selection-menu button {
+  min-width: 36px; min-height: 36px; padding: 0 9px; border: 0; border-radius: 8px;
+  background: none; color: #fafaf9; font-size: 0.85rem; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.selection-menu button:hover { background: rgba(255, 255, 255, 0.14); }
+.selection-menu button.is-on { background: var(--pp-accent); color: #fff; }
+.selection-menu code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+
+/* Inline chip popover for `alt` phrases (stays near the phrase and doesn't bounce the keyboard). */
+.alt-popover {
+  position: absolute; z-index: 19; width: min(340px, calc(100% - 20px)); max-height: 60%; overflow-y: auto;
+  padding: 10px 12px 6px; border-radius: 16px; background: #fff; border: 1px solid var(--line);
+  box-shadow: 0 12px 32px rgba(28, 25, 23, 0.18); font-family: system-ui, -apple-system, sans-serif;
+}
+.alt-popover.is-above { transform: translateY(-100%); }
+.alt-popover-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.alt-popover-title { font-size: 0.8rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.alt-popover-close { border: 0; background: none; color: var(--muted); font-size: 1.2rem; min-width: 36px; min-height: 36px; padding: 0; margin: -6px -6px -6px 0; cursor: pointer; }
+.alt-popover .chips { margin-bottom: 10px; gap: 6px; }
+.alt-popover .chip-main { padding: 8px 6px 8px 12px; min-height: 38px; font-size: 0.9rem; }
+.alt-popover .chip-x { padding: 8px 10px 8px 4px; min-height: 38px; }
+.alt-popover .add-row { margin-bottom: 4px; }
+.alt-popover .add-row input { padding: 8px 10px; }
+.alt-popover .alt-keep-btn { padding: 4px 0; min-height: 38px; }
 
 .sheet-root { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 .sheet-backdrop { position: absolute; inset: 0; background: rgba(28,25,23,.28); opacity: 0; transition: opacity .2s; }
@@ -98,13 +175,24 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .primary-btn.danger-btn { background: #b3261e; border-color: #b3261e; color: #fff; }
 .link-btn { border: 0; background: none; color: var(--muted); padding: 8px 0; min-height: 44px; min-width: 44px; font-size: 0.85rem; text-align: left; }
 
+.variant-sheet-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.variant-sheet-hint { font-size: 0.8rem; color: var(--muted); }
+.variant-diff-toggle {
+  border: 1px solid var(--line); border-radius: 999px; background: #fafaf9; color: var(--fg);
+  font-size: 0.78rem; padding: 4px 10px; min-height: 36px; white-space: nowrap; cursor: pointer;
+}
+.variant-diff-toggle[aria-pressed="true"] { border-color: var(--pp-accent); color: var(--pp-accent); background: rgba(194, 65, 12, 0.06); }
 .variant-sheet ul { list-style: none; margin: 0; padding: 0; }
 .variant-sheet li { display: flex; align-items: stretch; gap: 6px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
-.variant-sheet li.is-active { border-color: var(--pp-accent); }
-.variant-pick { flex: 1; display: flex; flex-direction: column; gap: 4px; text-align: left; border: 0; background: none; padding: 10px 12px; min-height: 44px; }
+.variant-sheet li.is-active { border-color: var(--pp-accent); background: rgba(194, 65, 12, 0.03); }
+.variant-pick { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-align: left; border: 0; background: none; padding: 10px 12px; min-height: 44px; }
+.variant-head { display: flex; align-items: center; gap: 6px; }
 .variant-tag { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .variant-tag.is-ai { color: var(--pp-ai); }
-.variant-text { white-space: pre-line; font-family: ui-serif, Georgia, serif; font-size: 0.98rem; color: var(--fg); }
+.variant-current { font-size: 0.68rem; font-weight: 600; color: var(--pp-accent); background: rgba(194, 65, 12, 0.1); padding: 1px 6px; border-radius: 999px; }
+.variant-text { white-space: pre-line; overflow-wrap: anywhere; font-family: ui-serif, Georgia, serif; font-size: 0.98rem; line-height: 1.45; color: var(--fg); }
+.variant-text ins.diff-add { background: rgba(22, 163, 74, 0.16); color: #14532d; text-decoration: none; border-radius: 3px; padding: 0 2px; }
+.variant-text del.diff-del { background: rgba(220, 38, 38, 0.1); color: #991b1b; text-decoration: line-through; border-radius: 3px; padding: 0 2px; }
 .variant-drop { border: 0; background: none; color: #b91c1c; padding: 0 12px; font-size: 0.85rem; }
 
 /* Preview: the published page in a sandboxed frame, with a theme switch above it. */

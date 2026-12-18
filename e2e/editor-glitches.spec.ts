@@ -42,6 +42,28 @@ test("pasted headings and quotes keep their type", async ({ device }) => {
   await expect(page.locator('.pp-block[data-block-type="quote"]', { hasText: "Pasted quote" })).toHaveCount(1)
 })
 
+test("pasted bullet and numbered lists keep their items and formatting", async ({ device }) => {
+  const page = await device()
+  await openList(page)
+  await openPost(page, "Welcome")
+  await page.locator(".pp-editor .ProseMirror").click()
+  await page.keyboard.press("ControlOrMeta+End")
+  await page.keyboard.press("Enter")
+  await page.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.setData("text/html", "<ul><li><p>First <strong>item</strong></p></li><li>Second item</li></ul><ol><li>Step one</li><li>Step two</li></ol>")
+    dt.setData("text/plain", "First item\nSecond item\nStep one\nStep two")
+    document.querySelector(".ProseMirror")!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }))
+  })
+  const bullets = page.locator('.pp-block[data-block-type="list"][data-ordered="false"]', { hasText: "First item" })
+  await expect(bullets).toHaveCount(1)
+  await expect(bullets.locator("strong")).toHaveText("item")
+  await expect(bullets.locator(".pp-marker")).toHaveText(["•", "•"])
+  const ordered = page.locator('.pp-block[data-block-type="list"][data-ordered="true"]', { hasText: "Step one" })
+  await expect(ordered).toHaveCount(1)
+  await expect(ordered.locator(".pp-marker")).toHaveText(["1.", "2."])
+})
+
 test("a sheet keeps its content while it slides away", async ({ device }) => {
   const page = await device()
   await openList(page)

@@ -23,7 +23,8 @@ export const pocketPressExtensions = (o: PocketPressExtensionOptions = {}): Arra
   VariantBlock.configure({
     ...(o.onOpenVariants ? { onOpenVariants: o.onOpenVariants } : {}),
     ...(o.onVariantLimit ? { onVariantLimit: o.onVariantLimit } : {}),
-    ...(o.onVariantChange ? { onVariantChange: o.onVariantChange } : {})
+    ...(o.onVariantChange ? { onVariantChange: o.onVariantChange } : {}),
+    ...(o.onExitTop ? { onExitTop: o.onExitTop } : {})
   }),
   HorizontalRule.extend({
     addAttributes() {

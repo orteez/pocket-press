@@ -288,4 +288,122 @@ describe("lists", () => {
     const b = docToBlocks(e.state.doc)[0]!
     expect(b.variants.map((v) => v.content.map((r) => r.text).join(""))).toEqual(["one\ntwo", "one\ntwo!"])
   })
+
+  it("Enter on an empty middle list item splits the list around a plain paragraph", () => {
+    const e = withList("one\n\ntwo", true)
+    // Position between the two hardBreaks: block starts at 0, content at 1 -> "one" (1..4), br (4..5), empty at 5, br (5..6), "two" (6..9).
+    e.commands.setTextSelection(5)
+    press(e, "Enter")
+    const out = docToBlocks(e.state.doc)
+    expect(out.map((b) => b.type)).toEqual(["list", "paragraph", "list"])
+    expect(out[0]!.variants[0]!.content).toEqual([{ text: "one" }])
+    expect(out[1]!.variants[0]!.content).toEqual([])
+    expect(out[2]!.variants[0]!.content).toEqual([{ text: "two" }])
+    expect(out[2]!.attrs?.ordered).toBe(true)
+  })
+
+  it("Backspace at the start of a heading or quote converts it back to a paragraph", () => {
+    const e = typing()
+    typeText(e, "## Section")
+    e.commands.focus("start")
+    press(e, "Backspace")
+    expect(docToBlocks(e.state.doc)[0]).toMatchObject({ type: "paragraph", variants: [{ content: [{ text: "Section" }] }] })
+    typeText(e, "")
+    e.commands.setBlockType("quote")
+    e.commands.focus("start")
+    press(e, "Backspace")
+    expect(docToBlocks(e.state.doc)[0]!.type).toBe("paragraph")
+  })
+})
+
+describe("editor UX upgrades", () => {
+  it("formats inline **bold**, *italic*, and `code` and clears the mark after", () => {
+    const e = typing()
+    typeText(e, "Make **strong** and *soft* and `mono` plain")
+    const runs = docToBlocks(e.state.doc)[0]!.variants[0]!.content
+    expect(runs).toEqual([
+      { text: "Make " },
+      { text: "strong", marks: [{ type: "bold" }] },
+      { text: " and " },
+      { text: "soft", marks: [{ type: "italic" }] },
+      { text: " and " },
+      { text: "mono", marks: [{ type: "code" }] },
+      { text: " plain" }
+    ])
+  })
+
+  it("turns --- on an empty paragraph into a divider followed by a paragraph", () => {
+    const e = typing()
+    typeText(e, "---After")
+    const out = docToBlocks(e.state.doc)
+    expect(out.map((b) => b.type)).toEqual(["divider", "paragraph"])
+    expect(out[1]!.variants[0]!.content).toEqual([{ text: "After" }])
+  })
+
+  it("inserts a divider after a non-empty paragraph via insertDivider", () => {
+    const e = typing()
+    typeText(e, "Above")
+    expect(e.commands.insertDivider()).toBe(true)
+    typeText(e, "Below")
+    const out = docToBlocks(e.state.doc)
+    expect(out.map((b) => b.type)).toEqual(["paragraph", "divider", "paragraph"])
+    expect(out[0]!.variants[0]!.content).toEqual([{ text: "Above" }])
+    expect(out[2]!.variants[0]!.content).toEqual([{ text: "Below" }])
+  })
+
+  it("parses pasted <ul> and <ol> HTML into list blocks with inline formatting", () => {
+    const e = typing()
+    const html = "<ul><li><p>First <strong>bold</strong></p></li><li>Second</li></ul><ol><li>One</li><li>Two</li></ol>"
+    e.view.pasteHTML(html)
+    const lists = docToBlocks(e.state.doc).filter((b) => b.type === "list")
+    expect(lists).toHaveLength(2)
+    expect(lists[0]!.attrs?.ordered).not.toBe(true)
+    expect(lists[0]!.variants[0]!.content).toEqual([
+      { text: "First " },
+      { text: "bold", marks: [{ type: "bold" }] },
+      { text: "\nSecond" }
+    ])
+    expect(lists[1]!.attrs?.ordered).toBe(true)
+    expect(lists[1]!.variants[0]!.content).toEqual([{ text: "One\nTwo" }])
+  })
+
+  it("does not rebuild variant meta DOM nodes on every keystroke", () => {
+    const e = make()
+    const blockEl = e.view.dom.querySelector('.pp-block[data-block-id="b2"]')!
+    const pillBefore = blockEl.querySelector(".pp-pill")!
+    const pos = posOf(e, "b2")
+    e.commands.setTextSelection(pos + 6)
+    typeText(e, " typing")
+    expect(blockEl.querySelector(".pp-pill")).toBe(pillBefore)
+  })
+
+  it("does not hijack plain Alt+ArrowLeft/Right (macOS word navigation)", () => {
+    const e = make()
+    const pos = posOf(e, "b2")
+    e.commands.setTextSelection(pos + 2)
+    e.view.someProp("handleKeyDown", (f) => f(e.view, new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true })))
+    expect(e.state.doc.nodeAt(posOf(e, "b2"))!.attrs.activeId).toBe("p1")
+    e.view.someProp("handleKeyDown", (f) => f(e.view, new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, ctrlKey: true })))
+    expect(e.state.doc.nodeAt(posOf(e, "b2"))!.attrs.activeId).toBe("p2")
+  })
+
+  it("calls onExitTop on ArrowUp at the top of the document", () => {
+    let exited = 0
+    editor = new Editor({
+      extensions: pocketPressExtensions({ onExitTop: () => { exited++ } }),
+      content: blocksToDoc(emptyDoc())
+    })
+    editor.commands.focus("start")
+    editor.view.someProp("handleKeyDown", (f) => f(editor!.view, new KeyboardEvent("keydown", { key: "ArrowUp" })))
+    expect(exited).toBe(1)
+  })
+
+  it("preserves a clamped caret offset inside the block when cycling variants", () => {
+    const e = make()
+    const pos = posOf(e, "b2")
+    e.commands.setTextSelection(pos + 4) // offset 3 in "First"
+    e.commands.cycleVariant(1, pos)
+    const nextPos = posOf(e, "b2")
+    expect(e.state.selection.from).toBe(nextPos + 4) // offset 3 in "Second"
+  })
 })

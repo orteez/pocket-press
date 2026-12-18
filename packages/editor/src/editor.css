@@ -1,47 +1,98 @@
 /* Editor-only styles. Public blog pages never load this. */
 .pp-editor .ProseMirror { outline: none; padding-bottom: 40vh; }
-.pp-editor .ProseMirror > * + * { margin-top: 0.15em; }
+.pp-editor .ProseMirror > * + * { margin-top: 0.2em; }
 
 .pp-block {
   position: relative;
   touch-action: pan-y; /* vertical scroll stays native; horizontal moves are ours */
   border-radius: 10px;
   margin: 0 -10px;
-  padding: 4px 10px;
-  clip-path: inset(-40px 0); /* the sliding card is clipped sideways; the pill below may hang out (overflow-x: clip cuts it on iOS) */
+  padding: 5px 10px;
+  overflow: hidden;
   -webkit-tap-highlight-color: transparent;
 }
+/* Reserve clean in-block room for the version pill so it never overlaps the next paragraph. */
+.pp-block.pp-has-variants,
+.pp-block.pp-conflict {
+  padding-bottom: 38px;
+}
 /* A compositor layer per block makes every Enter (a new block) and layout pay for the whole post: promote only the card being swiped. */
-.pp-block.pp-swiping .pp-track { will-change: transform; }
+.pp-block.pp-swiping .pp-track,
+.pp-block.pp-swiping .pp-peek { will-change: transform, opacity; }
 .pp-block .pp-content { margin: 0; }
 .pp-block[data-block-type="paragraph"] .pp-content { font-size: 1.0625rem; line-height: 1.6; }
-.pp-block[data-block-type="heading"] h2.pp-content { font-size: 1.5rem; line-height: 1.25; font-weight: 700; }
-.pp-block[data-block-type="heading"] h3.pp-content { font-size: 1.2rem; line-height: 1.3; font-weight: 700; }
+.pp-block[data-block-type="heading"] h2.pp-content { font-size: 1.5rem; line-height: 1.25; font-weight: 700; margin-top: 0.4em; }
+.pp-block[data-block-type="heading"] h3.pp-content { font-size: 1.2rem; line-height: 1.3; font-weight: 700; margin-top: 0.3em; }
 .pp-block[data-block-type="quote"] .pp-content {
   border-left: 3px solid var(--pp-accent, #c2410c); padding-left: 0.85em; font-style: italic; color: var(--pp-muted, #57534e);
+}
+.pp-block .pp-content code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  background: rgba(28, 25, 23, 0.06);
+  border: 1px solid rgba(28, 25, 23, 0.08);
+  border-radius: 5px;
+  padding: 0.08em 0.32em;
+}
+.pp-block .pp-content a {
+  color: var(--pp-accent, #c2410c);
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
 }
 .pp-block.pp-conflict { box-shadow: inset 0 0 0 1.5px var(--pp-warn, #d97706); }
 .pp-block.pp-swiping { user-select: none; -webkit-user-select: none; }
 
-/* Versions stay out of the way: no tint, no extra row. A faint pager sits in the left margin
-   (dots, violet for AI) and a small pill floats under the block only while the caret is in it. */
+/* Incoming version card peeking in beside the current card while touch-swiping. */
+.pp-peek {
+  position: absolute;
+  inset: 5px 10px 38px 10px;
+  pointer-events: none;
+  opacity: 0;
+  overflow: hidden;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--pp-muted, #78716c);
+}
+.pp-peek.is-visible { display: flex; }
+.pp-peek-tag {
+  font: 600 0.7rem/1.2 system-ui, -apple-system, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pp-muted, #78716c);
+}
+.pp-peek-tag.is-ai { color: var(--pp-ai, #7c3aed); }
+.pp-peek-text {
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: var(--fg, #1c1917);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Versions stay out of the way: a faint pager in the left margin (dots, violet for AI) and a small
+   pill tucked cleanly into the block's bottom space while focused, hovered, swiping, or conflicted. */
 .pp-meta { position: absolute; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
 .pp-meta:empty { display: none; }
 .pp-meta button { font: inherit; border: 0; background: none; color: var(--pp-muted, #78716c); cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.pp-pager { position: absolute; left: 0; top: 0; bottom: 0; width: 14px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; padding: 0; pointer-events: auto; }
+.pp-pager { position: absolute; left: 0; top: 4px; bottom: 38px; width: 14px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; padding: 0; pointer-events: auto; }
 .pp-pager::before { content: ""; position: absolute; inset: -4px -10px; } /* a finger-sized target around the dots */
 .pp-dot { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.28; }
 .pp-dot.is-ai { background: var(--pp-ai, #7c3aed); opacity: 0.55; }
 .pp-dot.is-active { opacity: 1; transform: scale(1.3); }
 .pp-pill {
-  position: absolute; right: 8px; bottom: -30px; z-index: 3; height: 34px; display: inline-flex; align-items: center;
-  border-radius: 17px; background: var(--pp-pill-bg, #fff); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.16);
+  position: absolute; right: 8px; bottom: 2px; z-index: 3; height: 34px; display: inline-flex; align-items: center;
+  border-radius: 17px; background: var(--pp-pill-bg, #fff); border: 1px solid rgba(28, 25, 23, 0.08);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
   opacity: 0; visibility: hidden; transition: opacity 90ms; pointer-events: auto;
 }
-.pp-block:focus-within .pp-pill, .pp-block.pp-swiping .pp-pill, .pp-block.pp-conflict .pp-pill { opacity: 1; visibility: visible; }
+.pp-block.pp-focused .pp-pill, .pp-block:focus-within .pp-pill, .pp-block.pp-swiping .pp-pill, .pp-block.pp-conflict .pp-pill { opacity: 1; visibility: visible; }
 @media (hover: hover) { .pp-block:hover .pp-pill { opacity: 1; visibility: visible; } }
-.pp-nav { font-size: 1.05rem; line-height: 1; padding: 0 12px; min-width: 40px; height: 34px; }
-.pp-label { font-size: 0.72rem; padding: 0 2px; height: 34px; }
+.pp-nav { font-size: 1.05rem; line-height: 1; padding: 0 12px; min-width: 36px; height: 34px; }
+.pp-label { font-size: 0.72rem; font-family: system-ui, -apple-system, sans-serif; padding: 0 4px; height: 34px; }
 .pp-pill.is-ai .pp-label-text { color: var(--pp-ai, #7c3aed); }
 .pp-pill.is-stale .pp-label-text { text-decoration: line-through; }
 
@@ -49,13 +100,13 @@
   border-bottom: 1.5px dotted rgba(124, 58, 237, 0.55);
   cursor: pointer;
 }
-.pp-block:focus-within .pp-alt, .pp-alt:hover { background: var(--pp-alt-bg, rgba(124, 58, 237, 0.1)); border-radius: 3px; }
+.pp-block.pp-focused .pp-alt, .pp-block:focus-within .pp-alt, .pp-alt:hover { background: var(--pp-alt-bg, rgba(124, 58, 237, 0.1)); border-radius: 3px; }
 
-.pp-editor hr { border: 0; border-top: 1px solid var(--pp-rule, #e7e5e4); margin: 1.25em 0; }
-.pp-editor hr.ProseMirror-selectednode { border-top-color: var(--pp-accent, #c2410c); }
+.pp-editor hr { border: 0; border-top: 1px solid var(--pp-rule, #d6d3d1); margin: 1.25em 0; }
+.pp-editor hr.ProseMirror-selectednode { border-top: 2px solid var(--pp-accent, #c2410c); }
 /* Placeholder decorations land on the node view's outer element. */
 .pp-editor .pp-block.is-empty::before {
-  content: attr(data-placeholder); position: absolute; left: 10px; top: 4px;
+  content: attr(data-placeholder); position: absolute; left: 10px; top: 5px;
   color: #a8a29e; pointer-events: none; font-size: 1.0625rem; line-height: 1.6;
 }
 
