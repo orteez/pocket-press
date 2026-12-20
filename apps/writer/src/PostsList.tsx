@@ -126,6 +126,21 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
   /** Published posts by id, when the server could be asked. */
   const [published, setPublished] = useState<ReadonlyMap<string, Publication>>(new Map())
   const connection = status.connection
+  const [devTools, setDevTools] = useState(false)
+  const [seedNote, setSeedNote] = useState<string | null>(null)
+  useEffect(() => {
+    api.status().then((s) => setDevTools(s.devTools === true), () => {})
+  }, [])
+  /** Dev tools only: add the sample posts on the server, then pull them down. */
+  const seed = async () => {
+    try {
+      const { created } = await api.seedSamplePosts()
+      setSeedNote(created === 0 ? "You already have every sample post." : `Added ${created} sample post${created === 1 ? "" : "s"}.`)
+      await engine.syncNow()
+    } catch {
+      setSeedNote("Couldn't add sample posts. Is the server running with DEV_TOOLS=1?")
+    }
+  }
 
   useEffect(() => {
     const refresh = () => void store.list().then((r) => { writeRows(r); setRows(r) })
@@ -276,6 +291,13 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
         )}
         {!archive && archivedCount > 0 && (
           <button type="button" className="link-btn archived-link" onClick={() => setArchive(true)}>Archived ({archivedCount})</button>
+        )}
+        {devTools && !archive && (
+          <div className="dev-tools posts-dev">
+            <h2>Local testing</h2>
+            <button type="button" className="secondary-btn" onClick={() => void seed()}>Add sample posts</button>
+            {seedNote && <p>{seedNote}</p>}
+          </div>
         )}
         <footer className="account">
           <button type="button" className="account-email account-link" onClick={onAccount}>Signed in as {email}</button>

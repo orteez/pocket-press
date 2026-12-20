@@ -29,6 +29,8 @@ declare module "@tiptap/core" {
       /** Add a variant (default: a copy of the current text, so the writer can edit it) and switch to it. */
       addVariant: (init?: { content?: Array<TextRun>; source?: "human" | "ai"; mode?: AiMode; activate?: boolean }, pos?: number) => ReturnType
       dropVariant: (variantId: string, pos?: number) => ReturnType
+      /** Put a dropped variant back where it was (undo for `dropVariant`), active again if it was. */
+      restoreVariant: (variant: Variant, index: number, activate: boolean, pos?: number) => ReturnType
       /** Enter in a list: next item, split on empty middle item, or leave on empty last item. False elsewhere. */
       listEnter: () => ReturnType
       /** Backspace at the very start of a list/heading/quote: turn it back into a paragraph. False elsewhere. */
@@ -204,6 +206,25 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
             switchTo(tr, p, rest, rest[Math.min(i, rest.length - 1)]!.id)
           } else {
             tr.setNodeMarkup(p, undefined, { ...a, variants: rest, rev: a.rev + 1 })
+            tr.setMeta(INTERNAL, true)
+          }
+        }
+        return true
+      },
+      restoreVariant: (variant, index, activate, pos) => ({ state, tr, dispatch }) => {
+        const p = blockPos(state, pos)
+        if (p === null) return false
+        const node = state.doc.nodeAt(p)!
+        const variants = liveVariants(node)
+        if (variants.length >= MAX_VARIANTS || variants.some((v) => v.id === variant.id)) return false
+        if (dispatch) {
+          const all = [...variants]
+          all.splice(Math.max(0, Math.min(index, all.length)), 0, variant)
+          if (activate) {
+            switchTo(tr, p, all, variant.id)
+          } else {
+            const a = node.attrs as VariantBlockAttrs
+            tr.setNodeMarkup(p, undefined, { ...a, variants: all, rev: a.rev + 1 })
             tr.setMeta(INTERNAL, true)
           }
         }

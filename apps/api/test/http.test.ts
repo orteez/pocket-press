@@ -297,3 +297,53 @@ describe("fragments", () => {
     expect((await call("PUT", "/api/fragments/f1", { cookie, body: frag("x".repeat(10_001)) })).status).toBe(400)
   })
 })
+
+describe("dev tools", () => {
+  it("are off unless DEV_TOOLS is set: 404, and status says so", async () => {
+    const { call } = makeApp()
+    expect(await (await call("GET", "/api/status")).json()).toMatchObject({ devTools: false })
+    const res = await call("POST", "/api/dev/sign-in", { body: {} })
+    expect(res.status).toBe(404)
+    expect(res.headers.get("set-cookie")).toBeNull()
+  })
+
+  it("stay off with a real mailer even if DEV_TOOLS is set", async () => {
+    const mailer = Layer.succeed(Mailer, Mailer.of({ kind: "email", sendSignInLink: () => Effect.void }))
+    const { call } = makeApp({ DEV_TOOLS: "1", PUBLIC_URL: "https://pp.test" }, mailer)
+    expect(await (await call("GET", "/api/status")).json()).toMatchObject({ devTools: false })
+    expect((await call("POST", "/api/dev/sign-in", { body: {} })).status).toBe(404)
+  })
+
+  it("sign in without a link, as the default test writer or a given email", async () => {
+    const { call } = makeApp({ DEV_TOOLS: "1" })
+    expect(await (await call("GET", "/api/status")).json()).toMatchObject({ devTools: true })
+    const res = await call("POST", "/api/dev/sign-in", { body: {} })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ email: "dev@pocketpress.test" })
+    const cookie = res.headers.get("set-cookie")!.split(";")[0]!
+    expect(await (await call("GET", "/api/auth/me", { cookie })).json()).toMatchObject({ email: "dev@pocketpress.test" })
+
+    const other = await call("POST", "/api/dev/sign-in", { body: { email: "Someone@Example.com" } })
+    expect(await other.json()).toMatchObject({ email: "someone@example.com" })
+  })
+
+  it("seed sample posts once per writer, and only for that writer", async () => {
+    const { call, signIn } = makeApp({ DEV_TOOLS: "1" })
+    const res = await call("POST", "/api/dev/sign-in", { body: { seed: true } })
+    const cookie = res.headers.get("set-cookie")!.split(";")[0]!
+    const posts = (await (await call("GET", "/api/posts", { cookie })).json()) as Array<{ title: string }>
+    expect(posts.length).toBeGreaterThanOrEqual(4)
+    expect(posts.map((p) => p.title)).toContain("Notes from the 7:42")
+
+    const again = await call("POST", "/api/dev/seed", { cookie })
+    expect(await again.json()).toEqual({ created: 0, skipped: posts.length })
+
+    const someoneElse = await signIn("other@example.com")
+    expect(await (await call("GET", "/api/posts", { cookie: someoneElse })).json()).toEqual([])
+    expect(await (await call("POST", "/api/dev/seed", { cookie: someoneElse })).json()).toEqual({ created: posts.length, skipped: 0 })
+  })
+
+  it("seeding needs a session", async () => {
+    expect((await makeApp({ DEV_TOOLS: "1" }).call("POST", "/api/dev/seed")).status).toBe(401)
+  })
+})

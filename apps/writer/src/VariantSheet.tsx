@@ -3,6 +3,7 @@ import { useEditorState } from "@tiptap/react"
 import { variantNodeToBlock } from "@pocketpress/editor"
 import { MAX_VARIANTS, plainText, type Variant } from "@pocketpress/schema"
 import { useState } from "react"
+import { undoable } from "./Toast.tsx"
 import { diffWords } from "./wordDiff.ts"
 
 export const findBlockPos = (editor: Editor, blockId: string): number | null => {
@@ -51,12 +52,29 @@ export const VariantSheet = ({ editor, blockId, limit, onDone }: {
   const drop = (id: string) => {
     const p = findBlockPos(editor, blockId)
     if (p === null) return
-    editor.commands.dropVariant(id, p)
     if (limit) {
+      editor.commands.dropVariant(id, p)
       // Room made: finish what the writer was trying to do.
       editor.commands.addVariant({}, findBlockPos(editor, blockId) ?? undefined)
       onDone()
+      return
     }
+    const index = block.variants.findIndex((v) => v.id === id)
+    const variant = block.variants[index]
+    if (!variant || !editor.commands.dropVariant(id, p)) return
+    const wasActive = variant.id === block.activeId
+    undoable({
+      key: `version:${blockId}:${id}`,
+      message: `Deleted “${label(variant, index)}” version`,
+      // The toast lives above the sheet, so Undo still works after the sheet closes.
+      undo: () => {
+        if (editor.isDestroyed) return
+        const at = findBlockPos(editor, blockId)
+        if (at !== null) editor.commands.restoreVariant(variant, index, wasActive, at)
+      },
+      // Nothing to commit (the delete already happened), but leaving the post must take the toast down.
+      commit: () => {}
+    })
   }
 
   return (
@@ -102,7 +120,7 @@ export const VariantSheet = ({ editor, blockId, limit, onDone }: {
                 </span>
               </button>
               {block.variants.length > 1 && (
-                <button type="button" className="variant-drop" aria-label="Delete this version" onClick={() => drop(v.id)}>
+                <button type="button" className="variant-drop" aria-label={`Delete version: ${label(v, i)}`} onClick={() => drop(v.id)}>
                   Delete
                 </button>
               )}

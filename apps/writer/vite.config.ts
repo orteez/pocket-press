@@ -9,6 +9,11 @@ export default defineConfig({
     // `--host` exposes the dev server on the LAN so it can be opened on a real phone.
     port: 5173,
     // The API (apps/api) runs separately in dev; in production it serves this app itself.
-    proxy: { "/api": "http://localhost:8787", "/mcp": "http://localhost:8787" }
+    // Keep the browser's Host header (no changeOrigin): the API builds sign-in links from it,
+    // so they must point back here, not at :8787.
+    proxy: {
+      "/api": { target: "http://localhost:8787", changeOrigin: false },
+      "/mcp": { target: "http://localhost:8787", changeOrigin: false }
+    }
   }
 })

@@ -13,6 +13,7 @@ import { Moderation } from "./Moderation.ts"
 import { PostStore } from "./PostStore.ts"
 import { exportLimiter, publishLimiter } from "./rateLimit.ts"
 import { Publishing, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
+import { DevHandlers, DevTools } from "./dev.ts"
 
 const startedAt = new Date().toISOString()
 
@@ -22,8 +23,9 @@ const SystemHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const store = yield* PostStore
     const signUps = yield* SignUps
+    const { enabled: devTools } = yield* DevTools
     return handlers.handleAll({
-      status: () => enabledProviders.pipe(Effect.map((signIn) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode })))
+      status: () => enabledProviders.pipe(Effect.map((signIn) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, devTools })))
     })
   })
 )
@@ -302,8 +304,8 @@ const PublishingHandlers = HttpApiBuilder.group(
 /** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts and a Mailer. */
 export const ApiRoutes = Layer.mergeAll(
   HttpApiBuilder.layer(PocketPressApi).pipe(
-    Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers]),
-    Layer.provide(AuthenticationLive)
+    Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, DevHandlers]),
+    Layer.provide([AuthenticationLive, DevTools.layerFromEnv])
   ),
   SecurityMiddleware
 )

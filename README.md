@@ -16,7 +16,7 @@ Each writer owns their space: a custom domain, full export, and their own subscr
 
 ```sh
 pnpm install
-pnpm dev        # writer on http://localhost:5173 (also on your LAN) + API on :8787
+pnpm dev        # writer on http://localhost:5173 (also on your LAN) + API on :8787, with dev tools on
 pnpm test       # unit and API tests (Vitest)
 pnpm test:e2e   # end-to-end tests: real server + built writer in Chromium, phone-sized
 pnpm typecheck
