@@ -47,3 +47,11 @@ The owner accepted the sizes with passkeys, the zip export and the spam checks i
 | Startup JS | 154,554 | 156,163 |
 | All JS | 302,631 | 313,200 |
 | CSS | 6,620 | 8,049 |
+
+## 2026-12-22: CSS trimmed
+
+Image blocks and Editor's read had taken CSS to 8,197 bytes, 13 under the limit (baseline plus 2%). It is now 8,018, with the same look. Baseline not rewritten.
+
+- `button` and `ul` are reset once, at the top of `app.css`. Don't repeat `border: 0; background: none` or `list-style: none; margin: 0; padding: 0`.
+- The slash menu and the block picker share their rules, as do other identical pairs.
+- `-apple-system` is gone from font lists (`system-ui` covers it), and so are colour fallbacks in `editor.css` for variables the app always defines.
