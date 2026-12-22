@@ -478,4 +478,5 @@ Step 3 of [`adr/0001`](adr/0001-ai-writing-help.md), with `POST /api/ai/fix` fro
 - **Not offered for quote blocks**, which are usually someone else's words.
 - **What the checks can't see:** a swap of one short word for another that changes the meaning ("big" to "huge"), a respelled name, a quotation in straight single quotes, code that isn't marked as code, and negation outside English. The writer sees every change before it is used.
 - **Low effort.** No paid call was made, so how well the real model proofreads, and what it costs, are unmeasured, and the blind test the ADR wants before shipping hasn't been run.
+- **Size:** `packages/schema` is marked `sideEffects: false`, so the rules ship with the editor and not in the first load (which grows about 0.1 kB; the editor about 2.3 kB, gzipped).
 - **Left out:** fixing a whole post at once, picking fixes one by one, and counting which are kept.
