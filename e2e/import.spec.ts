@@ -56,7 +56,6 @@ test("the app's own export comes back: a deleted post returns, and one that's st
   const lost = before.find((p) => p.title === "Lost and found")!
   const welcome = before.find((p) => p.title === "Welcome to PocketPress")!
   await openList(a)
-  await openPost(a, "Lost and found")
   await api(`/posts/${lost.postId}`, { method: "DELETE" })
   await expect.poll(async () => {
     await openList(a)

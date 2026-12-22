@@ -17,8 +17,8 @@ export const ImportPanel = ({ onImported }: { onImported: () => void }) => {
   const [report, setReport] = useState(() => reports.get(store))
   const [progress, setProgress] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  /** Imported posts the server doesn't have yet. */
-  const [waiting, setWaiting] = useState(0)
+  /** Imported posts the server doesn't have yet: all of them, until this device's copy says otherwise. */
+  const [waiting, setWaiting] = useState(report?.posts.length ?? 0)
 
   useEffect(() => {
     if (!report) return
@@ -47,6 +47,7 @@ export const ImportPanel = ({ onImported }: { onImported: () => void }) => {
     try {
       const next = await importFiles(store, files, (done, total) => setProgress(`Reading ${done.toLocaleString()} of ${total.toLocaleString()}…`))
       reports.set(store, next)
+      setWaiting(next.posts.length)
       setReport(next)
       onImported()
       engine.kick()
