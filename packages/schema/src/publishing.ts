@@ -186,6 +186,26 @@ export class DraftChanged extends Schema.TaggedError<DraftChanged>()(
   { httpApiStatus: 409 }
 ) {}
 
+/**
+ * New accounts (README §9) are held to a few limits, so one spam wave can't get the shared blog
+ * domain blocklisted. They're server rules; the numbers live here for the messages and tests.
+ */
+export const NEW_ACCOUNT_DAYS = 14
+/** Posts a new account can put on its blog for the first time in any 24 hours. Updates don't count. */
+export const NEW_ACCOUNT_POSTS_PER_DAY = 5
+/** Outbound links a new account's post can hold. */
+export const NEW_ACCOUNT_MAX_LINKS = 5
+
+/** The spam checks refused this. `message` is written for the writer. */
+export class PublishRefused extends Schema.TaggedError<PublishRefused>()(
+  "PublishRefused",
+  {
+    reason: Schema.Literals(["too-many-posts", "too-many-links", "link-density", "blocked-domain", "shortener"]),
+    message: Schema.String
+  },
+  { httpApiStatus: 422 }
+) {}
+
 export class NothingToPublish extends Schema.TaggedError<NothingToPublish>()(
   "NothingToPublish",
   { message: Schema.String },
@@ -199,7 +219,7 @@ export class PublishingApi extends HttpApiGroup.make("publishing")
     HttpApiEndpoint.put("saveBlog", "/blog", {
       payload: BlogSettings,
       success: Blog,
-      error: [HandleTaken, HandleReserved]
+      error: [HandleTaken, HandleReserved, PublishRefused]
     }),
     /** Every published post of the writer's. */
     HttpApiEndpoint.get("listPublished", "/published", { success: Schema.Array(Publication) }),
@@ -207,19 +227,19 @@ export class PublishingApi extends HttpApiGroup.make("publishing")
       params: { postId: Schema.String },
       payload: PublishRequest,
       success: Publication,
-      error: [PostNotFound, BlogNotSetUp, DraftChanged, NothingToPublish, SeriesNotFound, SlowDown]
+      error: [PostNotFound, BlogNotSetUp, DraftChanged, NothingToPublish, SeriesNotFound, PublishRefused, SlowDown]
     }),
     HttpApiEndpoint.get("listSeries", "/series", { success: Schema.Array(Series) }),
     HttpApiEndpoint.post("createSeries", "/series", {
       payload: SeriesSettings,
       success: Series,
-      error: [BlogNotSetUp, TooManySeries]
+      error: [BlogNotSetUp, TooManySeries, PublishRefused]
     }),
     HttpApiEndpoint.put("saveSeries", "/series/:seriesId", {
       params: { seriesId: Schema.String },
       payload: SeriesSettings,
       success: Series,
-      error: SeriesNotFound
+      error: [SeriesNotFound, PublishRefused]
     }),
     /** Delete a series. Its posts stay published, just not in a series. */
     HttpApiEndpoint.delete("deleteSeries", "/series/:seriesId", {

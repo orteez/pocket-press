@@ -103,6 +103,11 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   );
   create index passkey_challenges_expires on passkey_challenges (expires_at);
   create index passkey_challenges_user on passkey_challenges (user_id);
+  `,
+  // First-time publishes by new accounts. Kept apart from publications, which go when a post is deleted.
+  `
+  create table first_publishes (user_id text not null, at text not null);
+  create index first_publishes_user on first_publishes (user_id, at);
   `
 ]
 

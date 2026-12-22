@@ -1,4 +1,4 @@
-import { MAX_ACCOUNT_BYTES, MAX_FRAGMENTS_PER_ACCOUNT, MAX_POSTS_PER_ACCOUNT, MAX_POST_BYTES, MAX_REVISIONS_PER_POST, type Block } from "@pocketpress/schema"
+import { MAX_ACCOUNT_BYTES, MAX_FRAGMENTS_PER_ACCOUNT, MAX_POSTS_PER_ACCOUNT, MAX_POST_BYTES, MAX_REVISIONS_PER_POST, NEW_ACCOUNT_POSTS_PER_DAY, type Block } from "@pocketpress/schema"
 import { ConfigProvider, Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { afterEach, describe, expect, it } from "vitest"
@@ -190,4 +190,49 @@ describe("makeLimiter", () => {
     expect(l.take("b", 2)).toBe(0)
     expect(l.take("a", 1001)).toBe(0)
   })
+})
+
+describe("a brand-new account used for spam", () => {
+  it("cannot get more than a day's posts onto the web by publishing them all at once", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("spam@x.test")
+    expect((await call("PUT", "/api/blog", { cookie, body: { handle: "spammy", title: "S", description: "", themeId: "paper" } })).status).toBe(200)
+    const versions: Array<number> = []
+    for (let i = 0; i < 12; i++) {
+      const res = await call("POST", `/api/posts/s${i}/sync`, { cookie, body: sync([{ ...block(`sb${i}`, "Buy now") }], `Offer ${i}`) })
+      versions.push(((await res.json()) as { post: { version: number } }).post.version)
+    }
+    const statuses = await Promise.all(versions.map((v, i) =>
+      call("POST", `/api/posts/s${i}/publish`, { cookie, body: { expectedVersion: v, themeId: null } }).then((r) => r.status)))
+    expect(statuses.filter((s) => s === 200)).toHaveLength(NEW_ACCOUNT_POSTS_PER_DAY)
+    expect(statuses.filter((s) => s === 422)).toHaveLength(12 - NEW_ACCOUNT_POSTS_PER_DAY)
+  })
+
+  it("cannot free up the day's posts by deleting the ones already published", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("churn@x.test")
+    expect((await call("PUT", "/api/blog", { cookie, body: { handle: "churn", title: "S", description: "", themeId: "paper" } })).status).toBe(200)
+    const publish = async (i: number) => {
+      const res = await call("POST", `/api/posts/c${i}/sync`, { cookie, body: sync([block(`cb${i}`, "Buy now")], `Offer ${i}`) })
+      const { post } = (await res.json()) as { post: { version: number } }
+      return (await call("POST", `/api/posts/c${i}/publish`, { cookie, body: { expectedVersion: post.version, themeId: null } })).status
+    }
+    for (let i = 0; i < NEW_ACCOUNT_POSTS_PER_DAY; i++) {
+      expect(await publish(i)).toBe(200)
+      expect((await call("DELETE", `/api/posts/c${i}`, { cookie })).status).toBe(204)
+    }
+    expect(await publish(NEW_ACCOUNT_POSTS_PER_DAY)).toBe(422)
+  })
+
+  it("cannot stall the server with a post built to be slow to scan", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("slow@x.test")
+    expect((await call("PUT", "/api/blog", { cookie, body: { handle: "slow", title: "S", description: "", themeId: "paper" } })).status).toBe(200)
+    const nasty = ["a".repeat(99_000), "a.".repeat(49_000), "www.".repeat(24_000), `${".".repeat(99_000)}a`]
+    const res = await call("POST", "/api/posts/n/sync", { cookie, body: sync(nasty.map((text, i) => block(`n${i}`, text))) })
+    const { post } = (await res.json()) as { post: { version: number } }
+    const started = Date.now()
+    expect((await call("POST", "/api/posts/n/publish", { cookie, body: { expectedVersion: post.version, themeId: null } })).status).toBeLessThan(500)
+    expect(Date.now() - started).toBeLessThan(3000)
+  }, 20_000)
 })
