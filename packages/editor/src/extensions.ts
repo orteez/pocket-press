@@ -10,6 +10,7 @@ import Text from "@tiptap/extension-text"
 import { Placeholder } from "@tiptap/extensions/placeholder"
 import { UndoRedo } from "@tiptap/extensions/undo-redo"
 import { TypingShortcuts } from "./shortcuts.ts"
+import { KeptBlock } from "./kept-block.ts"
 import { AltMark, type AltMarkOptions } from "./alt-mark.ts"
 import { VariantBlock, type VariantBlockOptions } from "./variant-block.ts"
 
@@ -17,9 +18,9 @@ export interface PocketPressExtensionOptions extends Partial<VariantBlockOptions
   placeholder?: string
 }
 
-/** The full editor schema: a post is a list of variant blocks and dividers. */
+/** The full editor schema: a post is a list of variant blocks, dividers and kept (uneditable) blocks. */
 export const pocketPressExtensions = (o: PocketPressExtensionOptions = {}): Array<AnyExtension> => [
-  Document.extend({ content: "(variantBlock | horizontalRule)+" }),
+  Document.extend({ content: "(variantBlock | horizontalRule | keptBlock)+" }),
   Text,
   VariantBlock.configure({
     ...(o.onOpenVariants ? { onOpenVariants: o.onOpenVariants } : {}),
@@ -29,9 +30,10 @@ export const pocketPressExtensions = (o: PocketPressExtensionOptions = {}): Arra
   }),
   HorizontalRule.extend({
     addAttributes() {
-      return { blockId: { default: null, rendered: false } }
+      return { blockId: { default: null, rendered: false }, blockAttrs: { default: null, rendered: false } }
     }
   }),
+  KeptBlock,
   HardBreak,
   Bold,
   Italic,

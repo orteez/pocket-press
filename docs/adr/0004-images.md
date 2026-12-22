@@ -11,7 +11,7 @@
 ## What's there now
 
 - `image` is a block type, and the renderer draws it from `attrs.src` and `attrs.alt` with the block's text as the caption. The spam check counts outside images as links.
-- **The editor doesn't know images.** It turns an image block into a paragraph and drops its `attrs`. If an image reached today's app, opening and editing the post would destroy it.
+- **The editor keeps images but can't edit them** (step 1, done: see Keeping blocks the editor can't edit in `decisions.md`). App versions from before it destroy an image they open and edit.
 
 ## Proposal
 

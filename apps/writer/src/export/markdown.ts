@@ -262,6 +262,14 @@ const prose = (runs: ReadonlyArray<TextRun>): Array<string> => {
 const oneLine = (runs: ReadonlyArray<TextRun>): string =>
   inline(runs.map((r) => ({ ...r, text: r.text.replace(/\s*\n\s*/g, " ") }))).replace(/(^|\s)(#+)$/, "$1\\$2")
 
+/** An image block's picture, or nothing when it has no address a page would show. */
+const imageOf = (attrs: Block["attrs"]): string => {
+  const src = typeof attrs?.["src"] === "string" ? safeHref(attrs["src"]) : null
+  if (!src || !/^(https?:|\/)/i.test(src)) return ""
+  const alt = typeof attrs?.["alt"] === "string" ? attrs["alt"].replace(/\s+/g, " ").trim() : ""
+  return `![${escapeText(alt)}](${linkTarget(src)})`
+}
+
 /** The blocks of a post. */
 const bodyOf = (blocks: ReadonlyArray<Block>): Array<string> => {
   const out: Array<string> = []
@@ -282,6 +290,11 @@ const bodyOf = (blocks: ReadonlyArray<Block>): Array<string> => {
       out.push(items.map((item, i) => `${ordered ? `${i + 1}${other ? ")" : "."}` : other ? "*" : "-"} ${item}`).join("\n"))
       list = { ordered, other }
       continue
+    }
+    const image = b.type === "image" ? imageOf(b.attrs) : ""
+    if (image) {
+      out.push(image)
+      list = null
     }
     let text: string
     if (b.type === "heading") {

@@ -17,6 +17,8 @@ export interface VariantBlockAttrs {
   activeId: string | null
   rev: number
   conflict: boolean
+  /** The block's attrs as they arrived, so ones this editor doesn't know go back unchanged. */
+  blockAttrs: Block["attrs"] | null
 }
 
 const markToJson = (m: Mark): { type: string; attrs?: Record<string, unknown> } => {
@@ -100,24 +102,29 @@ export const nodeToRuns = (node: PMNode): Array<TextRun> => {
   return mergeRuns(runs)
 }
 
-const toTextBlockType = (t: BlockType): TextBlockType =>
-  t === "heading" || t === "quote" || t === "list" ? t : "paragraph"
+const isTextType = (t: BlockType): t is TextBlockType =>
+  t === "paragraph" || t === "heading" || t === "quote" || t === "list"
+
+/** Block types the editor keeps untouched and can't edit: images, and any type it doesn't know. */
+export const isKeptType = (t: BlockType): boolean => !isTextType(t) && t !== "divider"
 
 /** Post blocks -> Tiptap document JSON. */
 export const blocksToDoc = (blocks: ReadonlyArray<Block>): JSONContent => ({
   type: "doc",
   content: blocks.map((b): JSONContent => {
-    if (b.type === "divider") return { type: "horizontalRule", attrs: { blockId: b.id } }
+    if (b.type === "divider") return { type: "horizontalRule", attrs: { blockId: b.id, blockAttrs: b.attrs ?? null } }
+    if (!isTextType(b.type)) return { type: "keptBlock", attrs: { blockId: b.id, block: b } }
     const active = b.variants.find((v) => v.id === b.activeId) ?? b.variants[0]!
     const attrs: VariantBlockAttrs = {
       blockId: b.id,
-      blockType: toTextBlockType(b.type),
+      blockType: b.type,
       level: typeof b.attrs?.level === "number" ? b.attrs.level : 2,
       ordered: b.attrs?.ordered === true,
       variants: b.variants.map((v) => ({ ...v })),
       activeId: active.id,
       rev: b.rev,
-      conflict: b.conflict ?? false
+      conflict: b.conflict ?? false,
+      blockAttrs: b.attrs ?? null
     }
     const content = runsToContent(active.content)
     return content.length > 0 ? { type: "variantBlock", attrs, content } : { type: "variantBlock", attrs }
@@ -132,7 +139,12 @@ export const docToBlocks = (doc: PMNode): Array<Block> => {
       const id = (node.attrs.blockId as string | null) ?? newId("b_")
       // Dividers have no text, so their single variant is canonical and carries no real timestamp.
       const v: Variant = { id: `${id}_v`, content: [], source: "human", createdAt: new Date(0).toISOString() }
-      blocks.push({ id, type: "divider", variants: [v], activeId: v.id, rev: 0 })
+      const attrs = node.attrs.blockAttrs as Block["attrs"] | null
+      blocks.push({ id, type: "divider", ...(attrs ? { attrs } : {}), variants: [v], activeId: v.id, rev: 0 })
+      return
+    }
+    if (node.type.name === "keptBlock") {
+      blocks.push({ ...(node.attrs.block as Block), id: node.attrs.blockId as string })
       return
     }
     if (node.type.name !== "variantBlock") return
@@ -154,10 +166,13 @@ export const variantNodeToBlock = (node: PMNode): Block => {
     activeId: a.activeId ?? variants[0]!.id,
     rev: a.rev
   }
+  const attrs: Record<string, unknown> = { ...a.blockAttrs }
+  if (a.blockType === "heading") attrs["level"] = a.level
+  if (a.blockType === "list" && a.ordered) attrs["ordered"] = true
+  else if (a.blockType === "list" && attrs["ordered"] === true) delete attrs["ordered"]
   return {
     ...base,
-    ...(a.blockType === "heading" ? { attrs: { level: a.level } } : {}),
-    ...(a.blockType === "list" && a.ordered ? { attrs: { ordered: true } } : {}),
+    ...(a.blockAttrs || Object.keys(attrs).length > 0 ? { attrs } : {}),
     ...(a.conflict ? { conflict: true } : {})
   }
 }
