@@ -55,3 +55,14 @@ Image blocks and Editor's read had taken CSS to 8,197 bytes, 13 under the limit 
 - `button` and `ul` are reset once, at the top of `app.css`. Don't repeat `border: 0; background: none` or `list-style: none; margin: 0; padding: 0`.
 - The slash menu and the block picker share their rules, as do other identical pairs.
 - `-apple-system` is gone from font lists (`system-ui` covers it), and so are colour fallbacks in `editor.css` for variables the app always defines.
+
+## 2026-12-22: JS baseline raised for import, email, OAuth and suggestions
+
+The owner asked for it once those were merged. Only the two JS numbers were rewritten; CSS and timing baselines are unchanged. No dependency was added.
+
+| gzip bytes | old baseline | new baseline |
+|---|---|---|
+| Startup JS | 156,163 | 157,415 |
+| All JS | 313,200 | 330,074 |
+
+About 11 kB of the growth is Markdown import, mostly a chunk (`import-*.js`) fetched only when someone imports. The rest is wording suggestions, about 1.6 kB, and smaller additions since the last baseline.
