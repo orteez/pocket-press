@@ -1,6 +1,6 @@
 import { enabledProviders } from "./oauth.ts"
 import { CurrentUser, type User, GHOST_MINUTES, GhostRefused, HandleReserved, SlowDown, isValidHandle, NEW_ACCOUNT_POSTS_PER_DAY, NoSuchBlog, NotAdmin, NotOwner, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
-import { Effect, Layer, Option } from "effect"
+import { Config, Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
 import { Ai } from "./Ai.ts"
@@ -10,7 +10,10 @@ import { SecurityMiddleware } from "./security.ts"
 import { SignUps } from "./signups.ts"
 import { BlogAddress } from "./blog.ts"
 import { HttpServerRequest } from "effect/http"
-import { AuthenticationLive, AuthHandlers, setSessionCookie } from "./auth.ts"
+import { makeAccountMail } from "./accountMail.ts"
+import { AuthenticationLive, AuthHandlers, parseAllowlist, setSessionCookie } from "./auth.ts"
+import { Mailer } from "./Mailer.ts"
+import { MailStore } from "./MailStore.ts"
 import { FragmentStore } from "./FragmentStore.ts"
 import { Moderation } from "./Moderation.ts"
 import { makeRelyingParty, PasskeysHandlers } from "./passkeys.ts"
@@ -31,10 +34,11 @@ const SystemHandlers = HttpApiBuilder.group(
     const { enabled: devTools } = yield* DevTools
     const { enabled: ai } = yield* Ai
     const relyingParty = yield* makeRelyingParty
+    const mailer = yield* Mailer
     return handlers.handleAll({
       status: () =>
-        Effect.all([enabledProviders, relyingParty]).pipe(
-          Effect.map(([signIn, rp]) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, passkeys: rp !== undefined, devTools, ai }))
+        Effect.all([enabledProviders, relyingParty, mailer.failing]).pipe(
+          Effect.map(([signIn, rp, emailFailing]) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, passkeys: rp !== undefined, devTools, ai, ...(emailFailing ? { emailFailing } : {}) }))
         )
     })
   })
@@ -114,6 +118,9 @@ const AdminHandlers = HttpApiBuilder.group(
     const signUps = yield* SignUps
     const moderation = yield* Moderation
     const publishing = yield* Publishing
+    const mailer = yield* Mailer
+    const mail = yield* makeAccountMail
+    const allowed = parseAllowlist(yield* Config.String("SIGN_IN_ALLOWLIST").pipe(Config.withDefault("")))
     /** The signed-in user, if they're the owner and not already looking through someone else's account. */
     const owner = Effect.gen(function* () {
       const user = yield* CurrentUser
@@ -127,9 +134,24 @@ const AdminHandlers = HttpApiBuilder.group(
       return user
     })
     return handlers.handleAll({
-      access: () => Effect.map(Effect.gen(function* () { return yield* CurrentUser }), (u) => ({ admin: signUps.isAdmin(u.email), owner: signUps.isOwner(u.email) && u.ghost === undefined })),
+      access: () =>
+        Effect.gen(function* () {
+          const u = yield* CurrentUser
+          const admin = signUps.isAdmin(u.email)
+          return {
+            admin, owner: signUps.isOwner(u.email) && u.ghost === undefined,
+            ...(admin && mailer.kind === "email" ? { email: yield* mailer.lastHour } : {})
+          }
+        }),
       listInvites: () => Effect.andThen(admin, accounts.listInvites),
-      createInvite: ({ payload }) => Effect.flatMap(admin, (u) => accounts.createInvite(u, payload.email)),
+      createInvite: ({ payload }) =>
+        Effect.gen(function* () {
+          const { isNew, ...invite } = yield* accounts.createInvite(yield* admin, payload.email)
+          if (mailer.kind === "log") return invite
+          // Renewing one sends nothing (it may be from before invitations were emailed), nor does one that lets nobody in.
+          const useful = isNew && allowed(invite.email) && (yield* signUps.canJoin(invite.email))
+          return { ...invite, emailed: useful && (yield* mail.invitation(invite.email)) }
+        }),
       revokeInvite: ({ params }) => Effect.andThen(admin, accounts.revokeInvite(params.inviteId)),
       listUsers: ({ query }) =>
         Effect.gen(function* () {
@@ -147,6 +169,7 @@ const AdminHandlers = HttpApiBuilder.group(
           if (signUps.isOwner(target.value.email)) return yield* new GhostRefused({ message: "Owners can't be viewed through god mode." })
           const started = yield* accounts.startGhost(me, target.value)
           yield* accounts.recordAudit({ actor: me.email, action: "ghost_start", target: target.value.email })
+          yield* mail.notice(target.value.email, "owner_viewed")
           yield* setSessionCookie(started.session, GHOST_MINUTES * 60)
           return started.user
         }),
@@ -182,6 +205,7 @@ const AccountHandlers = HttpApiBuilder.group(
     const publishing = yield* Publishing
     const moderation = yield* Moderation
     const aiStore = yield* AiStore
+    const mailStore = yield* MailStore
     const exports = yield* exportLimiter
     const exporting = new Set<string>()
     const exportAccount = Effect.fnUntraced(function* (user: User) {
@@ -191,7 +215,7 @@ const AccountHandlers = HttpApiBuilder.group(
         accounts.settings(user), publishing.getBlog(user.userId), publishing.listSeries(user.userId), publishing.listLive(user.userId),
         fragments.list(user.userId), accounts.listAccessTokens(user), accounts.listPasskeys(user)
       ])
-      const [allowedAt, readsThisMonth] = yield* Effect.all([aiStore.allowedAt(user.userId), aiStore.used(user.userId, monthOf(new Date()))])
+      const [allowedAt, readsThisMonth, mailBlock] = yield* Effect.all([aiStore.allowedAt(user.userId), aiStore.used(user.userId, monthOf(new Date())), mailStore.blockOf(user.email)])
       return {
         exportedAt: new Date().toISOString(),
         account: { email: user.email, createdAt: user.createdAt },
@@ -203,7 +227,8 @@ const AccountHandlers = HttpApiBuilder.group(
         fragments: frags,
         assistantTokens: tokens,
         passkeys: passkeys.map((p) => p.name),
-        ai: { allowedAt: Option.getOrNull(allowedAt), readsThisMonth }
+        ai: { allowedAt: Option.getOrNull(allowedAt), readsThisMonth },
+        emailStopped: Option.getOrNull(mailBlock)
       }
     })
     return handlers.handleAll({
@@ -230,6 +255,7 @@ const AccountHandlers = HttpApiBuilder.group(
           yield* fragments.purge(user.userId)
           yield* moderation.forgetUser(user.userId)
           yield* aiStore.forget(user.userId)
+          yield* mailStore.forget(user.email)
           yield* accounts.deleteAccount(user)
         })
     })

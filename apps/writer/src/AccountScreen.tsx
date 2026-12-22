@@ -1,7 +1,7 @@
 import type { AccessToken, Publication } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
-import { cachedAdmin, cachedOwner, refreshAdmin } from "./adminCache.ts"
+import { cachedAdmin, cachedOwner, emailTrouble, refreshAdmin } from "./adminCache.ts"
 import { api, AuthProblem } from "./api.ts"
 import { ago } from "./ago.ts"
 import { rememberLook } from "./export/look.ts"
@@ -42,6 +42,8 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
   const [admin, setAdmin] = useState(() => cachedAdmin(email) === true)
   /** The owner gets god mode. */
   const [owner, setOwner] = useState(() => cachedOwner(email))
+  /** Admins: what to say when the server's email is failing. */
+  const [trouble, setTrouble] = useState<string | null>(null)
   /** Pending invites, once the server has said. */
   const [pendingInvites, setPendingInvites] = useState<number | null>(null)
   const [tokens, setTokens] = useState<ReadonlyArray<AccessToken> | null>(null)
@@ -69,11 +71,12 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
     publications.then((p) => live && setPublished(p), () => {})
     // Kept on the device so an export made offline has the blog's theme and addresses.
     Promise.all([api.getBlog(), publications]).then(([blog, p]) => (live ? rememberLook(store, blog, p) : undefined)).catch(() => {})
-    void refreshAdmin(email).then((yes) => {
-      if (!live || yes === null) return
-      setAdmin(yes)
+    void refreshAdmin(email).then((access) => {
+      if (!live || access === null) return
+      setAdmin(access.admin)
+      setTrouble(emailTrouble(access))
       setOwner(cachedOwner(email))
-      if (yes) api.listInvites().then((list) => live && list && setPendingInvites(list.filter((i) => i.usedAt === undefined && Date.parse(i.expiresAt) > Date.now()).length), () => {})
+      if (access.admin) api.listInvites().then((list) => live && list && setPendingInvites(list.filter((i) => i.usedAt === undefined && Date.parse(i.expiresAt) > Date.now()).length), () => {})
     })
     if (ai) api.listTokens().then((t) => live && setTokens(t), () => {})
     return () => { live = false }
@@ -175,6 +178,7 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
           {admin && <li><button type="button" onClick={onReports}>Reports <span className="menu-hint">blogs readers flagged</span></button></li>}
           <li><button type="button" onClick={onSettings}>Settings <span className="menu-hint">{ai ? "AI on" : "AI off"}</span></button></li>
         </ul>
+        {trouble && <p className="form-error" role="alert">{trouble}</p>}
 
         <h2 className="section-title">Your data</h2>
         <p className="account-note">Everything you've written, as it is on this device, archived posts included.</p>

@@ -115,6 +115,10 @@ export const MIGRATIONS: ReadonlyArray<string> = [
     call_id text primary key, user_id text, month text not null, micro_usd bigint not null, counted boolean not null
   );
   create index ai_calls_month on ai_calls (month, user_id);
+  `,
+  // Addresses that bounced or complained, which account mail no longer goes to.
+  `
+  create table mail_blocks (email text primary key, reason text not null, at text not null);
   `
 ]
 

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { Accounts } from "../src/Accounts.ts"
 import { BlogAddress } from "../src/blog.ts"
 import { ApiRoutes } from "../src/handlers.ts"
-import { Mailer } from "../src/Mailer.ts"
+import { Mailer, noMail } from "../src/Mailer.ts"
 import { PASSKEY_LIMITS } from "../src/passkeys.ts"
 import { relyingPartyOf } from "../src/webauthn.ts"
 import { accountsLayer, stores, usingPostgres } from "./layers.ts"
@@ -320,6 +320,24 @@ describe("passkeys and the rest of the account", () => {
     expect((await passkeySignIn(makeApp({ SIGN_IN_ALLOWLIST: "amy@example.com", SIGNUPS: "closed" }, Mailer.layerLog, shared).call, device)).status).toBe(200)
   })
 
+  it("adding one is announced to the account's address; a refused one isn't", async () => {
+    const links: Array<string> = []
+    const notices: Array<[string, string, string]> = []
+    const mailer = Layer.succeed(Mailer, Mailer.of({
+      ...noMail, kind: "email",
+      sendSignInLink: (_, url) => Effect.sync(() => void links.push(url)),
+      sendNotice: (...notice) => Effect.sync(() => void notices.push(notice))
+    }))
+    const { call } = makeApp({}, mailer)
+    await call("POST", "/api/auth/link", { body: { email: "amy@example.com" } })
+    await vi.waitFor(() => expect(links).toHaveLength(1))
+    const amy = cookieOf(await call("POST", "/api/auth/verify", { body: { token: new URL(links[0]!).searchParams.get("signin") } }))
+    const device = makeDevice()
+    expect((await add(call, amy, device, { origin: "https://evil.example.com" })).status).toBe(409)
+    expect((await add(call, amy, device)).status).toBe(200)
+    await vi.waitFor(() => expect(notices).toEqual([["amy@example.com", "passkey_added", `${ORIGIN}/`]]))
+  })
+
   it("setting a password removes the passkeys, so one added by an intruder stops working", async () => {
     const { call, device } = await setUp()
     const password = "a brand new password"
@@ -382,7 +400,7 @@ describe("which site passkeys are for", () => {
   })
 
   it("without PUBLIC_URL there are none on a server with real email, or with a database", async () => {
-    const mailer = Layer.succeed(Mailer, Mailer.of({ kind: "email", sendSignInLink: () => Effect.void }))
+    const mailer = Layer.succeed(Mailer, Mailer.of({ ...noMail, kind: "email", sendSignInLink: () => Effect.void }))
     // A server with email refuses to start at all without PUBLIC_URL.
     await expect(makeApp({ PUBLIC_URL: "" }, mailer).call("GET", "/api/status")).rejects.toThrow("PUBLIC_URL must be set")
     const headers = { "x-forwarded-host": "write.example.com", "x-forwarded-proto": "https" }

@@ -75,6 +75,9 @@ describe("the legal pages", () => {
   it("show the configured company and contact, and escape them", async () => {
     const app = makeApp({ LEGAL_NAME: "Acme <b>LLC", CONTACT_EMAIL: "legal@acme.test" })
     const html = await (await app.call("GET", "/privacy")).text()
+    expect(html).toContain("Email: Postmark")
+    expect(html).toContain("<strong>Draft.</strong>")
+    expect(html).not.toContain("once chosen")
     expect(html).toContain("Acme &lt;b&gt;LLC")
     expect(html).toContain("legal@acme.test")
     expect(html).not.toContain("<b>LLC")
