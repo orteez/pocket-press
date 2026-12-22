@@ -283,6 +283,7 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .dev-link p strong { color: #78350f; }
 a.primary-btn { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
 .sign-in .primary-btn:disabled { opacity: .6; }
+.passkey-btn { width: 100%; margin-top: 10px; }
 .account { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line); }
 .account-email { font-size: 0.85rem; color: var(--muted); max-width: 100%; overflow-wrap: anywhere; }
 button.account-link { border: 0; background: none; padding: 8px 0; min-height: 44px; text-align: left; font-family: inherit; }

@@ -10,6 +10,7 @@ import { HttpServerRequest } from "effect/http"
 import { AuthenticationLive, AuthHandlers, setSessionCookie } from "./auth.ts"
 import { FragmentStore } from "./FragmentStore.ts"
 import { Moderation } from "./Moderation.ts"
+import { makeRelyingParty, PasskeysHandlers } from "./passkeys.ts"
 import { PostStore } from "./PostStore.ts"
 import { exportLimiter, publishLimiter } from "./rateLimit.ts"
 import { Publishing, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
@@ -24,8 +25,12 @@ const SystemHandlers = HttpApiBuilder.group(
     const store = yield* PostStore
     const signUps = yield* SignUps
     const { enabled: devTools } = yield* DevTools
+    const relyingParty = yield* makeRelyingParty
     return handlers.handleAll({
-      status: () => enabledProviders.pipe(Effect.map((signIn) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, devTools })))
+      status: () =>
+        Effect.all([enabledProviders, relyingParty]).pipe(
+          Effect.map(([signIn, rp]) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, passkeys: rp !== undefined, devTools }))
+        )
     })
   })
 )
@@ -174,9 +179,9 @@ const AccountHandlers = HttpApiBuilder.group(
     const exportAccount = Effect.fnUntraced(function* (user: User) {
       const summaries = yield* posts.list(user.userId)
       const drafts = yield* Effect.forEach(summaries, (p) => posts.get(user.userId, p.postId), { concurrency: 2 })
-      const [settings, blog, series, published, frags, tokens] = yield* Effect.all([
+      const [settings, blog, series, published, frags, tokens, passkeys] = yield* Effect.all([
         accounts.settings(user), publishing.getBlog(user.userId), publishing.listSeries(user.userId), publishing.listLive(user.userId),
-        fragments.list(user.userId), accounts.listAccessTokens(user)
+        fragments.list(user.userId), accounts.listAccessTokens(user), accounts.listPasskeys(user)
       ])
       return {
         exportedAt: new Date().toISOString(),
@@ -187,7 +192,8 @@ const AccountHandlers = HttpApiBuilder.group(
         posts: drafts.flatMap((d) => (Option.isSome(d) ? [d.value] : [])),
         published,
         fragments: frags,
-        assistantTokens: tokens
+        assistantTokens: tokens,
+        passkeys: passkeys.map((p) => p.name)
       }
     })
     return handlers.handleAll({
@@ -304,7 +310,7 @@ const PublishingHandlers = HttpApiBuilder.group(
 /** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts and a Mailer. */
 export const ApiRoutes = Layer.mergeAll(
   HttpApiBuilder.layer(PocketPressApi).pipe(
-    Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, DevHandlers]),
+    Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, PasskeysHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, DevHandlers]),
     Layer.provide([AuthenticationLive, DevTools.layerFromEnv])
   ),
   SecurityMiddleware

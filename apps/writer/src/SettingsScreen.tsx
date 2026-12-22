@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { api } from "./api.ts"
+import { PasskeysSection } from "./PasskeysSection.tsx"
 import { hapticsEnabled, setHapticsEnabled, tick } from "./haptics.ts"
 
 /** Preferences that follow the writer to every device. For now: whether AI is part of PocketPress. */
@@ -54,6 +55,7 @@ export const SettingsScreen = ({ ai, onAi, onBack }: { ai: boolean; onAi: (on: b
           <input type="checkbox" role="switch" checked={haptics}
             onChange={(e) => { setHaptics(e.target.checked); setHapticsEnabled(e.target.checked); tick() }} />
         </label>
+        <PasskeysSection />
       </main>
     </div>
   )
