@@ -21,7 +21,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Inbox | Fragment capture | Current |
 | Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups, Passkeys (2026-12-22) | "No passwords" superseded |
 | Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22); OAuth for assistants (2026-12-22) | Current; OAuth not yet tried with a real assistant |
-| Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching) | Current |
+| Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching); Accent colour, the free theme tweak (2026-12-22) | Current; paid tweaks and custom CSS aren't built |
 | Which hosts answer, feed ids | Unknown hosts and feed ids (2026-12-22); Publishing (subdomains) | Current; custom domains themselves aren't built |
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
@@ -500,3 +500,13 @@ Chosen while building, for the owner to change if wrong:
 - **With the account:** the download has the writer's confirmed list, the count waiting, and the lists the account's own address is on. Deleting erases the writer's list and takes that address off other blogs' lists. The zip export has `subscribers.csv` when the server can be reached, and says so when it can't.
 - **Left out:** a writer removing one address, import, the plan check, and everything in the ADR's steps 2 and 3.
 
+## 2026-12-22: Accent colour, the free theme tweak
+
+[`adr/0012`](adr/0012-custom-themes.md). **Owner's call:** accent colour is free, the other tweaks are paid. There is no paid plan, so only the accent is built: no other tweaks, no custom CSS.
+
+- **Stored** as `tweaks: { accent }` in the blog's settings (no migration). Only `#rrggbb` is accepted, the renderer checks it again, and unknown tweaks are dropped. A save without `tweaks` keeps them, so an app from before this can't wipe the colour; `{}` clears it.
+- **Readability:** one colour serves light and dark themes, so each theme darkens or lightens it until it reads at 4.5:1 on its page background. The writer's choice is what's stored, and the Blog screen says which themes use another shade. The faint tint behind `code` isn't measured: by that measure Paper's own orange would fail.
+- **The accent follows the blog**, including posts with their own theme. **This differs from the ADR**, which froze tweaks into the revision of such a post: with one blog-wide colour, those posts would keep the old one after a change, and the publish sheet would say "Up to date", so the writer couldn't bring them up to date. Revisit when background colour or fonts arrive, which do depend on the theme.
+- **Caching:** the CSP hash is made from the page's own stylesheet each time it is rendered, and only the three built-in stylesheets are kept in memory. Saving the blog already discards its cached pages.
+- **Preview and export** use the same renderer call as the public pages. An export's `theme/` has the shade in use, and `tokens.json` and the manifest have the colour chosen.
+- **Dark or light** (`color-scheme`) now comes from the background colour, not from the id `night`.

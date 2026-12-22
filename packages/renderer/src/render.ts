@@ -1,4 +1,4 @@
-import { tagSlug, type ResolvedBlock, type TextRun, type ThemeId } from "@pocketpress/schema"
+import { tagSlug, type ResolvedBlock, type TextRun, type ThemeId, type Tweaks } from "@pocketpress/schema"
 import { themeCss } from "./themes.ts"
 
 /**
@@ -98,6 +98,8 @@ export const formatDate = (iso: string): string =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
 
 export interface BlogInfo {
+  /** The blog's changes to its theme. */
+  readonly tweaks?: Tweaks | undefined
   readonly title: string
   readonly description: string
   /** Absolute URL of the blog's home page, without a trailing slash. */
@@ -172,7 +174,7 @@ const page = (o: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(o.title)}</title>
 ${o.description ? `<meta name="description" content="${escapeHtml(o.description)}">\n` : ""}${o.canonical ? `<link rel="canonical" href="${escapeHtml(o.canonical)}">\n` : ""}${og(o)}<link rel="alternate" type="application/rss+xml" title="${escapeHtml(o.blog.title)}" href="${escapeHtml(l.feed)}">
-<style>${themeCss(o.themeId)}</style>
+<style>${themeCss(o.themeId, o.blog.tweaks)}</style>
 </head>
 <body>
 <div class="wrap">
@@ -197,6 +199,7 @@ const tagList = (blog: BlogInfo, tags: ReadonlyArray<string>) =>
 export const renderExportPage = (o: {
   themeId: ThemeId
   blogTitle?: string
+  tweaks?: Tweaks | undefined
   post: Pick<PostInfo, "title" | "tags" | "blocks"> & { readonly publishedAt?: string }
 }): string => {
   const { post, blogTitle } = o
@@ -210,7 +213,7 @@ export const renderExportPage = (o: {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(post.title)}</title>
-<style>${themeCss(o.themeId)}</style>
+<style>${themeCss(o.themeId, o.tweaks)}</style>
 </head>
 <body>
 <div class="wrap">

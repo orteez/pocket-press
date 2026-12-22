@@ -66,7 +66,7 @@ const blogNotice = (o: { themeId: ThemeId; blog: BlogInfo; heading: string; text
   })
 
 /** `POST /subscribe` on a blog (or `/@handle/subscribe` without blog subdomains). */
-export const signUp = Effect.fnUntraced(function* (handle: string, cspFor: (themeId: ThemeId) => string) {
+export const signUp = Effect.fnUntraced(function* (handle: string, cspFor: (look: { themeId: ThemeId; tweaks: BlogSettings["tweaks"] }) => string) {
   const request = yield* HttpServerRequest.HttpServerRequest
   const mailer = yield* Mailer
   // Without email nothing can be confirmed, so there is no list to join.
@@ -87,7 +87,7 @@ export const signUp = Effect.fnUntraced(function* (handle: string, cspFor: (them
 
   const url = address.urlFor(handle, request)
   const answer = (heading: string, message: string, status = 200, headers: Record<string, string> = {}) =>
-    blogNotice({ themeId: blog.themeId, blog: { title: blog.title, description: blog.description, url }, heading, text: message, status, csp: cspFor(blog.themeId), headers })
+    blogNotice({ themeId: blog.themeId, blog: { title: blog.title, description: blog.description, url, tweaks: blog.tweaks }, heading, text: message, status, csp: cspFor({ themeId: blog.themeId, tweaks: blog.tweaks }), headers })
   const sent = () => answer("Check your email",
     `If that address isn't on the list yet, we've sent it a link to confirm. The link works for ${SUBSCRIBE_CONFIRM_DAYS} days.`)
 

@@ -1,6 +1,7 @@
 import { DEFAULT_THEME, isHandleFormat, isValidHandle, RESERVED_HANDLES, type Blog, type BlogSettings, type ThemeId } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { api, PublishProblem } from "./api.ts"
+import { AccentPicker } from "./AccentPicker.tsx"
 import { ThemePicker } from "./ThemePicker.tsx"
 
 /** A first guess at a handle from the writer's email: "Amy.Lee+blog@x.com" -> "amylee". */
@@ -25,6 +26,7 @@ export const BlogForm = ({ blog, email, compact = false, onSaved }: {
   const [title, setTitle] = useState(blog?.title ?? "")
   const [description, setDescription] = useState(blog?.description ?? "")
   const [themeId, setThemeId] = useState<ThemeId>(blog?.themeId ?? DEFAULT_THEME)
+  const [accent, setAccent] = useState(blog?.tweaks?.accent)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   // Admins can take the names kept for the service (like “docs”); the server decides in the end.
@@ -51,7 +53,10 @@ export const BlogForm = ({ blog, email, compact = false, onSaved }: {
     }
     setSaving(true)
     setError(null)
-    const settings: BlogSettings = { handle: cleanHandle, title: title.trim() || cleanHandle, description: description.trim(), themeId }
+    const settings: BlogSettings = {
+      handle: cleanHandle, title: title.trim() || cleanHandle, description: description.trim(), themeId,
+      tweaks: accent ? { accent } : {}
+    }
     try {
       onSaved(await api.saveBlog(settings))
     } catch (err) {
@@ -82,6 +87,7 @@ export const BlogForm = ({ blog, email, compact = false, onSaved }: {
             <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="One line for the top of your blog" maxLength={280} />
           </label>
           <ThemePicker value={themeId} onChange={(id) => id && setThemeId(id)} blogTitle={title || cleanHandle} blogDescription={description} />
+          <AccentPicker value={accent} onChange={setAccent} themeId={themeId} />
         </>
       )}
       {error && <p className="form-error" role="alert">{error}</p>}

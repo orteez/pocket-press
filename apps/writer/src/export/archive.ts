@@ -1,4 +1,4 @@
-import { renderExportPage, THEMES, themeCss } from "@pocketpress/renderer"
+import { renderExportPage, themeCss, tweakedTheme } from "@pocketpress/renderer"
 import { DEFAULT_THEME, resolveBlock, uniqueSlug, type ThemeId } from "@pocketpress/schema"
 import type { Subscriber } from "@pocketpress/schema"
 import { subscribersCsv } from "./csv.ts"
@@ -52,7 +52,7 @@ export const exportFiles = (records: ReadonlyArray<PostRecord>, look: BlogLook |
       const markdown = markdownOf(r)
       const html = renderExportPage({
         themeId,
-        ...(blog ? { blogTitle: blog.title } : {}),
+        ...(blog ? { blogTitle: blog.title, tweaks: blog.tweaks } : {}),
         post: { title: r.title || "Untitled", tags: r.tags ?? [], blocks: r.blocks.map(resolveBlock), ...(live ? { publishedAt: live.publishedAt } : {}) }
       })
       const paths = { markdown: `posts/${name}.md`, html: `posts/${name}.html` }
@@ -66,10 +66,11 @@ export const exportFiles = (records: ReadonlyArray<PostRecord>, look: BlogLook |
     }
   })
 
-  const theme = THEMES[blogTheme]
+  // With the blog's accent on it, as its pages have it; the colour the writer picked is in the manifest.
+  const theme = tweakedTheme(blogTheme, blog?.tweaks)
   files.push(
-    { name: "theme/theme.css", content: themeCss(blogTheme) },
-    { name: "theme/tokens.json", content: JSON.stringify(theme, null, 2) + "\n" }
+    { name: "theme/theme.css", content: themeCss(blogTheme, blog?.tweaks) },
+    { name: "theme/tokens.json", content: JSON.stringify({ ...theme, ...(blog?.tweaks ? { tweaks: blog.tweaks } : {}) }, null, 2) + "\n" }
   )
   if (subscribers.length > 0) files.push({ name: "subscribers.csv", content: subscribersCsv(subscribers) })
   const manifest = {

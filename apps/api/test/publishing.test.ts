@@ -1,5 +1,7 @@
+import { readableAccent } from "@pocketpress/renderer"
 import { ConfigProvider, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
+import { createHash } from "node:crypto"
 import { afterEach, describe, expect, it } from "vitest"
 import { BlogAddress, BlogRoutes, parseBlogDomain } from "../src/blog.ts"
 import { ApiRoutes } from "../src/handlers.ts"
@@ -177,6 +179,53 @@ describe("blog settings", () => {
     const cookie = await app.signIn("amy@example.com")
     expect(await (await app.call("PUT", "/api/blog", { cookie, body: settings })).json()).toMatchObject({ url: "https://amy.blogs.test" })
     expect(parseBlogDomain("http://lvh.me:8787/")).toEqual({ protocol: "http:", host: "lvh.me:8787" })
+  })
+})
+
+describe("accent colour", () => {
+  const page = async (app: Awaited<ReturnType<typeof setUp>>, path: string) => {
+    const res = await app.call("GET", path)
+    const html = await res.text()
+    const css = /<style>(.*?)<\/style>/s.exec(html)![1]!
+    // The policy allows this page's own stylesheet and no other.
+    expect(res.headers.get("content-security-policy"), path).toContain(`style-src 'sha256-${createHash("sha256").update(css).digest("base64")}'`)
+    return { css, etag: res.headers.get("etag")! }
+  }
+  const save = (app: Awaited<ReturnType<typeof setUp>>, tweaks?: unknown) =>
+    app.call("PUT", "/api/blog", { cookie: app.cookie, body: { ...settings, ...(tweaks === undefined ? {} : { tweaks }) } })
+
+  it("changes pages already published and cached, on every theme, and can be taken off again", async () => {
+    const app = await setUp()
+    await publish(app, { themeId: "night" })
+    const before = { index: await page(app, "/@amy"), post: await page(app, "/@amy/kettle-time") }
+    expect(await (await save(app, { accent: "#1d4ed8" })).json()).toMatchObject({ tweaks: { accent: "#1d4ed8" } })
+    const index = await page(app, "/@amy")
+    const post = await page(app, "/@amy/kettle-time")
+    expect(index.css).toContain("--c-accent:#1d4ed8")
+    expect(index.etag).not.toBe(before.index.etag)
+    // The post's own theme is dark: the same choice, light enough to read there.
+    expect(post.css).toContain(`--c-accent:${readableAccent("night", "#1d4ed8")}`)
+    expect(post.etag).not.toBe(before.post.etag)
+    expect((await save(app, {})).status).toBe(200)
+    expect((await page(app, "/@amy")).css).toBe(before.index.css)
+    expect((await page(app, "/@amy/kettle-time")).css).toBe(before.post.css)
+  })
+
+  it("is kept when an app that doesn't know it saves the blog", async () => {
+    const app = await setUp()
+    await save(app, { accent: "#15803d" })
+    expect((await save(app)).status).toBe(200)
+    expect(await (await app.call("GET", "/api/blog", { cookie: app.cookie })).json()).toMatchObject({ tweaks: { accent: "#15803d" } })
+  })
+
+  it("takes a plain colour and nothing else, and drops tweaks that don't exist", async () => {
+    const app = await setUp()
+    for (const accent of ["red", "#fff", "#c2410c;}body{display:none", "#000000</style>", "url(https://x.test/)", 5]) {
+      expect((await save(app, { accent })).status, String(accent)).toBe(400)
+    }
+    const saved = await (await save(app, { accent: "#15803d", bg: "#000000", css: "body{display:none}" })).json()
+    expect(saved).toMatchObject({ tweaks: { accent: "#15803d" } })
+    expect(Object.keys((saved as { tweaks: object }).tweaks)).toEqual(["accent"])
   })
 })
 

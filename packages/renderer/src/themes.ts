@@ -1,4 +1,4 @@
-import type { Theme, ThemeId } from "@pocketpress/schema"
+import { ACCENT_PATTERN, type Theme, type ThemeId, type Tweaks } from "@pocketpress/schema"
 
 /**
  * The built-in themes (README §2.3): design tokens plus a layout. Every page of a theme uses the
@@ -63,6 +63,47 @@ export const THEME_LIST: ReadonlyArray<BuiltInTheme> = Object.values(THEMES)
 /** Token values go into CSS as-is, so strip anything that could end a declaration or the style element. */
 const safe = (v: string) => v.replace(/[;{}<>\\]/g, "")
 
+type Rgb = readonly [number, number, number]
+
+const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb
+const hexOf = (c: Rgb): string => `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`
+const mix = (a: Rgb, b: Rgb, share: number): Rgb => [0, 1, 2].map((i) => Math.round(a[i]! * (1 - share) + b[i]! * share)) as unknown as Rgb
+
+/** WCAG relative luminance. */
+const luminance = (c: Rgb): number => {
+  const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)) as unknown as Rgb
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** WCAG contrast ratio of two `#rrggbb` colours, 1 to 21. */
+export const contrast = (a: string, b: string): number => {
+  const [low, high] = [luminance(rgb(a)), luminance(rgb(b))].sort((x, y) => x - y) as [number, number]
+  return (high + 0.05) / (low + 0.05)
+}
+
+const isDark = (t: Theme) => contrast(t.tokens.colors.bg!, "#ffffff") > contrast(t.tokens.colors.bg!, "#000000")
+
+/**
+ * The accent a theme's pages really use: the writer's own if it reads at 4.5:1 on the page, else
+ * moved towards black (or white, on a dark theme) until it does.
+ */
+export const readableAccent = (id: ThemeId, accent: string): string => {
+  const theme = THEMES[id]
+  const bg = theme.tokens.colors.bg!
+  const end = rgb(isDark(theme) ? "#ffffff" : "#000000")
+  let out = accent.toLowerCase()
+  for (let step = 1; contrast(out, bg) < 4.5 && step <= 50; step++) out = hexOf(mix(rgb(accent), end, step / 50))
+  return out
+}
+
+/** The theme with the blog's tweaks on it. Anything that isn't a plain colour is ignored. */
+export const tweakedTheme = (id: ThemeId, tweaks?: Tweaks): BuiltInTheme => {
+  const theme = THEMES[id]
+  const accent = tweaks?.accent
+  if (accent === undefined || !ACCENT_PATTERN.test(accent)) return theme
+  return { ...theme, tokens: { ...theme.tokens, colors: { ...theme.tokens.colors, accent: readableAccent(id, accent) } } }
+}
+
 const tokenCss = (t: Theme): string => {
   const { colors, fonts, scale, measure, spacing } = t.tokens
   const vars = [
@@ -71,7 +112,7 @@ const tokenCss = (t: Theme): string => {
     `--scale:${scale}`, `--measure:${safe(measure)}`, `--leading:${spacing}`,
     `--h1:calc(1rem * ${scale} * ${scale} * ${scale})`, `--h2:calc(1rem * ${scale} * ${scale})`, `--h3:calc(1rem * ${scale})`
   ]
-  return `:root{${vars.join(";")};color-scheme:${t.id === "night" ? "dark" : "light"}}`
+  return `:root{${vars.join(";")};color-scheme:${isDark(t) ? "dark" : "light"}}`
 }
 
 const base = `
@@ -154,18 +195,19 @@ h1{font-size:calc(var(--h1) * 1.1);letter-spacing:-.02em}
 `
 }
 
+const stylesheet = (theme: Theme): string => (tokenCss(theme) + base + layouts[theme.layout]).replace(/\n/g, "")
+
+/** Only the built-ins are kept: there is no end to the colours a blog can choose. */
 const cache = new Map<ThemeId, string>()
 
 /**
  * The whole stylesheet for a theme's pages. Inlined in every page (one request per page); the
  * server allows exactly this text in its CSP by hash, so it must be used byte for byte.
  */
-export const themeCss = (id: ThemeId): string => {
+export const themeCss = (id: ThemeId, tweaks?: Tweaks): string => {
+  const theme = tweakedTheme(id, tweaks)
+  if (theme !== THEMES[id]) return stylesheet(theme)
   let css = cache.get(id)
-  if (css === undefined) {
-    const theme = THEMES[id]
-    css = (tokenCss(theme) + base + layouts[theme.layout]).replace(/\n/g, "")
-    cache.set(id, css)
-  }
+  if (css === undefined) cache.set(id, (css = stylesheet(theme)))
   return css
 }

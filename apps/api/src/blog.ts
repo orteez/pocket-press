@@ -122,20 +122,19 @@ interface Rendered {
   readonly etag: string
 }
 
-const cspFor = new Map<string, string>()
-/** `form`: the page has the sign-up form, which may post only to the blog it's on. */
-const cspOf = (themeId: ThemeId, form = false) => {
-  const key = `${themeId}${form ? "+form" : ""}`
-  let v = cspFor.get(key)
-  if (!v) {
-    // No scripts at all; only this page's own stylesheet.
-    v = `default-src 'none'; style-src 'sha256-${sha256(themeCss(themeId))}'; img-src 'self' https: data:; base-uri 'none'; form-action ${form ? "'self'" : "'none'"}; frame-ancestors 'none'`
-    cspFor.set(key, v)
-  }
-  return v
+/** The theme a page was drawn with, and the blog's tweaks to it. */
+interface Look {
+  readonly themeId: ThemeId
+  readonly tweaks: BlogSettings["tweaks"]
 }
 
-const render = (body: string, o: { contentType: string; status?: number; themeId?: ThemeId; form?: boolean }): Rendered => {
+// No scripts at all; only this page's own stylesheet. Hashed from the stylesheet itself, so one
+// blog's colours can never put another's hash on a page.
+// `form`: the page has the sign-up form, which may post only to the blog it's on.
+const cspOf = ({ themeId, tweaks }: Look, form = false) =>
+  `default-src 'none'; style-src 'sha256-${sha256(themeCss(themeId, tweaks))}'; img-src 'self' https: data:; base-uri 'none'; form-action ${form ? "'self'" : "'none'"}; frame-ancestors 'none'`
+
+const render = (body: string, o: { contentType: string; status?: number; look?: Look; form?: boolean }): Rendered => {
   const buf = Buffer.from(body, "utf8")
   const etag = `W/"${createHash("sha1").update(buf).digest("base64url")}"`
   const headers: Record<string, string> = {
@@ -144,7 +143,7 @@ const render = (body: string, o: { contentType: string; status?: number; themeId
     "x-content-type-options": "nosniff",
     "referrer-policy": "strict-origin-when-cross-origin"
   }
-  if (o.themeId) headers["content-security-policy"] = cspOf(o.themeId, o.form)
+  if (o.look) headers["content-security-policy"] = cspOf(o.look, o.form)
   return { status: o.status ?? 200, contentType: o.contentType, body: buf, headers, etag }
 }
 
@@ -278,15 +277,16 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const stamp = handleStamp + publishing.stamp(`u:${userId}`)
   const origin = { url: address.urlFor(handle, request), app: address.appUrl(request) }
   const theme = settings.themeId
+  const look = (themeId: ThemeId): Look => ({ themeId, tweaks: settings.tweaks })
   const blogFor = (canonical: string): BlogInfo => ({
-    title: settings.title, description: settings.description, url: origin.url,
+    title: settings.title, description: settings.description, url: origin.url, tweaks: settings.tweaks,
     reportUrl: `${origin.app}/report?blog=${encodeURIComponent(handle)}${canonical === "/" ? "" : `&page=${encodeURIComponent(canonical.slice(1))}`}`
   })
   /** One page, kept under a key made from what it is (never from the raw path), so odd spellings of an address share one entry. */
   const page = (key: string, canonical: string, make: Effect.Effect<Rendered>) =>
     cache.through(`p:${userId}|${origin.url}|${origin.app}|${key}`, stamp, renderGate.run(make), (r) => (r ? r.body.length : 0) + 600)
   const notFoundPage = page("404", "/", Effect.sync(() =>
-    render(renderNotFoundPage({ themeId: theme, blog: blogFor("/") }), { contentType: HTML, status: 404, themeId: theme })))
+    render(renderNotFoundPage({ themeId: theme, blog: blogFor("/") }), { contentType: HTML, status: 404, look: look(theme) })))
   const page404 = () => Effect.map(notFoundPage, (r) => respond(request, r))
   const digest = cache.through(
     `d:${userId}`, stamp,
@@ -351,7 +351,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
     return respond(request, yield* page(keyOf("home"), "/", Effect.sync(() => {
       // A series with nothing live isn't shown.
       const series = d.series.flatMap((s) => (s.parts.length > 0 ? [{ title: s.record.title, slug: s.record.slug, description: s.record.description, postCount: s.parts.length }] : []))
-      return render(renderIndexPage({ themeId: theme, blog: blogFor("/"), posts: shown.items.map(entry), series, pager: shown.pager }), { contentType: HTML, themeId: theme })
+      return render(renderIndexPage({ themeId: theme, blog: blogFor("/"), posts: shown.items.map(entry), series, pager: shown.pager }), { contentType: HTML, look: look(theme) })
     })))
   }
 
@@ -364,7 +364,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
     const shown = paginate(found.posts, pageNo, (n) => (n === 1 ? l.tag(found.name) : `${l.tag(found.name)}/page/${n}`))
     if (!shown) return yield* page404()
     return respond(request, yield* page(keyOf(`tag:${tagSlug(head[1]!)}`), canonical, Effect.sync(() =>
-      render(renderIndexPage({ themeId: theme, blog: blogFor(canonical), posts: shown.items.map(entry), tag: found.name, pager: shown.pager }), { contentType: HTML, themeId: theme }))))
+      render(renderIndexPage({ themeId: theme, blog: blogFor(canonical), posts: shown.items.map(entry), tag: found.name, pager: shown.pager }), { contentType: HTML, look: look(theme) }))))
   }
 
   if (head.length === 2 && head[0] === "series") {
@@ -376,7 +376,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
     const shown = paginate(found.parts, pageNo, (n) => (n === 1 ? l.series(found.record.slug) : `${l.series(found.record.slug)}/page/${n}`))
     if (!shown) return yield* page404()
     return respond(request, yield* page(keyOf(`series:${found.record.slug}`), canonical, Effect.sync(() =>
-      render(renderSeriesPage({ themeId: theme, blog: blogFor(canonical), series: found.record, posts: shown.items.map(entry), pager: shown.pager }), { contentType: HTML, themeId: theme }))))
+      render(renderSeriesPage({ themeId: theme, blog: blogFor(canonical), series: found.record, posts: shown.items.map(entry), pager: shown.pager }), { contentType: HTML, look: look(theme) }))))
   }
 
   if (!paged && segments.length === 1) {
@@ -405,7 +405,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
         // A path, not an address: it stays on whichever host and scheme the reader came in on.
         ...(listOpen ? { subscribe: { action: address.subdomains ? "/subscribe" : `/@${handle}/subscribe`, privacyUrl: `${origin.app}/privacy` } } : {})
       })
-      return render(html, { contentType: HTML, themeId, form: listOpen })
+      return render(html, { contentType: HTML, look: look(themeId), form: listOpen })
     }))
     return rendered ? respond(request, rendered) : yield* page404()
   }
@@ -418,7 +418,7 @@ const renderGate = makeGate(4, 40, "page views")
 export const serveBlog = (handle: string, rest: string) => renderBlog(handle, rest)
 
 type BlogServices = Publishing | BlogAddress | Moderation | Mailer | MailStore | Subscribers
-const takeSignUp = (handle: string) => signUp(handle, (themeId) => cspOf(themeId))
+const takeSignUp = (handle: string) => signUp(handle, (look) => cspOf(look))
 
 /** `POST /@handle/subscribe`, for blogs without their own subdomain. */
 const PathSignUp = Effect.gen(function* () {
