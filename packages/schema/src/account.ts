@@ -19,7 +19,9 @@ export const AccountExport = Schema.Struct({
   /** Assistant tokens by name (the secrets are never stored in a readable form). */
   assistantTokens: Schema.Array(Schema.Unknown),
   /** Passkeys, by name only. */
-  passkeys: Schema.Array(Schema.String)
+  passkeys: Schema.Array(Schema.String),
+  /** When AI help was allowed, and how much of it was used this month. No text is kept. */
+  ai: Schema.optional(Schema.Struct({ allowedAt: Schema.NullOr(Schema.String), readsThisMonth: Schema.Number }))
 })
 export type AccountExport = typeof AccountExport.Type
 

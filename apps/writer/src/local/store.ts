@@ -2,6 +2,8 @@ import { newId, nowIso } from "@pocketpress/editor/ids"
 import { blockKey, excerptOf, mergeBlocks, normalizeTags, sameTags, type Block, type Fragment, type PostDraft } from "@pocketpress/schema"
 import { postProblem } from "./resilience.ts"
 import { deleteDb, done, openDb, request } from "./idb.ts"
+import { notesKey } from "./notes.ts"
+import { lsRemove } from "../safeStorage.ts"
 
 /** What this device last confirmed with the server for one post. */
 export interface Synced {
@@ -279,6 +281,7 @@ export class LocalStore {
 
   /** Delete on this device; leaves a tombstone until the server confirms. */
   async remove(postId: string): Promise<void> {
+    lsRemove(notesKey(this.account, postId)) // its Editor's read notes quote it
     await this.update(postId, (r) => (!r ? undefined : r.synced.serverEpoch === null ? null : { ...r, deleted: true }))
   }
 

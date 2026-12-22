@@ -34,6 +34,8 @@ export interface EngineStatus {
   readonly storage: StorageKind | null
   /** The server was started with local-testing shortcuts on (DEV_TOOLS=1). */
   readonly devTools: boolean
+  /** This server can give AI writing help. */
+  readonly ai: boolean
   /** A sync is under way. */
   readonly syncing: boolean
   /** How many items the server refuses for good (or sent back unreadable): they stay here, the rest syncs. */
@@ -74,7 +76,7 @@ const syncedBlocks = (s: Synced): Array<Block> =>
  * server lost its memory. One cycle at a time; `kick()` asks for another.
  */
 export class SyncEngine {
-  status: EngineStatus = { connection: "connecting", storage: null, devTools: false, syncing: false, refused: 0, slowDown: false, storageFull: false }
+  status: EngineStatus = { connection: "connecting", storage: null, devTools: false, ai: false, syncing: false, refused: 0, slowDown: false, storageFull: false }
   private listeners = new Set<(s: EngineStatus) => void>()
   private running: Promise<void> | null = null
   private again = false
@@ -215,7 +217,7 @@ export class SyncEngine {
 
   private async cycle() {
     const status = await this.api.status()
-    this.set({ storage: status.storage, devTools: status.devTools === true })
+    this.set({ storage: status.storage, devTools: status.devTools === true, ai: status.ai === true })
     const epoch = status.startedAt
     // Pull first: local edits get merged with the server's before they're sent, and posts the
     // server lost or deleted are sorted out before anything is pushed to them.

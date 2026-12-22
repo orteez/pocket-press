@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useEngineStatus } from "./account.tsx"
 import { api } from "./api.ts"
 import { PasskeysSection } from "./PasskeysSection.tsx"
 import { hapticsEnabled, setHapticsEnabled, tick } from "./haptics.ts"
@@ -8,6 +9,8 @@ export const SettingsScreen = ({ ai, onAi, onBack }: { ai: boolean; onAi: (on: b
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [haptics, setHaptics] = useState(hapticsEnabled)
+  /** This server also has its own AI (Editor's read), not only assistants the writer connects. */
+  const serverAi = useEngineStatus().ai
 
   const toggle = async (on: boolean) => {
     setBusy(true)
@@ -35,8 +38,8 @@ export const SettingsScreen = ({ ai, onAi, onBack }: { ai: boolean; onAi: (on: b
         <h2 className="section-title">AI</h2>
         <label className="switch-row">
           <span className="switch-text">
-            <span className="switch-title">AI assistants</span>
-            <span className="switch-hint">Let assistants like Claude connect to your posts and suggest versions.</span>
+            <span className="switch-title">{serverAi ? "AI help" : "AI assistants"}</span>
+            <span className="switch-hint">{serverAi ? "Editor's read, and assistants like Claude connecting to your posts." : "Let assistants like Claude connect to your posts and suggest versions."}</span>
           </span>
           <input type="checkbox" role="switch" checked={ai} disabled={busy} onChange={(e) => { tick(); void toggle(e.target.checked) }} />
         </label>
@@ -45,6 +48,9 @@ export const SettingsScreen = ({ ai, onAi, onBack }: { ai: boolean; onAi: (on: b
           {ai
             ? "On: you can connect assistants from the Assistants screen. They read your posts and add versions; they never overwrite your words."
             : "Off: the Assistants screen is hidden and connected assistants are turned away until you switch this back on. Your tokens are kept. Versions an assistant already added stay in your posts."}
+          {serverAi && (ai
+            ? " Editor's read sends a post's text to the AI only when you ask for it."
+            : " Editor's read is off too, and will ask your permission again.")}
         </p>
         <h2 className="section-title">Feel</h2>
         <label className="switch-row">

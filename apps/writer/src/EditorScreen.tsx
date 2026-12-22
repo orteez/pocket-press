@@ -8,6 +8,7 @@ import { AltPopover } from "./AltPopover.tsx"
 import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
 import { api } from "./api.ts"
 import { BlockPicker, type BlockKind } from "./BlockPicker.tsx"
+import { EditorsRead } from "./EditorsRead.tsx"
 import { isQuotaError, postProblem } from "./local/resilience.ts"
 import { hasUnsyncedChanges, sameBlocks, type PostRecord } from "./local/store.ts"
 import { Preview } from "./Preview.tsx"
@@ -26,6 +27,7 @@ type SheetState =
   | { kind: "none" }
   | { kind: "variants"; blockId: string; limit: boolean }
   | { kind: "publish" }
+  | { kind: "read"; blocks: ReadonlyArray<Block> }
   | { kind: "link" }
 
 const kindGlyph: Record<BlockKind, string> = { paragraph: "¶", h2: "H2", h3: "H3", quote: "❝", bullets: "•", numbers: "1." }
@@ -37,7 +39,7 @@ const kindOf = (type: TextBlockType, level: number, ordered: boolean): BlockKind
 type Load = { kind: "loading" } | { kind: "ready"; record: PostRecord } | { kind: "missing"; offline: boolean }
 
 /** Finds the post on this device, or fetches it, then shows the editor. */
-export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () => void }) => {
+export const EditorScreen = ({ postId, ai, onBack }: { postId: string; /** AI help is on in Settings. */ ai: boolean; onBack: () => void }) => {
   const { engine } = useAccount()
   const [load, setLoad] = useState<Load>({ kind: "loading" })
   useEffect(() => {
@@ -54,7 +56,7 @@ export const EditorScreen = ({ postId, onBack }: { postId: string; onBack: () =>
   if (load.kind === "ready") {
     const problem = postProblem(load.record)
     return problem === null
-      ? <ErrorBoundary resetKey={postId} onBack={onBack} extra={<DeleteBroken postId={postId} onBack={onBack} />}><PostEditor record={load.record} onBack={onBack} /></ErrorBoundary>
+      ? <ErrorBoundary resetKey={postId} onBack={onBack} extra={<DeleteBroken postId={postId} onBack={onBack} />}><PostEditor record={load.record} ai={ai} onBack={onBack} /></ErrorBoundary>
       : <CantShow postId={postId} reason={problem} onBack={onBack} />
   }
   return (
@@ -100,7 +102,7 @@ const CantShow = ({ postId, reason, onBack }: { postId: string; reason: string; 
 /** The most one paste can bring in; a 5 MB paste would freeze the page. */
 const MAX_PASTE_CHARS = 200_000
 
-const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void }) => {
+const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; onBack: () => void }) => {
   const { postId } = record
   const { store, engine, email, ghost } = useAccount()
   const sync = useEngineStatus()
@@ -386,6 +388,12 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
     return engine.status.connection === "online" && r !== undefined && !hasUnsyncedChanges(r)
   }
 
+  /** Close the sheet and bring a block into view, without putting the caret anywhere. */
+  const showBlock = (blockId: string) => {
+    close()
+    window.setTimeout(() => editor.view.dom.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`)?.scrollIntoView({ block: "center" }), 0)
+  }
+
   const overlayOpen = sheet.kind !== "none" || altId !== null || blockPickerOpen
 
   return (
@@ -428,6 +436,9 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
             <TagsField tags={tags} onChange={changeTags} />
             <EditorContent editor={editor} className="pp-editor" />
             <p className="word-count" aria-live="off">{words === 1 ? "1 word" : `${words} words`}</p>
+            {sync.ai && ai && !ghost && (
+              <button type="button" className="read-btn" onClick={() => openSheet({ kind: "read", blocks: docToBlocks(editor.state.doc) })}>Editor's read</button>
+            )}
           </>
         )}
       </main>
@@ -501,6 +512,9 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
               if (p) setTheme({ id: p.themeId ?? blog.themeId, chosen: false })
             }} />
         )}
+      </Sheet>
+      <Sheet open={sheet.kind === "read"} onClose={close} title="Editor's read">
+        {sheet.kind === "read" && <EditorsRead email={email} postId={postId} title={title} blocks={sheet.blocks} onShow={showBlock} />}
       </Sheet>
       <Sheet open={sheet.kind === "variants"} onClose={close} title={sheet.kind === "variants" && sheet.limit ? "Too many versions" : "Versions"}>
         {sheet.kind === "variants" && <VariantSheet editor={editor} blockId={sheet.blockId} limit={sheet.limit} onDone={close} />}

@@ -1,6 +1,6 @@
 # 0002: AI gateway: models, cost, privacy
 
-- **Status:** Accepted in part, 2026-12-22: provider, models and 30-day retention (questions 1 and 2). See "AI writing help and account email (2026-12-22)" in [`../decisions.md`](../decisions.md). Questions 3 and 4 (quota, ceiling, settings) are open. Not built.
+- **Status:** Accepted in part, 2026-12-22: provider, models and 30-day retention (questions 1 and 2). See "AI writing help and account email (2026-12-22)" in [`../decisions.md`](../decisions.md). Questions 3 and 4 (quota, ceiling, settings) are open. Step 1 is built with placeholder numbers: see "AI gateway and Editor's read (2026-12-22)".
 - **Builds on:** README §7. What it's for is in [0001](0001-ai-writing-help.md).
 
 ## Questions for the owner

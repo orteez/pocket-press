@@ -1,6 +1,6 @@
 # 0001: How AI helps someone write
 
-- **Status:** Accepted 2026-12-22, with the recommended answers below. See "AI writing help and account email (2026-12-22)" in [`../decisions.md`](../decisions.md). Not built.
+- **Status:** Accepted 2026-12-22, with the recommended answers below. See "AI writing help and account email (2026-12-22)" in [`../decisions.md`](../decisions.md). Step 1 (Editor's read) is built; see "AI gateway and Editor's read (2026-12-22)".
 - **Builds on:** README §2.4, [MCP for assistants](../decisions.md). The server side is [0002](0002-ai-gateway.md).
 
 ## Questions for the owner

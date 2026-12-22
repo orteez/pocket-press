@@ -1,6 +1,8 @@
 import { Effect, Layer } from "effect"
 import { Accounts } from "../src/Accounts.ts"
 import { accountsPg } from "../src/AccountsPg.ts"
+import { AiStore } from "../src/AiStore.ts"
+import { aiStorePg } from "../src/AiStorePg.ts"
 import { Db, layerFromUrl } from "../src/Db.ts"
 import { FragmentStore } from "../src/FragmentStore.ts"
 import { fragmentStorePg } from "../src/FragmentStorePg.ts"
@@ -22,7 +24,7 @@ const cleanDb = url
       Db,
       Effect.gen(function* () {
         const db = yield* Db
-        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, passkeys, passkey_challenges, posts, fragments, blogs, series, publications, first_publishes, reports, takedowns, audit cascade")
+        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, passkeys, passkey_challenges, posts, fragments, blogs, series, publications, first_publishes, reports, takedowns, audit, ai_consents, ai_calls cascade")
         return db
       })
     ).pipe(Layer.provide(layerFromUrl(url, { max: 4 })))
@@ -34,8 +36,8 @@ export const postStoreLayer = cleanDb ? postStorePg.pipe(Layer.provide(cleanDb))
 export const accountsLayer = cleanDb ? accountsPg.pipe(Layer.provide(cleanDb)) : Accounts.layerMemory
 /** All the stores sharing one (emptied) database. */
 const base = cleanDb
-  ? Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg).pipe(Layer.provide(cleanDb))
-  : Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory)
+  ? Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg, aiStorePg).pipe(Layer.provide(cleanDb))
+  : Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory, AiStore.layerMemory)
 /** Plus the sign-up policy (open unless a test sets SIGNUPS in its config). */
 export const stores = SignUps.layer.pipe(Layer.provideMerge(base))
 /** Accounts with the sign-up policy on top, for tests that build their own stores. */

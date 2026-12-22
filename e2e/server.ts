@@ -36,8 +36,9 @@ export class TestServer {
   private async boot() {
     // "$URL" in a value stands for this server's own address (only known once the port is picked).
     const own = Object.fromEntries(Object.entries(this.env).map(([k, v]) => [k, v.replaceAll("$URL", this.url)]))
-    // Never inherit a database from the shell: tests only touch one when they ask for it.
-    const { DATABASE_URL: _inherited, ...inherited } = process.env
+    // Never inherit a database or an AI key from the shell: tests only touch a database when they ask
+    // for it, and never make a paid call.
+    const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "DATABASE_URL" && !/^(ANTHROPIC|AI)_/.test(k)))
     const env: Record<string, string | undefined> = { ...inherited, ...own, PORT: String(this.port), WRITER_DIST: `${root}apps/writer/dist` }
     const proc = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] })
     proc.stdout!.on("data", (d) => (this.log += d))

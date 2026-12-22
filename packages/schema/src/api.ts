@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { AccountApi } from "./account.ts"
+import { AiApi } from "./ai.ts"
 import { AdminApi, AuthApi, Authentication, SettingsApi, SignUpMode, TokensApi } from "./auth.ts"
 import { Block } from "./content.ts"
 import { DevApi } from "./dev.ts"
@@ -27,6 +28,8 @@ export const ServerStatus = Schema.Struct({
   signUps: SignUpMode,
   /** Passkeys work at this address (see docs/deploying.md, PUBLIC_URL). */
   passkeys: Schema.optional(Schema.Boolean),
+  /** This server can give AI writing help. Without it the app shows nothing about it. */
+  ai: Schema.optional(Schema.Boolean),
   /** Local-testing shortcuts (one-tap sign-in, sample posts) are on. Never on a real server. */
   devTools: Schema.optional(Schema.Boolean)
 })
@@ -157,4 +160,4 @@ export class PostsApi extends HttpApiGroup.make("posts")
 {}
 
 /** The writer <-> API contract, shared by server handlers and the typed client. */
-export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(AccountApi).add(PasskeysApi).add(AdminApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).add(DevApi).prefix("/api") {}
+export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(AccountApi).add(PasskeysApi).add(AdminApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).add(AiApi).add(DevApi).prefix("/api") {}

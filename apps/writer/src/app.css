@@ -526,3 +526,12 @@ html.is-ghost .editor-scroll { padding-bottom: calc(40px + env(safe-area-inset-t
 .dev-tools-actions .primary-btn { width: auto; margin: 0; }
 .dev-tools button:disabled { opacity: .6; }
 .posts-dev { margin: 28px 0 0; } .posts-dev p { margin-top: 8px; }
+
+/* Editor's read */
+.read-btn { margin-top: 12px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--fg); font: 600 0.9rem system-ui, -apple-system, sans-serif; }
+.read-notes { list-style: none; margin: 0 0 12px; padding: 0; }
+.read-note { display: flex; align-items: flex-start; gap: 8px; border-bottom: 1px solid var(--line); }
+.read-note-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border: 0; background: none; color: var(--fg); text-align: left; font: 0.95rem/1.4 system-ui, -apple-system, sans-serif; overflow-wrap: anywhere; }
+.read-note-kind { font-weight: 650; font-size: 0.8rem; color: var(--pp-ai); }
+.read-note-quote { color: var(--muted); }
+.editors-read a { color: var(--pp-accent); }

@@ -3,6 +3,9 @@ import { CurrentUser, type User, GHOST_MINUTES, GhostRefused, HandleReserved, Sl
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
+import { Ai } from "./Ai.ts"
+import { AiHandlers, monthOf } from "./aiHandlers.ts"
+import { AiStore } from "./AiStore.ts"
 import { SecurityMiddleware } from "./security.ts"
 import { SignUps } from "./signups.ts"
 import { BlogAddress } from "./blog.ts"
@@ -26,11 +29,12 @@ const SystemHandlers = HttpApiBuilder.group(
     const store = yield* PostStore
     const signUps = yield* SignUps
     const { enabled: devTools } = yield* DevTools
+    const { enabled: ai } = yield* Ai
     const relyingParty = yield* makeRelyingParty
     return handlers.handleAll({
       status: () =>
         Effect.all([enabledProviders, relyingParty]).pipe(
-          Effect.map(([signIn, rp]) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, passkeys: rp !== undefined, devTools }))
+          Effect.map(([signIn, rp]) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, passkeys: rp !== undefined, devTools, ai }))
         )
     })
   })
@@ -92,10 +96,12 @@ const SettingsHandlers = HttpApiBuilder.group(
   "settings",
   Effect.fn(function* (handlers) {
     const accounts = yield* Accounts
+    const aiStore = yield* AiStore
     const user = Effect.gen(function* () { return yield* CurrentUser })
     return handlers.handleAll({
       get: () => Effect.flatMap(user, accounts.settings),
-      update: ({ payload }) => Effect.flatMap(user, (u) => accounts.updateSettings(u, payload))
+      // Switching AI off also takes back permission to send text: switching it on asks again.
+      update: ({ payload }) => Effect.flatMap(user, (u) => Effect.andThen(payload.ai ? Effect.void : aiStore.revoke(u.userId), accounts.updateSettings(u, payload)))
     })
   })
 )
@@ -175,6 +181,7 @@ const AccountHandlers = HttpApiBuilder.group(
     const fragments = yield* FragmentStore
     const publishing = yield* Publishing
     const moderation = yield* Moderation
+    const aiStore = yield* AiStore
     const exports = yield* exportLimiter
     const exporting = new Set<string>()
     const exportAccount = Effect.fnUntraced(function* (user: User) {
@@ -184,6 +191,7 @@ const AccountHandlers = HttpApiBuilder.group(
         accounts.settings(user), publishing.getBlog(user.userId), publishing.listSeries(user.userId), publishing.listLive(user.userId),
         fragments.list(user.userId), accounts.listAccessTokens(user), accounts.listPasskeys(user)
       ])
+      const [allowedAt, readsThisMonth] = yield* Effect.all([aiStore.allowedAt(user.userId), aiStore.used(user.userId, monthOf(new Date()))])
       return {
         exportedAt: new Date().toISOString(),
         account: { email: user.email, createdAt: user.createdAt },
@@ -194,7 +202,8 @@ const AccountHandlers = HttpApiBuilder.group(
         published,
         fragments: frags,
         assistantTokens: tokens,
-        passkeys: passkeys.map((p) => p.name)
+        passkeys: passkeys.map((p) => p.name),
+        ai: { allowedAt: Option.getOrNull(allowedAt), readsThisMonth }
       }
     })
     return handlers.handleAll({
@@ -220,6 +229,7 @@ const AccountHandlers = HttpApiBuilder.group(
           yield* posts.purge(user.userId)
           yield* fragments.purge(user.userId)
           yield* moderation.forgetUser(user.userId)
+          yield* aiStore.forget(user.userId)
           yield* accounts.deleteAccount(user)
         })
     })
@@ -333,12 +343,16 @@ const PublishingHandlers = HttpApiBuilder.group(
   })
 )
 
-/** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts and a Mailer. */
-export const ApiRoutes = Layer.mergeAll(
-  HttpApiBuilder.layer(PocketPressApi).pipe(
-    Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, PasskeysHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, DevHandlers]),
-    Layer.provide([AuthenticationLive, DevTools.layerFromEnv])
-  ),
-  SecurityMiddleware
-)
+/** All API routes, with the given AI. Tests pass their own; the server uses ApiRoutes. */
+export const apiRoutesWith = <E, R>(ai: Layer.Layer<Ai, E, R>) =>
+  Layer.mergeAll(
+    HttpApiBuilder.layer(PocketPressApi).pipe(
+      Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, PasskeysHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, AiHandlers, DevHandlers]),
+      Layer.provide([AuthenticationLive, DevTools.layerFromEnv, ai])
+    ),
+    SecurityMiddleware
+  )
+
+/** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts, AiStore and a Mailer. */
+export const ApiRoutes = apiRoutesWith(Ai.layerFromEnv)
 
