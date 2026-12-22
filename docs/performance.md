@@ -66,3 +66,14 @@ The owner asked for it once those were merged. Only the two JS numbers were rewr
 | All JS | 313,200 | 330,074 |
 
 About 11 kB of the growth is Markdown import, mostly a chunk (`import-*.js`) fetched only when someone imports. The rest is wording suggestions, about 1.6 kB, and smaller additions since the last baseline.
+
+## 2026-12-22: total JS and CSS baselines raised for five features
+
+The owner asked for it once images, the email list, the accent colour, reader counts and Fix mistakes were merged. Only these two numbers were rewritten; startup JS and timing baselines are unchanged. No dependency was added.
+
+| gzip bytes | old baseline | new baseline |
+|---|---|---|
+| All JS | 330,074 | 340,685 |
+| CSS | 8,049 | 8,432 |
+
+Images are about half of the JS growth (about 5.6 kB), then Fix mistakes (2.2 kB), the email list, the accent colour and reader counts (about 1 kB each). Startup JS is 158,534, inside its limit.
