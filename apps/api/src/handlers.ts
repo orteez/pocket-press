@@ -1,5 +1,5 @@
 import { enabledProviders } from "./oauth.ts"
-import { CurrentUser, type User, GHOST_MINUTES, GhostRefused, HandleReserved, SlowDown, isValidHandle, NoSuchBlog, NotAdmin, NotOwner, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
+import { CurrentUser, type User, GHOST_MINUTES, GhostRefused, HandleReserved, SlowDown, isValidHandle, NEW_ACCOUNT_POSTS_PER_DAY, NoSuchBlog, NotAdmin, NotOwner, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
@@ -10,8 +10,10 @@ import { HttpServerRequest } from "effect/http"
 import { AuthenticationLive, AuthHandlers, setSessionCookie } from "./auth.ts"
 import { FragmentStore } from "./FragmentStore.ts"
 import { Moderation } from "./Moderation.ts"
+import { makeRelyingParty, PasskeysHandlers } from "./passkeys.ts"
 import { PostStore } from "./PostStore.ts"
 import { exportLimiter, publishLimiter } from "./rateLimit.ts"
+import { isNewAccount, postProblem, textProblem } from "./spam.ts"
 import { Publishing, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
 import { DevHandlers, DevTools } from "./dev.ts"
 
@@ -24,8 +26,12 @@ const SystemHandlers = HttpApiBuilder.group(
     const store = yield* PostStore
     const signUps = yield* SignUps
     const { enabled: devTools } = yield* DevTools
+    const relyingParty = yield* makeRelyingParty
     return handlers.handleAll({
-      status: () => enabledProviders.pipe(Effect.map((signIn) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, devTools })))
+      status: () =>
+        Effect.all([enabledProviders, relyingParty]).pipe(
+          Effect.map(([signIn, rp]) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, passkeys: rp !== undefined, devTools }))
+        )
     })
   })
 )
@@ -174,9 +180,9 @@ const AccountHandlers = HttpApiBuilder.group(
     const exportAccount = Effect.fnUntraced(function* (user: User) {
       const summaries = yield* posts.list(user.userId)
       const drafts = yield* Effect.forEach(summaries, (p) => posts.get(user.userId, p.postId), { concurrency: 2 })
-      const [settings, blog, series, published, frags, tokens] = yield* Effect.all([
+      const [settings, blog, series, published, frags, tokens, passkeys] = yield* Effect.all([
         accounts.settings(user), publishing.getBlog(user.userId), publishing.listSeries(user.userId), publishing.listLive(user.userId),
-        fragments.list(user.userId), accounts.listAccessTokens(user)
+        fragments.list(user.userId), accounts.listAccessTokens(user), accounts.listPasskeys(user)
       ])
       return {
         exportedAt: new Date().toISOString(),
@@ -187,7 +193,8 @@ const AccountHandlers = HttpApiBuilder.group(
         posts: drafts.flatMap((d) => (Option.isSome(d) ? [d.value] : [])),
         published,
         fragments: frags,
-        assistantTokens: tokens
+        assistantTokens: tokens,
+        passkeys: passkeys.map((p) => p.name)
       }
     })
     return handlers.handleAll({
@@ -229,6 +236,18 @@ const PublishingHandlers = HttpApiBuilder.group(
     const signUps = yield* SignUps
     const publishes = yield* publishLimiter
     const owner = Effect.gen(function* () { return (yield* CurrentUser).userId })
+    /** Refuse public blog or series text that names a listed domain. Admins are never asked. */
+    const checkText = Effect.fnUntraced(function* (handle: string, texts: ReadonlyArray<string>) {
+      const user = yield* CurrentUser
+      if (signUps.isAdmin(user.email)) return
+      const problem = textProblem(texts, { newAccount: isNewAccount(user.createdAt), ownHost: address.ownHost(handle) })
+      if (problem) return yield* problem
+    })
+    /** A series is only public on its writer's blog, so that's whose own links it may hold. */
+    const checkSeries = Effect.fnUntraced(function* (userId: string, texts: ReadonlyArray<string>) {
+      const blog = yield* publishing.getBlog(userId)
+      yield* checkText(Option.match(blog, { onNone: () => "", onSome: (b) => b.handle }), texts)
+    })
     const withUrl = Effect.fnUntraced(function* (blog: BlogSettings) {
       const request = yield* HttpServerRequest.HttpServerRequest
       return { ...blog, url: address.urlFor(blog.handle, request) }
@@ -262,6 +281,7 @@ const PublishingHandlers = HttpApiBuilder.group(
           if (!keeping && (!isValidHandle(payload.handle, { admin }) || payload.handle === address.appHandle)) {
             return yield* new HandleReserved({ handle: payload.handle, official: admin ? false : isValidHandle(payload.handle, { admin: true }) })
           }
+          yield* checkText(payload.handle, [payload.title, payload.description])
           return yield* withUrl(yield* publishing.saveBlog(user.userId, payload))
         }),
       listPublished: () =>
@@ -272,12 +292,22 @@ const PublishingHandlers = HttpApiBuilder.group(
         }),
       publish: ({ params, payload }) =>
         Effect.gen(function* () {
-          const o = yield* owner
+          const user = yield* CurrentUser
+          const o = user.userId
           const wait = publishes.take(o)
           if (wait > 0) return yield* new SlowDown({ retryAfterSeconds: wait, message: "You're publishing very quickly. Give it a moment and try again." })
           const draft = yield* store.get(o, params.postId)
           if (Option.isNone(draft)) return yield* new PostNotFound({ postId: params.postId })
-          const published = yield* publishing.publish(o, draft.value, payload)
+          const admin = signUps.isAdmin(user.email)
+          const newAccount = !admin && isNewAccount(user.createdAt)
+          // Checked against the very draft that would be snapshotted. A stale request is left for publish to refuse.
+          if (!admin && draft.value.version === payload.expectedVersion) {
+            const blog = yield* publishing.getBlog(o)
+            const ownHost = Option.match(blog, { onNone: () => undefined, onSome: (b) => address.ownHost(b.handle) })
+            const problem = postProblem(draft.value, { newAccount, ownHost })
+            if (problem) return yield* problem
+          }
+          const published = yield* publishing.publish(o, draft.value, payload, newAccount ? NEW_ACCOUNT_POSTS_PER_DAY : undefined)
           return yield* publicationUrl(o, published)
         }),
       listSeries: () =>
@@ -288,11 +318,13 @@ const PublishingHandlers = HttpApiBuilder.group(
       createSeries: ({ payload }) =>
         Effect.gen(function* () {
           const o = yield* owner
+          yield* checkSeries(o, [payload.title, payload.description])
           return yield* withSeriesInfo(o, yield* publishing.createSeries(o, payload))
         }),
       saveSeries: ({ params, payload }) =>
         Effect.gen(function* () {
           const o = yield* owner
+          yield* checkSeries(o, [payload.title, payload.description])
           return yield* withSeriesInfo(o, yield* publishing.saveSeries(o, params.seriesId, payload))
         }),
       deleteSeries: ({ params }) => Effect.flatMap(owner, (o) => publishing.deleteSeries(o, params.seriesId)),
@@ -304,7 +336,7 @@ const PublishingHandlers = HttpApiBuilder.group(
 /** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts and a Mailer. */
 export const ApiRoutes = Layer.mergeAll(
   HttpApiBuilder.layer(PocketPressApi).pipe(
-    Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, DevHandlers]),
+    Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, PasskeysHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, DevHandlers]),
     Layer.provide([AuthenticationLive, DevTools.layerFromEnv])
   ),
   SecurityMiddleware

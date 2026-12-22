@@ -1,5 +1,5 @@
 import {
-  BlogNotSetUp, DraftChanged, HandleTaken, MAX_REVISIONS_PER_POST, MAX_SERIES, NothingToPublish, normalizeTags, plainText, resolveBlock, SeriesNotFound,
+  BlogNotSetUp, DraftChanged, HandleTaken, MAX_REVISIONS_PER_POST, MAX_SERIES, NothingToPublish, normalizeTags, plainText, PublishRefused, resolveBlock, SeriesNotFound,
   slugify, TooManySeries, uniqueSlug,
   type BlogSettings, type PostDraft, type Publication, type PublishRequest, type Revision, type SeriesSettings
 } from "@pocketpress/schema"
@@ -33,8 +33,10 @@ export interface PublishingShape {
   readonly publish: (
     userId: string,
     draft: PostDraft,
-    request: PublishRequest
-  ) => Effect.Effect<PublicationRecord, BlogNotSetUp | DraftChanged | NothingToPublish | SeriesNotFound>
+    request: PublishRequest,
+    /** Refuse a first-time publish when this many posts already went out for the first time in the last 24 hours. */
+    maxNewPerDay?: number
+  ) => Effect.Effect<PublicationRecord, BlogNotSetUp | DraftChanged | NothingToPublish | SeriesNotFound | PublishRefused>
   readonly listSeries: (userId: string) => Effect.Effect<ReadonlyArray<SeriesRecord>>
   readonly seriesBySlug: (userId: string, slug: string) => Effect.Effect<Option.Option<SeriesRecord>>
   readonly createSeries: (userId: string, settings: SeriesSettings) => Effect.Effect<SeriesRecord, BlogNotSetUp | TooManySeries>
@@ -70,6 +72,11 @@ export const makeStamps = () => {
   }
 }
 
+export const dayAgo = (now: string): string => new Date(Date.parse(now) - 24 * 60 * 60_000).toISOString()
+
+export const tooManyPosts = (max: number) =>
+  new PublishRefused({ reason: "too-many-posts", message: `New accounts can publish ${max} new posts a day. This one is saved, so publish it tomorrow.` })
+
 const newId = (prefix: string) => `${prefix}${randomBytes(9).toString("base64url")}`
 
 /**
@@ -92,6 +99,8 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
     const posts = new Map<string, Entry>() // postId ->
     const seriesByUser = new Map<string, Array<SeriesRecord>>() // userId ->
     const postsOf = new Map<string, Set<string>>() // userId -> postIds, so one blog's pages never scan everyone's posts
+    /** When each writer's recent first-time publishes happened. Outlives the post, so deleting one frees no slot. */
+    const firstPublishes = new Map<string, Array<string>>()
     const stamps = makeStamps()
     const own = (userId: string) => [...(postsOf.get(userId) ?? [])].flatMap((id) => { const e = posts.get(id); return e ? [[id, e] as const] : [] })
     const seriesOf = (userId: string) => seriesByUser.get(userId) ?? []
@@ -131,8 +140,8 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           blogs.set(userId, saved)
           return Effect.succeed(saved)
         }),
-      publish: (userId, draft, request) =>
-        Effect.suspend((): Effect.Effect<PublicationRecord, BlogNotSetUp | DraftChanged | NothingToPublish | SeriesNotFound> => {
+      publish: (userId, draft, request, maxNewPerDay) =>
+        Effect.suspend((): Effect.Effect<PublicationRecord, BlogNotSetUp | DraftChanged | NothingToPublish | SeriesNotFound | PublishRefused> => {
           if (!blogs.has(userId)) return Effect.fail(new BlogNotSetUp({ message: "Set up your blog before publishing." }))
           if (typeof request.seriesId === "string" && !seriesOf(userId).some((s) => s.seriesId === request.seriesId)) {
             return Effect.fail(new SeriesNotFound({ seriesId: request.seriesId }))
@@ -148,6 +157,12 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           let e = posts.get(draft.postId)
           if (e && e.userId !== userId) return Effect.fail(new NothingToPublish({ message: "This post can't be published." }))
           if (!e) {
+            if (maxNewPerDay !== undefined) {
+              const since = dayAgo(now)
+              const recent = (firstPublishes.get(userId) ?? []).filter((at) => at > since)
+              if (recent.length >= maxNewPerDay) return Effect.fail(tooManyPosts(maxNewPerDay))
+              firstPublishes.set(userId, [...recent, now])
+            }
             const taken = new Set(own(userId).map(([, o]) => o.slug))
             e = { userId, slug: uniqueSlug(slugify(title), taken), publishedAt: now, live: true, themeId: null, seriesId: null, revisions: [] }
             posts.set(draft.postId, e)
@@ -219,6 +234,7 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           seriesByUser.delete(userId)
           for (const [id] of own(userId)) posts.delete(id)
           postsOf.delete(userId)
+          firstPublishes.delete(userId)
           stamps.bump(`u:${userId}`, ...(blog ? [`h:${blog.handle}`] : []))
         }),
       listLive: (userId, limit) => Effect.sync(() => live(userId, limit)),

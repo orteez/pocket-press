@@ -27,7 +27,7 @@ const release = () => {
   else inFlight--
 }
 
-const run = async <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<A> => {
+export const run = async <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<A> => {
   await acquire()
   try {
     return await Effect.runPromise(
@@ -55,7 +55,7 @@ export class QuotaProblem extends Error {
 
 /** Publishing was refused for a reason the writer can act on. */
 export class PublishProblem extends Error {
-  constructor(message: string, readonly kind: "noBlog" | "changed" | "empty" | "missing" | "handleTaken" | "invalid") {
+  constructor(message: string, readonly kind: "noBlog" | "changed" | "empty" | "missing" | "handleTaken" | "invalid" | "refused") {
     super(message)
   }
 }
@@ -190,6 +190,7 @@ export const api = {
     run((c) =>
       c.publishing.saveBlog({ payload: settings }).pipe(
         Effect.catchTags({
+          PublishRefused: (e) => Effect.fail(new PublishProblem(e.message, "refused")),
           HandleReserved: (e) => Effect.fail(new PublishProblem(
             e.official ? `“${e.handle}” is kept for the PocketPress team. Try another address.` : `“${e.handle}” can't be used as an address. Try another.`,
             "handleTaken"
@@ -204,6 +205,7 @@ export const api = {
     run((c) =>
       c.publishing.publish({ params: { postId }, payload }).pipe(
         Effect.catchTags({
+          PublishRefused: (e) => Effect.fail(new PublishProblem(e.message, "refused")),
           BlogNotSetUp: (e) => Effect.fail(new PublishProblem(e.message, "noBlog")),
           DraftChanged: () => Effect.fail(new PublishProblem("This post just changed on another device. Check it, then publish again.", "changed")),
           NothingToPublish: (e) => Effect.fail(new PublishProblem(e.message, "empty")),
@@ -219,6 +221,7 @@ export const api = {
     run((c) =>
       c.publishing.createSeries({ payload }).pipe(
         Effect.catchTags({
+          PublishRefused: (e) => Effect.fail(new PublishProblem(e.message, "refused")),
           BlogNotSetUp: (e) => Effect.fail(new PublishProblem(e.message, "noBlog")),
           TooManySeries: (e) => Effect.fail(new PublishProblem(e.message, "invalid")),
           SchemaError: () => Effect.fail(new PublishProblem("Give the series a title of up to 80 characters.", "invalid"))
@@ -229,6 +232,7 @@ export const api = {
     run((c) =>
       c.publishing.saveSeries({ params: { seriesId }, payload }).pipe(
         Effect.catchTags({
+          PublishRefused: (e) => Effect.fail(new PublishProblem(e.message, "refused")),
           SeriesNotFound: () => Effect.fail(new PublishProblem("That series no longer exists.", "missing")),
           SchemaError: () => Effect.fail(new PublishProblem("Give the series a title of up to 80 characters.", "invalid"))
         })
