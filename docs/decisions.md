@@ -2,6 +2,28 @@
 
 Short records of choices made while building, newest last. Open questions for the owner live in README §13.
 
+**Adding one:** append `## YYYY-MM-DD: Topic` at the end, say what was chosen, why, and what was left out. If it replaces an earlier choice, mark that text _Superseded_ with the new entry's name, and update this index.
+
+## Index: what's current
+
+| Topic | Read | Status |
+|---|---|---|
+| Packages, TypeScript, Effect 4 | Toolchain; Backend runtime is Node | Current |
+| Blocks, variants, conflict rule | Data model additions | Current |
+| Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes | Current |
+| Versions UI | Quieter versions; Editor UX pass; Undo for deleted versions (2026-12-22) | Current |
+| Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
+| Posts list, titles, slugs, tags | Posts list and titles; Tags; Publishing (slugs freeze) | Current |
+| Sync and offline | Offline store and background sync, then The writer as a good client (retry timing, parking) | Current |
+| Inbox | Fragment capture | Current |
+| Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups | "No passwords" superseded |
+| Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22) | Current |
+| Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching) | Current |
+| Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
+| Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
+| Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
+| AI sidecar, images, custom domains, email, billing, passkeys, native apps | Not decided or built: README §12 and §13 | Open |
+
 ## 2026-12-12: Toolchain
 - **pnpm workspaces**, no Turborepo/Nx yet. Packages export TypeScript source directly (`"exports": "./src/index.ts"`); no build step for internal packages until a server app needs one.
 - **TypeScript 5.9**, not 7.0. TS 7 (the native port) is out, but 5.9 is the safer default for editor tooling and libraries today. Revisit at step 2.
@@ -16,14 +38,14 @@ Short records of choices made while building, newest last. Open questions for th
 
 ## 2026-12-12: Editor model (packages/editor)
 - One ProseMirror node, `variantBlock`, for paragraph/heading/quote (the type is an attribute). Its **live content is the active variant**; the other variants live in a node attribute. Swapping writes the live text back into the active variant, then loads the target. This keeps normal ProseMirror editing (typing, marks, undo) working unchanged on the visible text.
-- Dividers use Tiptap's `horizontalRule` with a `blockId`. **List and image blocks are not in the spike** (they come with step 3).
+- Dividers use Tiptap's `horizontalRule` with a `blockId`. **List and image blocks are not in the spike** (they come with step 3). _Superseded for lists: see below; images are still to come._
 - A plugin keeps blocks well-formed after every transaction: unique `blockId`s (Enter/paste clone attributes, so the copy becomes a fresh one-variant block), at least one variant, and `rev + 1` whenever a block's content changes. The AI stale guard and sync both rely on `rev`.
 - An `alt` span's visible text is the truth for its active option, so editing the phrase in place updates that option.
-- Swipe rules are in `packages/editor/src/gesture.ts` (touch only; locks only on a clearly horizontal move before long-press and with no selection; `touch-action: pan-y`). Desktop and accessibility fallback: ‹ › buttons on each multi-version block and Alt+←/→.
+- Swipe rules are in `packages/editor/src/gesture.ts` (touch only; locks only on a clearly horizontal move before long-press and with no selection; `touch-action: pan-y`). Desktop and accessibility fallback: ‹ › buttons on each multi-version block and Alt+←/→ (_superseded: Mod+Alt+←/→, Editor UX pass_).
 - Ids use `crypto.getRandomValues`, not `randomUUID`, because the latter is missing over plain http on a LAN IP, which is how a phone reaches the dev server.
-- **Typing shortcuts are our own plugin** (`packages/editor/src/shortcuts.ts`), not Tiptap input rules: `# `/`## `/`### `/`> ` at the start of a plain paragraph, curly quotes, `--` → —, `...` → …. Tiptap dispatches the typed character first and gives up if the document then differs, and the integrity plugin always bumps `rev` right after, so no Tiptap input rule (including bold's `**x**`) ever applies in this editor. Fixing that for inline markdown means deciding when `rev` is bumped; not done.
+- **Typing shortcuts are our own plugin** (`packages/editor/src/shortcuts.ts`), not Tiptap input rules: `# `/`## `/`### `/`> ` at the start of a plain paragraph, curly quotes, `--` → —, `...` → …. Tiptap dispatches the typed character first and gives up if the document then differs, and the integrity plugin always bumps `rev` right after, so no Tiptap input rule (including bold's `**x**`) ever applies in this editor. Fixing that for inline markdown means deciding when `rev` is bumped; not done. _Superseded: inline markdown works since the Editor UX pass._
 - Links: the toolbar Link button opens a sheet; `normalizeHref` adds `https://`, turns an email into `mailto:` and refuses other schemes.
-- **Lists are one block with one set of versions.** Items are lines of the block's text separated by `\n`, and `attrs.ordered` makes it numbered; the renderer already published this shape. In the editor a newline is a `hardBreak` node (it survives DOM re-parsing, which would collapse a `\n` in plain text), converted both ways in `convert.ts`. Bullets and numbers are decorations before each line, not text. Enter adds an item, Enter on an empty last item leaves the list, Backspace at the start makes it a paragraph. The cost of one set of versions: no alternatives for a single item, and swiping flips the whole list. Pasted `<ul>` is not parsed into a list yet.
+- **Lists are one block with one set of versions.** Items are lines of the block's text separated by `\n`, and `attrs.ordered` makes it numbered; the renderer already published this shape. In the editor a newline is a `hardBreak` node (it survives DOM re-parsing, which would collapse a `\n` in plain text), converted both ways in `convert.ts`. Bullets and numbers are decorations before each line, not text. Enter adds an item, Enter on an empty last item leaves the list, Backspace at the start makes it a paragraph. The cost of one set of versions: no alternatives for a single item, and swiping flips the whole list. Pasted `<ul>` is not parsed into a list yet. _Superseded: it is since the Editor UX pass._
 
 ## 2026-12-12: Backend runtime is Node
 - Owner's call: **Node** (not Bun) for `apps/api` and `apps/blog`, using Effect's Node platform (`@effect/platform-node`).
@@ -31,7 +53,7 @@ Short records of choices made while building, newest last. Open questions for th
 
 ## 2026-12-12: In-memory store until Postgres
 - Owner's call: while the product is being dialed in, the API runs without a database. `PostStore` is a service interface with an in-memory implementation; the Postgres one replaces it later without touching handlers or the client.
-- `DATABASE_URL` unset: in-memory store, a startup warning, `/api/status` reports `storage: "memory"`, and the writer shows a persistent test-mode banner. `DATABASE_URL` set: the server refuses to start until the Postgres store exists, so a misconfigured deploy can't quietly lose data.
+- `DATABASE_URL` unset: in-memory store, a startup warning, `/api/status` reports `storage: "memory"`, and the writer shows a persistent test-mode banner. `DATABASE_URL` set: the server refuses to start until the Postgres store exists, so a misconfigured deploy can't quietly lose data. _Superseded: it now uses Postgres, see Postgres storage._
 - The API contract lives in `packages/schema/src/api.ts` (Effect `HttpApi`); the writer uses the generated typed client.
 - One process serves `/api` and the writer build (same origin, no CORS). This replaces nginx.
 - The API runs its TypeScript directly on Node 22 (type stripping), so `apps/api` has no build step and uses only erasable syntax (`erasableSyntaxOnly`).
@@ -55,12 +77,12 @@ Short records of choices made while building, newest last. Open questions for th
 - `@playwright/test` is pinned to an exact version so the browser build matches across machines.
 
 ## 2026-12-12: Accounts
-- Magic-link sign-in, no passwords. `POST /api/auth/link` makes a one-time token (15 minutes); the link opens the writer at `/?signin=<token>`, which posts it to `/api/auth/verify` and strips it from the address bar. Opening the link doesn't sign in by itself (a `GET`), so mail scanners that prefetch links can't use it up.
+- Magic-link sign-in, no passwords (_superseded: see Google and Apple sign-in, and Passwords and settings_). `POST /api/auth/link` makes a one-time token (15 minutes); the link opens the writer at `/?signin=<token>`, which posts it to `/api/auth/verify` and strips it from the address bar. Opening the link doesn't sign in by itself (a `GET`), so mail scanners that prefetch links can't use it up.
 - Owner's call: no email provider yet. The `Mailer` service logs links, and while it does, the API returns the link to the browser that asked and the sign-in screen shows it with a warning. Postmark or SES plugs in behind `Mailer` later. `SIGN_IN_ALLOWLIST` limits who can sign in meanwhile.
 - Sessions are random tokens in an httpOnly, SameSite=Lax cookie (`pp_session`), 30 days, `Secure` on https. Sign-in tokens and sessions are stored hashed.
-- Rate limits on link requests: 5 per email and 200 server-wide per 15 minutes. Per-IP limits wait for a known proxy setup, since behind a host's proxy every request has the same address.
+- Rate limits on link requests: 5 per email and 200 server-wide per 15 minutes. Per-IP limits wait for a known proxy setup, since behind a host's proxy every request has the same address. _Superseded: see Abuse limits for strangers._
 - Every post belongs to a user. Another user's post id answers 404, for reads, syncs and deletes alike. Slugs are unique per user, since each writer gets their own blog.
-- `Accounts` is in memory like posts, until Postgres. A restart signs everyone out; the writer keeps drafts on the device, keyed by email (which survives a restart, unlike the user id), and re-uploads them after the same email signs back in.
+- `Accounts` is in memory like posts, until Postgres (_superseded with `DATABASE_URL` set: see Postgres storage_). A restart signs everyone out; the writer keeps drafts on the device, keyed by email (which survives a restart, unlike the user id), and re-uploads them after the same email signs back in.
 - The writer keeps each account's drafts in its own IndexedDB database (`pocketpress:<email>`; `localStorage` before the offline store below), so two people on one phone don't see each other's drafts. Signing out removes that account's drafts from the device, after a warning. Being signed out by the server (expired session, restart) keeps them.
 - The last signed-in user is remembered on the device so the app opens offline.
 
@@ -73,7 +95,7 @@ Short records of choices made while building, newest last. Open questions for th
 
 ## 2026-12-12: Offline store and background sync
 - Drafts live in IndexedDB, one database per account and one record per post. Each record holds the device's blocks and title plus what the server last confirmed (per-block revs and content, order, title, server version). "Unsynced" is simply "differs from what the server confirmed", so there is no separate queue that can drift out of step: a record is its own queue entry, and every write is one atomic read-modify-write.
-- One sync engine per signed-in account, not one per open editor. It pulls first (fetching only posts whose server `version` changed), then pushes every post with unsynced changes, so edits made offline go up on reconnect without opening the post. It runs on start, on `online`, when the app comes back to the foreground, every 15 s while visible, and shortly after each local save; failures back off up to a minute.
+- One sync engine per signed-in account, not one per open editor. It pulls first (fetching only posts whose server `version` changed), then pushes every post with unsynced changes, so edits made offline go up on reconnect without opening the post. It runs on start, on `online`, when the app comes back to the foreground, every 15 s while visible, and shortly after each local save; failures back off up to a minute (_superseded: up to 5 minutes with jitter, see The writer as a good client_).
 - Pulling first matters: pushing a post the server lost (test-mode restart) before learning that would recreate it without its title.
 - Server changes merge three ways per block (`mergeBlocks`: last confirmed vs here vs server). Different blocks changed on each side both land; one block changed on both sides keeps both texts as versions with the usual conflict mark; a block deleted on one side and edited on the other is kept.
 - Blocks compare by content with keys sorted (`blockKey`), since the editor and the server build the same block with keys in different orders.
@@ -98,9 +120,9 @@ Short records of choices made while building, newest last. Open questions for th
 - **Subdomains.** With `BLOG_DOMAIN` set, blogs are `handle.<domain>`, resolved from the `Host` header by global router middleware, and nothing else (the app, `/api`, `/mcp`) answers on those hosts. Without it, blogs are at `/@handle` on the main server, which needs no DNS and is what tests use. The writer's service worker leaves `/@…` alone.
 - **Caching.** `s-maxage=60, stale-while-revalidate=600` plus an `ETag` (and `304`s): an edge can cache pages for a minute and republishing needs no purge API. A purge-on-publish hook can come with a real CDN.
 - Per-post theme override (README §2.3) is set in the publish sheet and stored on the revision. The preview in the editor uses the post's theme, else the blog's, and can switch between themes on the spot.
-- Unpublishing keeps the revisions and slug; deleting a post forgets them. Unchosen AI versions are **kept** in the draft after publishing for now (README §13 open question).
+- Unpublishing keeps the revisions (_the latest 10 since Limits on one account_) and slug; deleting a post forgets them. Unchosen AI versions are **kept** in the draft after publishing for now (README §13 open question).
 - Assistants can't publish: MCP stays "versions only".
-- Still to come for step 4's full scope: Postgres storage for blogs and revisions (in memory like everything else until then), a report link and the abuse checks of README §9 (publishing limits for new accounts, link-density checks) before any public launch, and images.
+- _Superseded: all of this but images is built (Postgres storage, Legal and safety basics, the limits entries); link-density checks are not._ Still to come for step 4's full scope: Postgres storage for blogs and revisions (in memory like everything else until then), a report link and the abuse checks of README §9 (publishing limits for new accounts, link-density checks) before any public launch, and images.
 
 ## 2026-12-12: Tags
 - A post has up to 10 tags. Tags are normalized the same way on the device and the server (`normalizeTags` in `packages/schema`): no leading `#`, single spaces, lowercase, 32 characters at most, and two tags with the same URL form (`tagSlug`, letters and digits of any script joined by dashes) are one tag.
@@ -234,3 +256,24 @@ Kept Tiptap/ProseMirror as the engine and fixed the main editing, toolbar, and v
 - **Title ↔ Body flow:** restored `Tab` order on title and tags, wired `ArrowUp` at the top of the first block (and `Backspace` in an empty first block) to focus the title, and `ArrowDown` at the end of the title to enter the body.
 - **Formatting & menus:** replaced blind block-type cycling with an explicit `BlockPicker` popover (Paragraph, H2, H3, Quote, Bulleted list, Numbered list, Divider), added a live-filtered `/` `SlashMenu`, added a fine-pointer desktop `SelectionMenu` bubble bar (kept off touch phones so it never collides with the OS Cut/Copy/Paste callout), and gave the toolbar uniform SVG icons, an inline Code toggle, and a live version count badge.
 - **Variants & `alt` phrases:** tucked `.pp-pill` inside multi-variant blocks' own bottom padding so it never covers the next paragraph; disabled swipe capture on single-variant blocks so diagonal scrolls never wobble; added a live peeking preview of the incoming version while swiping; replaced the keyboard-bouncing bottom sheet for `alt` spans with a non-focus-stealing inline `AltPopover`; autofocused `LinkSheet`; and added word-level LCS diffs (`wordDiff.ts`) inside `VariantSheet`.
+
+## 2026-12-14: Postgres storage
+
+Written down on 2026-12-22 from the code; it was built without an entry.
+
+- `DATABASE_URL` set: posts, inbox, blogs, revisions, accounts, sessions and tokens live in Postgres. Each store is one service interface with an in-memory and a `*Pg.ts` implementation, and the API tests run on both, so they can't drift apart.
+- Plain SQL through a thin `Db` service, no ORM. A post is one row: its blocks are JSONB, because they are always read and written together, and the conflict rule stays the pure `applyBlockOp` run inside a transaction.
+- Migrations are an append-only array in `apps/api/src/Db.ts`, applied by position on startup. An entry that has shipped is never edited, moved or removed.
+
+## 2026-12-22: Undo for deleted versions, and dev tools
+
+- Deleting a version happens at once and offers Undo in the shared toast, which outlives the sheet. Undo puts it back in the same place, in use again if it was. At the version cap there is no Undo: the delete makes room for the new version straight away.
+- `DEV_TOOLS=1` (set by `pnpm dev`) turns on a one-tap test sign-in and sample posts. Both skip invites and rate limits, so they stay off whenever a mailer or a database is configured, whatever the variable says, and `/api/dev/*` then answers 404.
+- The writer learns about them from the status the sync engine already fetches, not from a request of its own.
+
+## 2026-12-22: Assistant tools for big libraries
+
+- `list_posts` and `list_fragments` return a page (`limit`, `offset`, 50 by default, 200 at most) with the `total` and a `nextOffset` while there is more, and take a `query`. An account may hold 2000 posts and 2000 notes of 10,000 characters: all of it in one answer would swamp an assistant's context. They return an object rather than a bare array, which also gives clients MCP's structured content. The filtering is done over the owner's list, so the stores need nothing new.
+- `create_draft` can write lists (one item per line, `ordered` for numbers) and level 3 headings, and `read_post` reports both plus tags and whether the post is archived, so a draft can use every text block the editor has.
+- Unchanged: assistants only add. No publishing, deleting, choosing or editing.
+- **Not done:** OAuth for `/mcp`. Clients that only accept OAuth can't connect yet; personal access tokens cover the rest.

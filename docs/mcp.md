@@ -6,16 +6,16 @@ PocketPress runs an [MCP](https://modelcontextprotocol.io) server at `/mcp` on t
 
 | Tool | What it does |
 | --- | --- |
-| `list_posts` | Lists your posts, most recently edited first. |
-| `list_fragments` | Lists the notes in your inbox, oldest first (used ones too with `includeUsed`). Ask an assistant to shape some into a draft and it reads them here, then calls `create_draft`. |
-| `read_post` | Reads a post: title, blocks, every version of each block and which one you chose. |
-| `create_draft` | Starts a new draft post. Its blocks are marked as written by AI. |
+| `list_posts` | Lists your posts, most recently edited first, a page at a time (`limit`, `offset`). `query` finds words in the title, opening words or tags. |
+| `list_fragments` | Lists the notes in your inbox, oldest first, a page at a time (used ones too with `includeUsed`; `query` searches the text). Ask an assistant to shape some into a draft and it reads them here, then calls `create_draft`. |
+| `read_post` | Reads a post: title, tags, blocks, every version of each block and which one you chose. |
+| `create_draft` | Starts a new draft post from paragraphs, headings, quotes and lists. Its blocks are marked as written by AI. |
 | `add_version` | Adds a version of one block next to yours, marked AI. Yours stays chosen; swipe to compare. |
 | `add_alternatives` | Offers other wordings for a phrase in a block. The phrase stays as written; tap it to pick one. |
 
 An assistant can't edit or delete what you wrote (posts or inbox fragments), change which version is chosen, publish, or remove versions. A block holds at most 5 versions; when it's full, `add_version` says so and adds nothing.
 
-Suggestions go through the same per-block rule as your devices: if you edit a block on your phone while an assistant adds a version to it, both are kept and the block asks you to pick.
+If you edit a block while an assistant is adding to it, the assistant's change is applied again on top of your new text, or refused if you keep typing. If your phone was offline and sends an older edit of that block later, both texts are kept and the block asks you to pick.
 
 ## Connect
 

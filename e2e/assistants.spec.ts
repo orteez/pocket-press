@@ -16,7 +16,7 @@ test("an assistant's suggestions land next to the writer's text", async ({ devic
   await expect(a.locator(".assistants")).toContainText(`${server.url}/mcp`)
 
   const mcp = await connectMcp(server.url, token)
-  const posts = (await mcp.tool!("list_posts")).data as Array<{ postId: string; title: string }>
+  const posts = ((await mcp.tool!("list_posts")).data as { posts: Array<{ postId: string; title: string }> }).posts
   const demo = posts.find((p) => p.title === "Welcome to PocketPress")!
   const added = await mcp.tool!("add_version", { postId: demo.postId, blockId: "b_quote", text: "Nothing can't wait for the kettle.", mode: "punchier" })
   expect(added.isError).toBe(false)
@@ -69,6 +69,6 @@ test("tokens belong to one writer", async ({ device, server }) => {
   await openList(bob)
   await bob.getByRole("button", { name: "Assistants" }).click()
   await expect(bob.locator(".posts-empty")).toHaveText("No assistants connected.")
-  const titles = ((await (await connectMcp(server.url, token)).tool!("list_posts")).data as Array<{ title: string }>).map((p) => p.title)
+  const titles = ((await (await connectMcp(server.url, token)).tool!("list_posts")).data as { posts: Array<{ title: string }> }).posts.map((p) => p.title)
   expect(titles).toEqual(["Welcome to PocketPress"])
 })
