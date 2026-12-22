@@ -1,5 +1,5 @@
 import type { AccessToken, Publication } from "@pocketpress/schema"
-import { useEffect, useState } from "react"
+import { type ComponentType, useEffect, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { cachedAdmin, cachedOwner, emailTrouble, refreshAdmin } from "./adminCache.ts"
 import { api, AuthProblem } from "./api.ts"
@@ -51,6 +51,10 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
   const [typed, setTyped] = useState("")
   const [deleting, setDeleting] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  /** Import's part of the screen, once asked for. */
+  const [Import, setImport] = useState<ComponentType<{ onImported: () => void }> | null>(null)
+  /** Goes up after an import, to count again. */
+  const [imports, setImports] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -67,6 +71,11 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
       })
     }
     void load()
+    return () => { live = false }
+  }, [store, imports])
+
+  useEffect(() => {
+    let live = true
     const publications = api.listPublished()
     publications.then((p) => live && setPublished(p), () => {})
     // Kept on the device so an export made offline has the blog's theme and addresses.
@@ -101,6 +110,16 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
       }
     } catch {
       setProblem("Couldn't make the export. Reload the app and try again.")
+    }
+  }
+
+  const openImport = async () => {
+    setProblem(null)
+    try {
+      const { ImportPanel } = await import("./import/index.ts")
+      setImport(() => ImportPanel)
+    } catch {
+      setProblem("Couldn't open import. Connect, reload the app and try again.")
     }
   }
 
@@ -193,6 +212,10 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
         <div className="export-row">
           <button type="button" className="secondary-btn" onClick={() => void downloadServerCopy()}>Download everything we hold</button>
         </div>
+        {!ghost && !Import && <div className="export-row">
+          <button type="button" className="secondary-btn" onClick={() => void openImport()}>Import posts…</button>
+        </div>}
+        {Import && <Import onImported={() => setImports((n) => n + 1)} />}
         {problem && !confirming && <p className="form-error" role="alert">{problem}</p>}
 
         {!ghost && <>
