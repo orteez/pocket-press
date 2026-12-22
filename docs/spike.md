@@ -1,5 +1,7 @@
 # Step 1: editor spike
 
+> **A record of step 1, not a description of today's editor.** Steps 1 to 4 are built since. Notably, tapping an `alt` phrase now opens a popover, desktop shortcuts are Mod+Alt+←/→, and lists exist. See [`decisions.md`](decisions.md). The list under "Please judge these on a real device" still needs a person with a phone.
+
 Goal (README §12): Tiptap in a PWA on an iPhone in Safari, with a `VariantBlock` node, swipe to cycle variants, and an `alt` inline mark with a chip picker. **Done when it feels good on a real phone.** That last part needs a human with a phone.
 
 ## Run it on your phone
