@@ -54,13 +54,13 @@ export const suggestPrompt = (request: SuggestRequest, target: ReadBlock): AiPro
 const plainQuotes = (s: string) => s.replace(/[“”„«»]/g, "\"").replace(/[‘’‚]/g, "'")
 
 const linksIn = (s: string): Array<string> =>
-  [...s.matchAll(/\bhttps?:\/\/\S+|\bwww\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi)]
-    .map((m) => m[0].toLowerCase().replace(/[.,;:!?)"'\]]+$/, ""))
+  [...s.matchAll(/\bhttps?:\/\/\S+|\bwww\.\S+|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi)]
+    .map((m) => m[0].toLowerCase().replace(/(?<![.,;:!?)"'\]])[.,;:!?)"'\]]+$/, ""))
 
 /** What stands between quotation marks. Single quotes count only as a curly pair; straight ones are mostly apostrophes. */
 const quotesIn = (s: string): Array<string> =>
   [...s.matchAll(/["“„«]([^"“”„«»]+)["”“»]|‘([^‘]+?)’(?!\p{L})/gu)]
-    .map((m) => flat(plainQuotes(m[1] ?? m[2] ?? "")).replace(/[.,;:!?]+$/, "").toLowerCase())
+    .map((m) => flat(plainQuotes(m[1] ?? m[2] ?? "")).replace(/(?<![.,;:!?])[.,;:!?]+$/, "").toLowerCase())
 
 const WORD = /\p{L}[\p{L}\p{M}\p{N}'’-]*/gu
 const bare = (word: string) => plainQuotes(word).replace(/'(s|d|m|ll|re|ve)?$/i, "")
@@ -71,8 +71,9 @@ const namesIn = (s: string, everywhere = false): Array<string> =>
   [...s.matchAll(WORD)].flatMap((m) => {
     const word = bare(m[0])
     if (!/^\p{Lu}/u.test(word) || word === "I") return []
-    const before = s.slice(0, m.index)
-    const starts = /(?:^|[\n.!?…:]["'“”‘’»)\]]*\s*|["“‘„«(\[—–-]\s*)$/u.test(before)
+    // Only the last few characters: searching all that came before, for every word, is quadratic.
+    const before = s.slice(Math.max(0, m.index - 40), m.index)
+    const starts = m.index === 0 || /(?:[\n.!?…:]["'“”‘’»)\]]*\s*|["“‘„«(\[—–-]\s*)$/u.test(before) || (m.index <= 40 && before === "")
     return starts && !everywhere ? [] : [word.toLowerCase()]
   })
 

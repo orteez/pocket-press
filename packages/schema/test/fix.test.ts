@@ -59,3 +59,14 @@ describe("the rules a fix must pass", () => {
     expect(placeFixes(many.map((f) => f.find).join(" "), many)).toHaveLength(MAX_FIXES)
   })
 })
+
+describe("a long word with no spaces", () => {
+  it("does not stall the server", () => {
+    for (const unit of ["a", "a.", "a-"]) {
+      const text = `teh ${unit.repeat(60_000 / unit.length)}`
+      const started = Date.now()
+      expect(placeFixes(text, [{ find: "teh", replace: "the", why: "Spelling" }])).toHaveLength(1)
+      expect(Date.now() - started).toBeLessThan(1000)
+    }
+  })
+})

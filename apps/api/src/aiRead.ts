@@ -56,7 +56,7 @@ export const flat = (s: string) => s.replace(/\s+/g, " ").trim()
 /** A longer passage in double quotes that isn't in the post is wording the model made up for the writer. */
 const offersWording = (note: string, post: string): boolean =>
   [...note.matchAll(/["“]([^"“”]+)["”]/g)].some((m) => {
-    const inside = flat(m[1]!).replace(/[.,;:!?]+$/, "")
+    const inside = flat(m[1]!).replace(/(?<![.,;:!?])[.,;:!?]+$/, "")
     return inside.split(" ").length >= 4 && !post.includes(inside)
   })
 

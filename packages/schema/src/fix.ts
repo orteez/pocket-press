@@ -46,7 +46,8 @@ export const numbersIn = (s: string): Array<string> => [
 ]
 
 // A domain's ending must be lower case, so a missing space ("home.Then") is still a mistake to fix.
-const LINK = /\b(?:https?:\/\/|www\.)\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b(?:\/\S*)?/g
+// The lookbehinds let a match start only at the head of a run: without them a long word with no spaces takes quadratic time.
+export const LINK = /\b(?:https?:\/\/|www\.)\S+|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b(?:\/\S*)?/g
 /** What stands between quotation marks. Single quotes count only as a curly pair; straight ones are mostly apostrophes. */
 const QUOTATION = /["“„«][^"“”„«»]+["”“»]|‘[^‘]+?’(?!\p{L})/gu
 /** Without the closing single quote, which is also the apostrophe. */
@@ -60,7 +61,7 @@ const space = (c: string | undefined) => c === undefined || /\s/.test(c)
 const overlaps = (a: Range, b: Range) => (a.from === a.to ? a.from > b.from && a.from < b.to : a.from < b.to && a.to > b.from)
 
 /** Where the fix goes, or null when it breaks a rule. */
-const place = (text: string, protect: ReadonlyArray<Range>, fix: Fix): PlacedFix | null => {
+const place = (text: string, protectedRanges: ReadonlyArray<Range>, fix: Fix): PlacedFix | null => {
   const { find, replace } = fix
   if (find === "" || find === replace) return null
   const at = text.indexOf(find)
@@ -83,7 +84,6 @@ const place = (text: string, protect: ReadonlyArray<Range>, fix: Fix): PlacedFix
   const after = text.slice(from, edit.from) + edit.insert + text.slice(edit.to, to)
   if (words(before) > MAX_FIX_WORDS || words(after) > MAX_FIX_WORDS) return null
 
-  const protectedRanges = [...protect, ...[...text.matchAll(LINK), ...text.matchAll(QUOTATION)].map((m) => ({ from: m.index, to: m.index + m[0].length }))]
   if (protectedRanges.some((r) => overlaps(edit, r))) return null
   if (!same(numbersIn(before), numbersIn(after)) || !same(found(before, LINK), found(after, LINK))) return null
   if (found(removed, QUOTE_MARKS).length !== found(edit.insert, QUOTE_MARKS).length) return null
@@ -95,8 +95,10 @@ const place = (text: string, protect: ReadonlyArray<Range>, fix: Fix): PlacedFix
 /** The fixes that can be made to `text`, in the order they come in it. Two on the same words: the first. */
 export const placeFixes = (text: string, fixes: ReadonlyArray<Fix>, protect: ReadonlyArray<Range> = []): Array<PlacedFix> => {
   const placed: Array<PlacedFix> = []
+  // Found once, not per fix: the text can be long.
+  const ranges = [...protect, ...[...text.matchAll(LINK), ...text.matchAll(QUOTATION)].map((m) => ({ from: m.index, to: m.index + m[0].length }))]
   for (const fix of fixes) {
-    const p = place(text, protect, fix)
+    const p = place(text, ranges, fix)
     if (p && !placed.some((q) => p.from < q.to && p.to > q.from)) placed.push(p)
     if (placed.length === MAX_FIXES) break
   }

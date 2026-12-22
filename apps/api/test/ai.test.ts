@@ -743,3 +743,14 @@ describe("fix mistakes", () => {
     ])
   })
 })
+
+describe("long text from a writer", () => {
+  it("is checked without stalling the server", () => {
+    for (const text of ["Ab ".repeat(20_000), `https://${".".repeat(59_000)}a`, `"${".".repeat(59_000)}a"`]) {
+      const request = { postId: "p", title: "", blockId: "b", keep: [], blocks: [{ id: "b", type: "paragraph" as const, text }] }
+      const started = Date.now()
+      checkSuggestions(JSON.stringify({ suggestions: [{ what: "x", text: `${text} x` }] }), request)
+      expect(Date.now() - started).toBeLessThan(2000)
+    }
+  })
+})
