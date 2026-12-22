@@ -314,7 +314,16 @@ describe("dev tools", () => {
     expect((await call("POST", "/api/dev/sign-in", { body: {} })).status).toBe(404)
   })
 
-  it("sign in without a link, as the default test writer or a given email", async () => {
+  it.runIf(usingPostgres)("stay off with a database even if DEV_TOOLS is set", async () => {
+    const { call } = makeApp({ DEV_TOOLS: "1" })
+    expect(await (await call("GET", "/api/status")).json()).toMatchObject({ storage: "postgres", devTools: false })
+    const res = await call("POST", "/api/dev/sign-in", { body: {} })
+    expect(res.status).toBe(404)
+    expect(res.headers.get("set-cookie")).toBeNull()
+  })
+
+  // Only ever on with the in-memory store, so these two can't run against Postgres.
+  it.skipIf(usingPostgres)("sign in without a link, as the default test writer or a given email", async () => {
     const { call } = makeApp({ DEV_TOOLS: "1" })
     expect(await (await call("GET", "/api/status")).json()).toMatchObject({ devTools: true })
     const res = await call("POST", "/api/dev/sign-in", { body: {} })
@@ -327,7 +336,7 @@ describe("dev tools", () => {
     expect(await other.json()).toMatchObject({ email: "someone@example.com" })
   })
 
-  it("seed sample posts once per writer, and only for that writer", async () => {
+  it.skipIf(usingPostgres)("seed sample posts once per writer, and only for that writer", async () => {
     const { call, signIn } = makeApp({ DEV_TOOLS: "1" })
     const res = await call("POST", "/api/dev/sign-in", { body: { seed: true } })
     const cookie = res.headers.get("set-cookie")!.split(";")[0]!

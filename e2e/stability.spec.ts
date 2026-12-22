@@ -89,13 +89,24 @@ test("cold start signed in: the list appears without anything moving", async ({ 
 
 test("the sync banner slides in and out instead of snapping the page", async ({ device }) => {
   const page = await device()
+  await page.emulateMedia({ reducedMotion: "no-preference" }) // phones in tests ask for reduced motion, which turns the slide off
   await openList(page)
-  // Reload with the server out of reach: the offline banner arrives after the list is up.
-  await page.route("**/api/**", (r) => r.abort())
+  // Reload with the server out of reach. Requests fail only once we're watching, so the offline
+  // banner always arrives after the list is up.
+  let fail = () => {}
+  const watching = new Promise<void>((resolve) => (fail = resolve))
+  await page.route("**/api/**", async (r) => {
+    await watching
+    await r.abort()
+  })
   await page.reload()
-  await page.locator(".posts h1").waitFor()
+  const heading = page.locator(".posts h1")
+  await heading.waitFor()
+  const before = (await heading.boundingBox())!.y
   await watchStep(page, ".posts h1")
+  fail()
   await expect(page.locator(".banner")).toContainText("Can't reach the server")
+  await expect.poll(async () => (await heading.boundingBox())!.y - before, "the banner pushed the list down").toBeGreaterThan(20)
   await page.waitForTimeout(400)
   expect(await largestStep(page), "banner in").toBeLessThan(8)
   await page.unroute("**/api/**")

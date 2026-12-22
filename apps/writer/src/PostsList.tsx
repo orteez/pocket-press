@@ -126,11 +126,7 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
   /** Published posts by id, when the server could be asked. */
   const [published, setPublished] = useState<ReadonlyMap<string, Publication>>(new Map())
   const connection = status.connection
-  const [devTools, setDevTools] = useState(false)
   const [seedNote, setSeedNote] = useState<string | null>(null)
-  useEffect(() => {
-    api.status().then((s) => setDevTools(s.devTools === true), () => {})
-  }, [])
   /** Dev tools only: add the sample posts on the server, then pull them down. */
   const seed = async () => {
     try {
@@ -292,7 +288,7 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
         {!archive && archivedCount > 0 && (
           <button type="button" className="link-btn archived-link" onClick={() => setArchive(true)}>Archived ({archivedCount})</button>
         )}
-        {devTools && !archive && (
+        {status.devTools && !archive && (
           <div className="dev-tools posts-dev">
             <h2>Local testing</h2>
             <button type="button" className="secondary-btn" onClick={() => void seed()}>Add sample posts</button>

@@ -109,7 +109,7 @@ test("hostile posts from the server: huge blocks, thousands of blocks, long unbr
   await sync(api, "p_normal", "Normal", [op("n", "hello")])
   await page.reload()
   await expect(page.locator(".post-title", { hasText: "Normal" })).toBeVisible({ timeout: 20_000 })
-  await expect(page.locator(".post-title")).toHaveCount(3, { timeout: 20_000 })
+  await expect(page.locator(".post-title")).toHaveCount(4, { timeout: 20_000 }) // the three above and Welcome
   // The row with the 300-char unbroken title doesn't widen the page.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
   for (const title of ["Thousands of blocks", "x".repeat(10)]) {

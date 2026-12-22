@@ -22,6 +22,8 @@ const block = (id: string, type: BlockType, variants: Array<Variant>, extra: Par
   ({ id, type, rev: 0, activeId: variants[0]!.id, variants, ...extra })
 const p = (id: string, ...variants: Array<Variant>) => block(id, "paragraph", variants)
 const h = (id: string, text: string) => block(id, "heading", [v(`${id}_v`, text)], { attrs: { level: 2 } })
+/** One item per line of text. */
+const list = (id: string, ...variants: Array<Variant>) => block(id, "list", variants)
 const quote = (id: string, text: string) => block(id, "quote", [v(`${id}_v`, text)])
 const divider = (id: string) => block(id, "divider", [{ id: `${id}_v`, content: [], source: "human", createdAt: at }])
 const alt = (altId: string, options: Array<string>): TextRun => ({ text: options[0]!, marks: [{ type: "alt", altId, options, activeIndex: 0 }] })
@@ -77,9 +79,9 @@ export const samplePosts: ReadonlyArray<SamplePost> = [
     title: "Things I'd tell my first-year self",
     blocks: [
       p("s3_intro", v("s3_intro_a", "Short version: most of it works out, and the parts that don't make better stories.")),
-      p("s3_list",
-        v("s3_list_a", "Sleep is not optional. Say no to one thing a week. Write things down before you forget them."),
-        ai("s3_list_b", "Sleep. Say no more often. Write it down.", "simplify")),
+      list("s3_list",
+        v("s3_list_a", "Sleep is not optional.\nSay no to one thing a week.\nWrite things down before you forget them."),
+        ai("s3_list_b", "Sleep.\nSay no more often.\nWrite it down.", "simplify")),
       h("s3_h", "The one I'd underline"),
       p("s3_end",
         v("s3_end_a", "Nobody is watching as closely as you think. That's freeing, once you believe it."),
