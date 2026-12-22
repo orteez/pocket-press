@@ -1,5 +1,6 @@
-import type { Invite } from "@pocketpress/schema"
+import type { Invite, InviteMade } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
+import { emailTrouble } from "./adminCache.ts"
 import { api, AuthProblem } from "./api.ts"
 import { ago } from "./ago.ts"
 import { copyText } from "./postText.ts"
@@ -18,14 +19,15 @@ export const InvitesScreen = ({ onBack }: { onBack: () => void }) => {
   const [email, setEmail] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [justInvited, setJustInvited] = useState<string | null>(null)
+  const [justInvited, setJustInvited] = useState<InviteMade | null>(null)
+  const [trouble, setTrouble] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const address = window.location.origin
 
   const [admin, setAdmin] = useState<boolean | null>(null)
   const load = () =>
-    api.isAdmin().then(
-      (yes) => (setAdmin(yes), yes ? api.listInvites().then((l) => setInvites(l ?? [])) : undefined)
+    api.access().then(
+      (access) => (setAdmin(access.admin), setTrouble(emailTrouble(access)), access.admin ? api.listInvites().then((l) => setInvites(l ?? [])) : undefined)
     ).catch(() => setError("Can't reach the server. Connect to manage invites."))
   useEffect(() => {
     void load()
@@ -38,7 +40,7 @@ export const InvitesScreen = ({ onBack }: { onBack: () => void }) => {
     setCopied(false)
     try {
       const made = await api.createInvite(email.trim())
-      setJustInvited(made.email)
+      setJustInvited(made)
       setEmail("")
       await load()
     } catch (err) {
@@ -84,9 +86,14 @@ export const InvitesScreen = ({ onBack }: { onBack: () => void }) => {
           <button type="submit" className="primary-btn" disabled={busy}>{busy ? "Inviting…" : "Invite"}</button>
         </form>
         {error && <p className="form-error" role="alert">{error}</p>}
+        {trouble && <p className="form-error" role="alert">{trouble}</p>}
         {justInvited && (
           <div className="invite-done" role="status">
-            <p><strong>{justInvited}</strong> is invited. Send them this address and ask them to sign in with that email:</p>
+            <p>
+              <strong>{justInvited.email}</strong> is invited. {justInvited.emailed
+                ? "We're emailing them an invitation. You can also send them this address:"
+                : `${justInvited.emailed === false ? "We didn't email them this time. " : ""}Send them this address and ask them to sign in with that email:`}
+            </p>
             <button type="button" className="secondary-btn" onClick={() => void copyText(address).then(setCopied)}>{copied ? "Copied" : `Copy ${address.replace(/^https?:\/\//, "")}`}</button>
           </div>
         )}

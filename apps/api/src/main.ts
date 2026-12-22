@@ -11,6 +11,7 @@ import { OAuthRoutes } from "./oauth.ts"
 import { McpRoutes } from "./mcp.ts"
 import { LegalRoutes } from "./legal.ts"
 import { HealthRoutes } from "./health.ts"
+import { PostmarkWebhookRoutes } from "./postmarkWebhook.ts"
 import { watchEventLoop } from "./overload.ts"
 
 /**
@@ -74,7 +75,7 @@ const port = Config.Port("PORT").pipe(Config.withDefault(8787))
 
 const Server = Layer.unwrap(
   Effect.map(port, (port) =>
-    HttpRouter.serve(Layer.mergeAll(HealthRoutes, ApiRoutes, OAuthRoutes, McpRoutes, BlogRoutes, LegalRoutes, StaticRoutes), {
+    HttpRouter.serve(Layer.mergeAll(HealthRoutes, ApiRoutes, OAuthRoutes, PostmarkWebhookRoutes, McpRoutes, BlogRoutes, LegalRoutes, StaticRoutes), {
       middleware: HttpMiddleware.compression({ compressible })
     }).pipe(
       Layer.provide([StoresFromEnv, BlogAddress.layer, Mailer.layerFromEnv]),

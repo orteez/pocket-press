@@ -114,8 +114,8 @@ export interface AccountsShape {
   /** Email and password. Failures are counted per email, so a password can't be guessed at speed. */
   readonly signInWithPassword: (email: string, password: string, client?: string) => Effect.Effect<{ user: User; session: string }, InvalidCredentials | RateLimited>
   readonly userExists: (email: string) => Effect.Effect<boolean>
-  /** Invite an email address (or renew its open invite). They need no account yet. */
-  readonly createInvite: (by: User, email: string) => Effect.Effect<Invite, AlreadyMember>
+  /** Invite an email address (or renew its unused invite: `isNew` is then false). They need no account yet. */
+  readonly createInvite: (by: User, email: string) => Effect.Effect<Invite & { readonly isNew: boolean }, AlreadyMember>
   /** Every invite, newest first: pending, used and lapsed. */
   readonly listInvites: Effect.Effect<ReadonlyArray<Invite>>
   /** Also cancels sign-in links already sent to that address, unless it already has an account. */
@@ -124,8 +124,8 @@ export interface AccountsShape {
   readonly hasOpenInvite: (email: string) => Effect.Effect<boolean>
   readonly settings: (user: User) => Effect.Effect<Settings>
   readonly updateSettings: (user: User, settings: Settings) => Effect.Effect<Settings>
-  /** Use a sign-in token: creates the user on first sign-in, and a session. */
-  readonly signIn: (token: string, password?: string) => Effect.Effect<{ user: User; session: string }, InvalidSignInLink | PasswordNeeded>
+  /** Use a sign-in token: creates the user on first sign-in, and a session. `passwordChanged`: it set a password on an account that already existed. */
+  readonly signIn: (token: string, password?: string) => Effect.Effect<{ user: User; session: string; passwordChanged: boolean }, InvalidSignInLink | PasswordNeeded>
   /** Sign in someone a trusted provider has verified the email of (Google, Apple): same account as by link. */
   readonly signInVerified: (email: string) => Effect.Effect<{ user: User; session: string }>
   /** The user behind a session token, if the session is live. */
@@ -264,7 +264,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
             ? { ...existing, expiresAt }
             : { inviteId: `inv_${newToken().slice(0, 12)}`, email, createdAt: new Date(now).toISOString(), createdBy: by.email, expiresAt }
           invites.set(invite.inviteId, invite)
-          return Effect.succeed(invite)
+          return Effect.succeed({ ...invite, isNew: existing === undefined })
         }),
       listInvites: Effect.sync(() => [...invites.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
       revokeInvite: (inviteId) =>
@@ -286,6 +286,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           if (!link || link.expiresAt <= now) {
             return yield* new InvalidSignInLink({ message: "This sign-in link has expired or was already used. Ask for a new one." })
           }
+          const passwordChanged = link.passwordHash !== undefined && usersByEmail.has(link.email)
           if (link.passwordHash) {
             // The link stays usable until the right password is typed.
             const right = password === undefined ? false : yield* hashing(() => checkPassword(password, link.passwordHash!)).pipe(Effect.catchTag("RateLimited", () => Effect.fail(new PasswordNeeded({ message: BUSY }))))
@@ -307,7 +308,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           } else {
             links.delete(key)
           }
-          return startSession(link.email, now)
+          return { ...startSession(link.email, now), passwordChanged }
         }),
       signInVerified: (rawEmail) =>
         Effect.sync(() => {

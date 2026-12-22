@@ -132,6 +132,22 @@ const DevSignIn = () => {
   )
 }
 
+/** Email is failing for everyone. Says nothing about the address typed: the server doesn't tell, and nor may this. */
+const EmailTrouble = ({ known }: { known: Known | null }) => {
+  const ways = [
+    ...(passkeysSupported() && known?.passkeys !== false ? ["a passkey"] : []), "your password",
+    ...(known?.signIn ?? []).map((p) => (p === "google" ? "Google" : "Apple"))
+  ]
+  const last = ways.pop()
+  return (
+    <p className="invite-note" role="status">
+      We're having trouble sending email right now, so a link may not arrive. You can still sign in with {ways.length > 0 ? `${ways.join(", ")} or ${last}` : last}, if you've used it here before.
+    </p>
+  )
+}
+/** The server notices email failing within this long of someone asking for a link. */
+const EMAIL_CHECK_MS = 12_000
+
 /** Google or Apple, a link by email, or email and password. */
 export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; passwordLink?: string | undefined }) => {
   const [email, setEmail] = useState("")
@@ -144,9 +160,16 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
   const [known, setKnown] = useState(() => readStatus())
   // Not remembered like `known`: the shortcuts show only while the server says they work.
   const [devTools, setDevTools] = useState(false)
+  const [emailFailing, setEmailFailing] = useState(false)
   useEffect(() => {
-    api.status().then((s) => { saveStatus(s); setKnown(s); setDevTools(s.devTools === true) }, () => setKnown((k) => k ?? { signIn: [], signUps: "open" }))
+    api.status().then((s) => { saveStatus(s); setKnown(s); setDevTools(s.devTools === true); setEmailFailing(s.emailFailing === true) }, () => setKnown((k) => k ?? { signIn: [], signUps: "open" }))
   }, [])
+  const waiting = phase.kind === "sent" && !phase.devLink
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => void api.status().then((s) => setEmailFailing(s.emailFailing === true), () => {}), EMAIL_CHECK_MS)
+    return () => clearTimeout(timer)
+  }, [waiting])
   const providers = known?.signIn ?? []
   const signUps = known?.signUps ?? "open"
 
@@ -226,6 +249,7 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
                 </p>
               </>
             )}
+            {waiting && emailFailing && <EmailTrouble known={known} />}
             <button type="button" className="link-btn" onClick={() => { setPhase({ kind: "form" }); setPassword("") }}>Use a different email</button>
           </>
         ) : (
@@ -246,6 +270,7 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
                   : "New sign-ups are closed. If you already have an account, sign in as usual."}
               </p>
             )}
+            {emailFailing && <EmailTrouble known={known} />}
             {known !== null && providers.length === 0 && mode === "link" && <p>We'll email you a link. No password needed.</p>}
             {mode === "create" && <p>Choose a password. We'll email a link to confirm it's you.</p>}
             <label className="field">

@@ -1,10 +1,11 @@
 import { ConfigProvider, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ApiRoutes } from "../src/handlers.ts"
 import { stores, usingPostgres } from "./layers.ts"
 import { Effect } from "effect"
-import { Mailer } from "../src/Mailer.ts"
+import { Mailer, noMail } from "../src/Mailer.ts"
+import { settle } from "./postmark.ts"
 import { BlogAddress } from "../src/blog.ts"
 
 /** The real routes, in-process, against fresh in-memory stores, over plain fetch Requests. */
@@ -169,7 +170,7 @@ describe("cross-site requests", () => {
 describe("with a real mailer", () => {
   it("rate limiting doesn't reveal which emails are members", async () => {
     const sent: Array<string> = []
-    const mailer = Layer.succeed(Mailer, Mailer.of({ kind: "email", sendSignInLink: (e) => Effect.sync(() => void sent.push(e)) }))
+    const mailer = Layer.succeed(Mailer, Mailer.of({ ...noMail, kind: "email", sendSignInLink: (e) => Effect.sync(() => void sent.push(e)) }))
     const { call } = makeApp({ SIGNUPS: "invite", ADMIN_EMAILS: "boss@example.com", PUBLIC_URL: "https://pp.test" }, mailer)
     const statuses = async (email: string) => {
       const out: Array<number> = []
@@ -179,6 +180,9 @@ describe("with a real mailer", () => {
     // Strangers always get the same quiet answer; so must the admin, however many times they ask.
     expect(new Set(await statuses("stranger@example.com"))).toEqual(new Set([200]))
     expect(new Set(await statuses("boss@example.com"))).toEqual(new Set([200]))
+    // Links go out after the answer, so give the last one (and any that shouldn't be sent) time to.
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThanOrEqual(5))
+    await settle()
     expect(sent.filter((e) => e === "boss@example.com").length).toBe(5)
     expect(sent).not.toContain("stranger@example.com")
   })
@@ -308,7 +312,7 @@ describe("dev tools", () => {
   })
 
   it("stay off with a real mailer even if DEV_TOOLS is set", async () => {
-    const mailer = Layer.succeed(Mailer, Mailer.of({ kind: "email", sendSignInLink: () => Effect.void }))
+    const mailer = Layer.succeed(Mailer, Mailer.of({ ...noMail, kind: "email", sendSignInLink: () => Effect.void }))
     const { call } = makeApp({ DEV_TOOLS: "1", PUBLIC_URL: "https://pp.test" }, mailer)
     expect(await (await call("GET", "/api/status")).json()).toMatchObject({ devTools: false })
     expect((await call("POST", "/api/dev/sign-in", { body: {} })).status).toBe(404)

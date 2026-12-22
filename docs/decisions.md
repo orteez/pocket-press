@@ -27,7 +27,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read (both 2026-12-22) | Editor's read built; quota and ceiling are placeholders |
-| Account email | AI writing help and account email (2026-12-22), then Postmark mailer (2026-12-22) | Links are sent; invitations, notices, bounces not built |
+| Account email | AI writing help and account email (2026-12-22), then Postmark mailer, then Invitations, account notices and bounces (all 2026-12-22) | Built; sending domain open |
 | AI quota and price, images, custom domains, email, subscribers, billing, native apps, MCP OAuth, Markdown import | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
@@ -251,7 +251,7 @@ Not done: moving big JSON parsing off the event loop (a worker thread). One 8 Mi
 - **Not impersonation by password or link:** nothing about the target's own sign-ins changes, their real sessions are untouched, and ending the owner's own account ends their ghost sessions.
 - **On the device:** the view uses its own throwaway IndexedDB (`ghost~<email>`), a pull-only sync engine (never pushes, never seeds the welcome post), no cached "who's signed in" entry, and a banner that is always visible with an Exit button (outside the screen error boundary). Exit (or the hour running out) deletes that copy and the view's preferences from the device.
 - **Audit:** every start and exit is written to the `audit` table with who and whose, shown newest first on the God mode screen. The Privacy page says the owner can look, read-only, in those cases.
-- **Not done:** the target isn't told (there's no mailer; when there is, email them after a view), per-page audit of what was opened, and a reason field.
+- **Not done:** the target isn't told (there's no mailer; when there is, email them after a view) (_superseded: they're emailed when it starts, see Invitations, account notices and bounces_), per-page audit of what was opened, and a reason field.
 
 ## 2026-12-17: Editor UX pass
 
@@ -358,7 +358,7 @@ The editor turned an `image` block into a paragraph and dropped its `attrs`, so 
 - **`fetch`, no library.** Plain text plus simple HTML, no images, link and open tracking off.
 - **Sends aren't awaited.** Only addresses that may sign in are mailed, so waiting for Postmark would give them away by response time, and a failure can't change the answer. The cost: no retry, and a send in flight when the server stops is lost.
 - **Startup test-send** to Postmark's discard address, which checks the token and the sender without mailing a person. A refused token or sender stops the server; an outage, rate limit or pending account only logs, so a Postmark outage can't stop the app (passkeys, passwords and Google/Apple still work).
-- **Failures are counted in memory** and reported in the log line only. Showing admins, and telling people on the sign-in page that email is failing, are left for later, as are invitations, account notices and the bounce webhook.
+- **Failures are counted in memory** and reported in the log line only. Showing admins, and telling people on the sign-in page that email is failing, are left for later, as are invitations, account notices and the bounce webhook. _Superseded: all built, see Invitations, account notices and bounces._
 - Failure logs carry Postmark's status and error code, never its message, the link or the recipient.
 
 ## 2026-12-22: AI gateway and Editor's read
@@ -374,3 +374,17 @@ Step 1 of [`adr/0002`](adr/0002-ai-gateway.md) and the first feature of [`adr/00
 - **Time:** this path alone gets 170 s on the server and 180 s in the app, with two attempts of at most 75 s at the provider. The app's AI call doesn't take one of its four request slots. A client that disconnects now cancels the call (the security middleware had to be made interruptible for this path).
 - **Device:** notes are in `localStorage` under the account's prefix, removed with the post or at sign-out. They aren't synced or exported.
 - **Left out:** streaming; our own answer cache and prompt caching (step 2); a server-side refusal fallback to another model (a refusal says the AI wouldn't help, as the ADR has it); measuring real posts, since no paid call was made, so ADR 0002's cost tables are still estimates.
+
+## 2026-12-22: Invitations, account notices and bounces (email steps 2 and 3)
+
+The rest of [`adr/0003`](adr/0003-email.md). Setup and behaviour are in [`deploying.md`](deploying.md). `POSTMARK_WEBHOOK_SECRET` is a new env var and needs the owner's approval.
+
+- **Only a new invite is mailed.** Renewing one isn't, so invites from before email existed are never sent. Nor is one that wouldn't let the person in (sign-ups closed, not on the allowlist). The email has the app's address and no token, and doesn't name the admin who sent it. The Invites screen says whether it was mailed.
+- **Notices:** a passkey was added, a new password on an existing account, and the owner opened the account (sent when the view starts, not after, so closing the tab can't skip it). They name no passkey, since whoever added it chose the name.
+- **The sign-in page's "email is failing" comes from test messages only**, to Postmark's discard address. Using real sends would leak: during an outage, asking for a link and seeing the notice appear would mean that address has an account. The check is triggered by any link request, whoever it is for, at most every 15 minutes (2 while failing). The cost is some allowance, and up to 15 minutes before an outage shows.
+- **Admins see the real count** for the last hour, in `GET /api/admin/access`. Refusals about one address (Postmark 300 and 406) are left out of it.
+- **Webhook** at `POST /api/webhooks/postmark`, outside the typed contract like `/report`, since the writer never calls it. Postmark signs nothing, so it is Basic auth with a secret of at least 32 characters, compared as hashes in constant time. Refused calls (20 a minute per client) are counted apart from real ones (600 a minute), so a flood can't turn Postmark away. 32 KB body limit.
+- **What stops mail:** `HardBounce`, `BadEmailAddress`, any other bounce Postmark deactivated the address for (except by hand in its own screens), and complaints; `outbound` stream only. Kept in `mail_blocks` by address, because invited people have no account yet. It is in the account's download and goes with the account.
+- **Asking for a link clears a bounce**, here and at Postmark, which would otherwise drop the message. Anyone can type an address, so this can send to a dead one again; the link limits bound it. A complaint is never cleared.
+- **Privacy page** names Postmark, its 45-day retention and the bounce note. Still a draft.
+- **Left out:** retrying failed sends, listing stopped addresses for admins, and clearing the note for an invited address that never joins.
