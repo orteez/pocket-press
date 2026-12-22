@@ -148,7 +148,9 @@ Published posts are server-rendered HTML with an inline stylesheet and no JavaSc
 
 ## MCP
 
-Assistants connect at `/mcp` with an access token made in the app; see [`mcp.md`](mcp.md). It's served by the same process, so nothing extra to deploy. Behind a proxy, make sure it passes the `Authorization` and `Mcp-Session-Id` headers through, and run one instance (MCP sessions are in memory).
+Assistants connect at `/mcp`, through OAuth or with an access token made in the app; see [`mcp.md`](mcp.md). It's served by the same process, so nothing extra to deploy. Behind a proxy, make sure it passes the `Authorization` and `Mcp-Session-Id` headers through, and run one instance (MCP sessions are in memory).
+
+**OAuth** is on when `PUBLIC_URL` is an `https` address (or this machine), and in test mode without one. Otherwise it's off, its addresses answer 404, and tokens still work. Tokens are tied to `PUBLIC_URL`: changing it ends every connection. A proxy or CDN in front must pass `/oauth/*` and `/.well-known/*` through uncached. When someone signed in connects an app, the server fetches that app's description, so it needs outgoing `https` and working DNS. It refuses private, loopback and link-local addresses itself; blocking them on the network as well is a good second layer. It doesn't use an HTTP proxy.
 
 ## Secrets
 

@@ -9,6 +9,7 @@ import { StoresFromEnv } from "./stores.ts"
 import { Mailer } from "./Mailer.ts"
 import { OAuthRoutes } from "./oauth.ts"
 import { McpRoutes } from "./mcp.ts"
+import { McpOAuthRoutes } from "./mcpOAuth.ts"
 import { LegalRoutes } from "./legal.ts"
 import { HealthRoutes } from "./health.ts"
 import { watchEventLoop } from "./overload.ts"
@@ -27,7 +28,7 @@ const StaticRoutes = Layer.unwrap(
       return Layer.empty
     }
     return Layer.mergeAll(
-      // A browser opening an unknown /api or /mcp address gets a JSON 404, not the app.
+      // A browser (or an assistant looking for metadata) opening an unknown address of ours gets a JSON 404, not the app.
       NotFoundJson,
       // Vite fingerprints everything under /assets, so it can be cached for good.
       HttpStaticServer.layer({ root: `${root}/assets`, prefix: "/assets", cacheControl: "public, max-age=31536000, immutable" }),
@@ -37,10 +38,12 @@ const StaticRoutes = Layer.unwrap(
   })
 )
 
-/** Anything under /api or /mcp that no route claimed: JSON 404, never the single-page app. */
+/** Anything under these that no route claimed: JSON 404, never the single-page app. */
 const NotFoundJson = Layer.mergeAll(
   HttpRouter.add("*", "/api/*", Effect.succeed(HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 }))),
-  HttpRouter.add("*", "/mcp/*", Effect.succeed(HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 })))
+  HttpRouter.add("*", "/mcp/*", Effect.succeed(HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 }))),
+  HttpRouter.add("*", "/oauth/*", Effect.succeed(HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 }))),
+  HttpRouter.add("*", "/.well-known/*", Effect.succeed(HttpServerResponse.jsonUnsafe({ error: "not_found" }, { status: 404 })))
 )
 
 /** Compress the app's own text files (the writer's script is ~475 KB); never JSON, which carries sessions and tokens. */
@@ -74,7 +77,7 @@ const port = Config.Port("PORT").pipe(Config.withDefault(8787))
 
 const Server = Layer.unwrap(
   Effect.map(port, (port) =>
-    HttpRouter.serve(Layer.mergeAll(HealthRoutes, ApiRoutes, OAuthRoutes, McpRoutes, BlogRoutes, LegalRoutes, StaticRoutes), {
+    HttpRouter.serve(Layer.mergeAll(HealthRoutes, ApiRoutes, OAuthRoutes, McpRoutes, McpOAuthRoutes, BlogRoutes, LegalRoutes, StaticRoutes), {
       middleware: HttpMiddleware.compression({ compressible })
     }).pipe(
       Layer.provide([StoresFromEnv, BlogAddress.layer, Mailer.layerFromEnv]),

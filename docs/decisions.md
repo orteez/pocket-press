@@ -19,7 +19,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Export | Full export as a zip (2026-12-22) | Current |
 | Inbox | Fragment capture | Current |
 | Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups, Passkeys (2026-12-22) | "No passwords" superseded |
-| Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22) | Current |
+| Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22); OAuth for assistants (2026-12-22) | Current; OAuth not yet tried with a real assistant |
 | Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching) | Current |
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
@@ -28,7 +28,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read (both 2026-12-22) | Editor's read built; quota and ceiling are placeholders |
 | Account email | AI writing help and account email (2026-12-22), then Postmark mailer (2026-12-22) | Links are sent; invitations, notices, bounces not built |
-| AI quota and price, images, custom domains, email, subscribers, billing, native apps, MCP OAuth, Markdown import | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
+| AI quota and price, images, custom domains, email, subscribers, billing, native apps, Markdown import | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
 - **pnpm workspaces**, no Turborepo/Nx yet. Packages export TypeScript source directly (`"exports": "./src/index.ts"`); no build step for internal packages until a server app needs one.
@@ -94,7 +94,7 @@ Short records of choices made while building, newest last. Open questions for th
 
 ## 2026-12-12: MCP for assistants
 - Owner's call: assistants get versions only. They can list and read posts, create drafts, add AI versions to blocks and add alternative wordings to phrases. They can't edit or delete the writer's text, change the chosen version, or remove versions. This keeps README §1's "AI is an editor, not a ghostwriter": everything an assistant adds is marked `ai` and is one swipe away, never the default (a draft the assistant created is AI-written by definition, and labelled so).
-- Effect's `McpServer.layerHttp` serves Streamable HTTP at `/mcp` in the same process. Auth is a personal access token (`ppat_…`, stored hashed) in `Authorization: Bearer`, checked by router middleware before any MCP processing; a bad token gets a plain 401. Tokens are created and revoked in the app (Assistants screen, `/api/tokens`). OAuth for MCP can come later; tokens work with every client today.
+- Effect's `McpServer.layerHttp` serves Streamable HTTP at `/mcp` in the same process. Auth is a personal access token (`ppat_…`, stored hashed) in `Authorization: Bearer`, checked by router middleware before any MCP processing; a bad token gets a plain 401. Tokens are created and revoked in the app (Assistants screen, `/api/tokens`). OAuth for MCP can come later; tokens work with every client today. _It has: see OAuth for assistants (2026-12-22)._
 - Assistant writes go through `PostStore.updateBlocks`, a compare-and-set on the block's rev that never sends a block order, so they can't delete a block a phone just added. If a phone saved the block between the assistant reading and writing it, nothing is written (`BlockMoved`) and the tool re-reads the block and applies its change again (up to three tries, then asks the assistant to retry). It never goes through the conflict rule: that would file the writer's own older text as a new "human" version, or the assistant's text as the writer's.
 - At the 5-version cap `add_version` refuses rather than evicting an older AI version: the writer decides what goes.
 - Browser `Origin` headers are refused on `/mcp` (no `allowedOrigins`), so a web page can't drive it with a stolen token.
@@ -282,7 +282,7 @@ Written down on 2026-12-22 from the code; it was built without an entry.
 - `list_posts` and `list_fragments` return a page (`limit`, `offset`, 50 by default, 200 at most) with the `total` and a `nextOffset` while there is more, and take a `query`. An account may hold 2000 posts and 2000 notes of 10,000 characters: all of it in one answer would swamp an assistant's context. They return an object rather than a bare array, which also gives clients MCP's structured content. The filtering is done over the owner's list, so the stores need nothing new.
 - `create_draft` can write lists (one item per line, `ordered` for numbers) and level 3 headings, and `read_post` reports both plus tags and whether the post is archived, so a draft can use every text block the editor has.
 - Unchanged: assistants only add. No publishing, deleting, choosing or editing.
-- **Not done:** OAuth for `/mcp`. Clients that only accept OAuth can't connect yet; personal access tokens cover the rest.
+- **Not done:** OAuth for `/mcp`. Clients that only accept OAuth can't connect yet; personal access tokens cover the rest. _Superseded: see OAuth for assistants (2026-12-22)._
 
 ## 2026-12-22: Writer bytes back within the JS budget
 
@@ -374,3 +374,25 @@ Step 1 of [`adr/0002`](adr/0002-ai-gateway.md) and the first feature of [`adr/00
 - **Time:** this path alone gets 170 s on the server and 180 s in the app, with two attempts of at most 75 s at the provider. The app's AI call doesn't take one of its four request slots. A client that disconnects now cancels the call (the security middleware had to be made interruptible for this path).
 - **Device:** notes are in `localStorage` under the account's prefix, removed with the post or at sign-out. They aren't synced or exported.
 - **Left out:** streaming; our own answer cache and prompt caching (step 2); a server-side refusal fallback to another model (a refusal says the AI wouldn't help, as the ADR has it); measuring real posts, since no paid call was made, so ADR 0002's cost tables are still estimates.
+
+## 2026-12-22: OAuth for assistants
+
+Steps 1 and 2 of [`adr/0009`](adr/0009-mcp-oauth.md): an app can connect to `/mcp` by asking the writer on a page instead of with a copied token. Built from the MCP authorization specification of 2026-07-28, OAuth 2.1 draft 18, the Client ID Metadata Document (CIMD) draft 03, and RFCs 8252, 8414, 8707, 9207, 9700 and 9728. **Step 3 isn't done: no real assistant has been tried, so nothing here says that one works.**
+
+- **Same powers as a `ppat_` token, or fewer.** Scopes are `read` and `suggest`; the writer may allow only `read`. It is checked before MCP runs (403, `insufficient_scope`) and again in each tool that adds something. Rate limit, AI switch, account deletion and god mode's read-only rule are shared with tokens, and existing tokens are unchanged.
+- **Stored** in `oauth_codes` and `oauth_connections` (one migration), hashes only, inside the Accounts store so a connection ends with its account. Each holds one access token (1 h) and one refresh token (30 days unused).
+- **Refresh reuse** is caught without keeping old tokens: half of a refresh token stays the same for a connection's life, so a right first half with a wrong second half is an old one, and the connection ends. An app that loses our answer and retries must connect again. That is the cost of being strict.
+- **A code** lasts a minute and works once. A correct request with a used code ends the connection it made; one with the wrong verifier changes nothing, so someone who only saw the code can't break it.
+- **The consent form is signed** with the writer's own session token over exactly what the page showed. Nothing is stored before Allow, and another site can't answer for them. The page has no script, can't be framed, isn't cached or compressed, and leads with the app's web address; its name is labelled as its own claim. No logos.
+- **Sign-in comes before fetching**, so a stranger can't make the server open addresses. The app keeps the request for half an hour while someone signs in.
+- **Fetching an app's description:** `https`, port 443 and a real host name only. DNS is asked once, every answer must be public, and the connection goes to those answers. No redirects, 5 KB, 5 seconds, three at a time, 20 per account and 300 in all per 15 minutes. Cached from a minute to an hour.
+- **Off unless `PUBLIC_URL` is `https`** (or local, or test mode), so a forged `Host` header can't name the server.
+
+**Where the ADR and the specifications differ,** we follow the specifications:
+
+- *"Exact redirect addresses":* exact, except the port of an app on the writer's own device (`localhost`, `127.0.0.1`, `[::1]`). OAuth 2.1 and RFC 8252 require accepting any port there. Private schemes such as `app://` are refused, because MCP allows only `https` and `localhost`.
+- *Refresh tokens* go only to apps whose description lists that grant, as CIMD asks.
+- *Errors* aren't sent back by an automatic redirect once the address is known, as plain OAuth would, but offered as a link: RFC 9700 warns that an app nobody vetted turns that redirect into an open one. Cancel does redirect, since the writer pressed it.
+- *Protocol version:* `effect/ai` has 2026-07-28, but we still offer 2025-11-25 and older. That version has no sessions, so it is its own change.
+
+**Left out:** dynamic registration (deprecated), `private_key_jwt`, a revocation endpoint (Disconnect does it), CORS (`/mcp` refuses browsers anyway), re-reading an app's description on refresh, and telling the writer by email that an app was connected.

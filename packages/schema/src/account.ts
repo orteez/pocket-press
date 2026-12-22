@@ -18,6 +18,8 @@ export const AccountExport = Schema.Struct({
   fragments: Schema.Array(Schema.Unknown),
   /** Assistant tokens by name (the secrets are never stored in a readable form). */
   assistantTokens: Schema.Array(Schema.Unknown),
+  /** Apps the writer let connect: name, address, what they may do and when. No secrets. */
+  assistantConnections: Schema.optional(Schema.Array(Schema.Unknown)),
   /** Passkeys, by name only. */
   passkeys: Schema.Array(Schema.String),
   /** When AI help was allowed, and how much of it was used this month. No text is kept. */

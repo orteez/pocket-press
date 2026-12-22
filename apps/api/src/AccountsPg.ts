@@ -5,6 +5,7 @@ import {
 import { Effect, Layer, Option, Schedule } from "effect"
 import { createHash, randomBytes } from "node:crypto"
 import { Accounts, BUSY, checkPassword, hashing, hashPassword, makeGuard, MAX_SESSIONS_PER_USER, normalizeEmail, forget, rateLimited, record, SESSION_MAX_AGE_SECONDS, SWEEP_EVERY_MS, DUMMY_HASH, PASSKEY_EXISTS, PASSWORD_NEEDED, TOO_MANY_PASSKEYS } from "./Accounts.ts"
+import { makeConnectionsPg, sweepConnections } from "./ConnectionsPg.ts"
 import { Db, type Query } from "./Db.ts"
 
 const MINUTE = 60_000
@@ -37,6 +38,7 @@ export const accountsPg = Layer.effect(
     const sweepExpired = db.query("delete from sign_in_links where expires_at <= $1", [Date.now()]).pipe(
       Effect.andThen(Effect.suspend(() => db.query("delete from sessions where expires_at <= $1", [Date.now()]))),
       Effect.andThen(Effect.suspend(() => db.query("delete from passkey_challenges where expires_at <= $1", [Date.now()]))),
+      Effect.andThen(sweepConnections(db)),
       Effect.catchCause((cause) => Effect.logWarning("Sweeping expired sign-in links failed", cause))
     )
     yield* sweepExpired.pipe(Effect.repeat(Schedule.spaced(SWEEP_EVERY_MS * 10)), Effect.forkScoped)
@@ -70,6 +72,7 @@ export const accountsPg = Layer.effect(
       })
 
     return Accounts.of({
+      connections: makeConnectionsPg(db),
       createSignInToken: (rawEmail, password, client = "unknown") =>
         Effect.gen(function* () {
           const now = Date.now()
@@ -299,7 +302,7 @@ export const accountsPg = Layer.effect(
       deleteAccount: (user) =>
         Effect.asVoid(db.tx((q) =>
           Effect.gen(function* () {
-            // Sessions, access tokens and passkeys go with the user row (on delete cascade).
+            // Sessions, access tokens, connected assistants and passkeys go with the user row (on delete cascade).
             yield* q("delete from sign_in_links where email = $1", [user.email])
             yield* q("delete from invites where email = $1", [user.email])
             yield* q("delete from sessions where ghost_by = $1", [user.userId])

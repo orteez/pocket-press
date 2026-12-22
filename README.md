@@ -22,7 +22,7 @@ pnpm test:e2e   # end-to-end tests: real server + built writer in Chromium, phon
 pnpm typecheck
 ```
 
-Accounts: one-time sign-in links, email and password, Google/Apple, or a passkey added in Settings. Assistants such as Claude can connect over MCP at `/mcp` to read posts, start drafts and suggest versions, never overwrite: see [`docs/mcp.md`](docs/mcp.md).
+Accounts: one-time sign-in links, email and password, Google/Apple, or a passkey added in Settings. Assistants such as Claude can connect over MCP at `/mcp` (through OAuth, or with a token you copy) to read posts, start drafts and suggest versions, never overwrite: see [`docs/mcp.md`](docs/mcp.md).
 
 CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, end-to-end tests and a Docker build with a smoke test on every push to `main` and every pull request. See [`docs/testing.md`](docs/testing.md).
 

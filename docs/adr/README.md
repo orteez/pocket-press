@@ -12,7 +12,7 @@ One file per part of PocketPress that isn't built yet: what the code already giv
 | [0006](0006-email-subscribers.md) | Email subscribers | 6 | Proposed | Free or paid, postal address |
 | [0007](0007-billing.md) | Paid plan | 6 | Proposed | Price, payment company |
 | [0008](0008-native-apps.md) | iOS and Android apps, voice notes | 7 | Proposed | Developer accounts, in-app purchase |
-| [0009](0009-mcp-oauth.md) | OAuth for assistants | Any time | Proposed | Nothing |
+| [0009](0009-mcp-oauth.md) | OAuth for assistants | Any time | Accepted (steps 1 and 2 built; step 3, trying real assistants, isn't) | Nothing |
 | [0010](0010-more-than-one-server.md) | Running more than one server | When one isn't enough | Proposed, deferred | Nothing yet |
 | [0011](0011-markdown-import.md) | Markdown import | Any time | Proposed | Nothing |
 | [0012](0012-custom-themes.md) | Theme tweaks and custom CSS | 6 and 8 | Proposed | Which tweaks are paid |
@@ -26,7 +26,7 @@ One file per part of PocketPress that isn't built yet: what the code already giv
 4. **0005, 0006, 0007.** Domains and subscribers are what people would pay for, so billing comes last of the three.
 5. **0008 Apps**, once the web version is what we want in a store.
 
-0009 and 0011 are small and independent. 0010, 0012 and 0013 can wait for a reason.
+0009 (what's left of it) and 0011 are small and independent. 0010, 0012 and 0013 can wait for a reason.
 
 ## How one becomes a decision
 

@@ -62,15 +62,41 @@ const takeSignInError = (): string | undefined => {
   return SIGN_IN_ERRORS[code] ?? SIGN_IN_ERRORS.failed
 }
 
+/**
+ * An assistant wants to connect but nobody was signed in: the server sent them here with
+ * `?connect=<its request>`. Keep it until they are (the sign-in link may open another tab), for half an hour.
+ */
+const CONNECT = "pp.connect"
+const takeConnect = (): boolean => {
+  const url = new URL(window.location.href)
+  const query = url.searchParams.get("connect")
+  if (query === null) return false
+  lsSet(CONNECT, JSON.stringify([Date.now(), query]))
+  url.searchParams.delete("connect")
+  history.replaceState(null, "", url)
+  return true
+}
+/** Signed in now: on to the server's consent page, once. Always that page, whatever was kept. */
+const resumeConnect = () => {
+  try {
+    const [at, query] = JSON.parse(lsGet(CONNECT) ?? "[0]") as [number, string]
+    lsRemove(CONNECT)
+    if (Date.now() - at < 30 * 60_000) window.location.replace(`/oauth/authorize?${query}`)
+  } catch {}
+}
+
 const start = async (): Promise<Auth> => {
+  const connecting = takeConnect()
   const link = takeSignInToken()
   const token = link?.token
-  let notice: string | undefined = takeSignInError()
+  let notice: string | undefined = takeSignInError() ?? (connecting ? "Sign in to connect the app." : undefined)
   if (link?.setsPassword) return { state: "signedOut", passwordLink: link.token }
   try {
     if (token) {
       try {
-        return { state: "signedIn", user: await api.verify(token) }
+        const user = await api.verify(token)
+        resumeConnect()
+        return { state: "signedIn", user }
       } catch (err) {
         // A link that sets a password: ask for it (the sign-in screen finishes the job).
         if (err instanceof PasswordNeededProblem) return { state: "signedOut", notice: err.message, passwordLink: token }
@@ -80,6 +106,7 @@ const start = async (): Promise<Auth> => {
       }
     }
     const user = await api.me()
+    if (user) resumeConnect()
     return user ? { state: "signedIn", user } : notice === undefined ? { state: "signedOut" } : { state: "signedOut", notice }
   } catch {
     // Offline: carry on as whoever was signed in last; sync resumes when the server is back.

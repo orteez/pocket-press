@@ -144,7 +144,12 @@ export const AccessToken = Schema.Struct({
   tokenId: Schema.String,
   name: Schema.String,
   createdAt: Schema.String,
-  lastUsedAt: Schema.optional(Schema.String)
+  lastUsedAt: Schema.optional(Schema.String),
+  /**
+   * Set when the writer let an app connect (OAuth) instead of copying a token. `name` is then what the
+   * app calls itself, which nobody has checked: always show `host`, the site it comes from, beside it.
+   */
+  app: Schema.optional(Schema.Struct({ host: Schema.String, suggests: Schema.Boolean }))
 })
 export type AccessToken = typeof AccessToken.Type
 
@@ -167,6 +172,7 @@ export class TooManyAccessTokens extends Schema.TaggedError<TooManyAccessTokens>
 
 export class TokensApi extends HttpApiGroup.make("tokens")
   .add(
+    // Tokens and connected apps together, newest first; `revoke` ends either.
     HttpApiEndpoint.get("list", "/", { success: Schema.Array(AccessToken) }),
     HttpApiEndpoint.post("create", "/", {
       payload: Schema.Struct({ name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60)) }),

@@ -5,6 +5,7 @@ import {
 import { Context, Effect, Layer, Option } from "effect"
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto"
 import { promisify } from "node:util"
+import { makeConnectionsMemory, type ConnectionsShape } from "./Connections.ts"
 import { blockedFor, Busy, Gate, record, SlidingWindow, type Rule } from "./limits.ts"
 
 const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>
@@ -147,7 +148,7 @@ export interface AccountsShape {
   readonly findPasskey: (credentialId: string) => Effect.Effect<Option.Option<StoredPasskey & { readonly user: User }>>
   /** A session for the passkey's owner, once the caller has checked the signature. None when it's gone or its counter went back. */
   readonly signInWithPasskey: (credentialId: string, signCount: number) => Effect.Effect<Option.Option<{ user: User; session: string }>>
-  /** Erase the account: user, password, passkeys, settings, sessions, access tokens, sign-in links and invitations for the address. */
+  /** Erase the account: user, password, passkeys, settings, sessions, access tokens, connected assistants, sign-in links and invitations for the address. */
   readonly deleteAccount: (user: User) => Effect.Effect<void>
   /** Someone's account by email, if they have one. */
   readonly findUser: (email: string) => Effect.Effect<Option.Option<User>>
@@ -162,6 +163,8 @@ export interface AccountsShape {
   readonly listAudit: (limit: number) => Effect.Effect<ReadonlyArray<AuditEntry>>
   /** The user behind an access token; records its use. */
   readonly accessTokenUser: (token: string) => Effect.Effect<Option.Option<User>>
+  /** Assistants that connected through OAuth. They end with the account, and rest while AI is off, like access tokens. */
+  readonly connections: ConnectionsShape
 }
 
 /** Tokens are stored hashed, so a leaked store (or log of it) can't be replayed. */
@@ -189,6 +192,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     /** credential id -> passkey. */
     const passkeys = new Map<string, StoredPasskey & { readonly user: User; readonly passkey: Passkey }>()
     const challenges = new Map<string, { userId: string | undefined; expiresAt: number }>()
+    const connections = makeConnectionsMemory((userId) => settingsByUser.get(userId)?.ai !== false)
     const publicToken = ({ tokenId, name, createdAt, lastUsedAt }: AccessToken): AccessToken =>
       lastUsedAt ? { tokenId, name, createdAt, lastUsedAt } : { tokenId, name, createdAt }
 
@@ -220,6 +224,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     }
 
     return Accounts.of({
+      connections,
       createSignInToken: (rawEmail, password, client = "unknown") =>
         Effect.gen(function* () {
           const now = Date.now()
@@ -420,6 +425,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           settingsByUser.delete(user.userId)
           for (const [k, v] of sessions) if (v.user.userId === user.userId || v.ghostBy?.userId === user.userId) sessions.delete(k)
           for (const [k, t] of accessTokens) if (t.userId === user.userId) accessTokens.delete(k)
+          connections.forget(user.userId)
           for (const [k, p] of passkeys) if (p.user.userId === user.userId) passkeys.delete(k)
           for (const [k, c] of challenges) if (c.userId === user.userId) challenges.delete(k)
           for (const [k, l] of links) if (l.email === user.email) links.delete(k)

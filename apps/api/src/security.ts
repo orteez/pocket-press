@@ -14,7 +14,7 @@ import { makeGate, makeKeyedGate, Overloaded } from "./overload.ts"
 export const MAX_BODY_BYTES = 8 * 1024 * 1024
 /** Sign-in, report and OAuth requests are small forms; strangers get a far smaller limit than signed-in writers syncing posts. */
 export const MAX_PUBLIC_BODY_BYTES = 32 * 1024
-const isPublicForm = (path: string) => path.startsWith("/api/auth/") || path === "/report"
+const isPublicForm = (path: string) => path.startsWith("/api/auth/") || path.startsWith("/oauth/") || path === "/report"
 /**
  * Everything else takes small JSON (a title, an email, a settings form), so it gets a small cap: a
  * multi-megabyte body to /api/auth/link is only ever an attack, and parsing one costs CPU and memory.
@@ -70,7 +70,7 @@ export const SecurityMiddleware = HttpRouter.middleware(
         const request = yield* HttpServerRequest.HttpServerRequest
         const path = URL.parse(request.url, "http://x")?.pathname ?? ""
         const origin = request.headers["origin"]
-        if (origin !== undefined && !SAFE_METHODS.has(request.method) && (path.startsWith("/api/") || path === "/report") && !OAUTH_CALLBACK.test(path)) {
+        if (origin !== undefined && !SAFE_METHODS.has(request.method) && (path.startsWith("/api/") || path.startsWith("/oauth/") || path === "/report") && !OAUTH_CALLBACK.test(path)) {
           const own = [request.headers["host"], URL.parse(request.originalUrl)?.host, request.headers["x-forwarded-host"], Option.getOrUndefined(Option.map(publicUrl, (u) => URL.parse(u)?.host))]
           if (!isSameOrigin(origin, own)) {
             return HttpServerResponse.jsonUnsafe({ message: "Cross-site request refused." }, { status: 403 })
