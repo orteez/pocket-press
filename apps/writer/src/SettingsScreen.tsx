@@ -39,7 +39,7 @@ export const SettingsScreen = ({ ai, onAi, onBack }: { ai: boolean; onAi: (on: b
         <label className="switch-row">
           <span className="switch-text">
             <span className="switch-title">{serverAi ? "AI help" : "AI assistants"}</span>
-            <span className="switch-hint">{serverAi ? "Editor's read, wording suggestions, and assistants like Claude connecting to your posts." : "Let assistants like Claude connect to your posts and suggest versions."}</span>
+            <span className="switch-hint">{serverAi ? "Editor's read, wording suggestions, fixes, and assistants like Claude connecting to your posts." : "Let assistants like Claude connect to your posts and suggest versions."}</span>
           </span>
           <input type="checkbox" role="switch" checked={ai} disabled={busy} onChange={(e) => { tick(); void toggle(e.target.checked) }} />
         </label>
@@ -49,8 +49,8 @@ export const SettingsScreen = ({ ai, onAi, onBack }: { ai: boolean; onAi: (on: b
             ? "On: you can connect assistants from the Assistants screen. They read your posts and add versions; they never overwrite your words."
             : "Off: the Assistants screen is hidden and connected assistants are turned away until you switch this back on. Your tokens are kept. Versions an assistant already added stay in your posts."}
           {serverAi && (ai
-            ? " Editor's read and wording suggestions send a post's text to the AI only when you ask."
-            : " Editor's read and wording suggestions are off too, and will ask your permission again.")}
+            ? " Editor's read, wording suggestions and fixing mistakes send text from a post to the AI only when you ask."
+            : " Editor's read, wording suggestions and fixing mistakes are off too, and will ask your permission again.")}
         </p>
         <h2 className="section-title">Feel</h2>
         <label className="switch-row">
