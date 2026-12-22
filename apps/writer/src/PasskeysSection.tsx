@@ -48,7 +48,7 @@ export const PasskeysSection = () => {
   return (
     <section aria-labelledby="passkeys-title">
       <h2 className="section-title" id="passkeys-title">Passkeys</h2>
-      <p className="account-note">Sign in with your fingerprint, face or screen lock instead of an email link. The link keeps working too.</p>
+      <p className="account-note">Sign in with your fingerprint, face or screen lock instead of an email link. The link keeps working too. Setting or resetting your password removes your passkeys.</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       {passkeys && passkeys.length > 0 && (
         <ul className="token-list">
