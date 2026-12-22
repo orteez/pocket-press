@@ -320,6 +320,19 @@ describe("passkeys and the rest of the account", () => {
     expect((await passkeySignIn(makeApp({ SIGN_IN_ALLOWLIST: "amy@example.com", SIGNUPS: "closed" }, Mailer.layerLog, shared).call, device)).status).toBe(200)
   })
 
+  it("setting a password removes the passkeys, so one added by an intruder stops working", async () => {
+    const { call, device } = await setUp()
+    const password = "a brand new password"
+    const { devLink } = await json(await call("POST", "/api/auth/register", { body: { email: "amy@example.com", password } }))
+    // Asking for the link changes nothing: a stranger can ask.
+    expect((await passkeySignIn(call, device)).status).toBe(200)
+    const reset = await call("POST", "/api/auth/verify", { body: { token: new URL(devLink).searchParams.get("signin"), password } })
+    expect(reset.status).toBe(200)
+    expect(await json(await call("GET", "/api/passkeys", { cookie: cookieOf(reset) }))).toEqual([])
+    const gone = await passkeySignIn(call, device)
+    expect([gone.status, await json(gone)]).toEqual([401, FAILED])
+  })
+
   it("god mode can look at the list but not add or remove", async () => {
     const { call, signIn, amy, added } = await setUp()
     const owner = await signIn(OWNER)

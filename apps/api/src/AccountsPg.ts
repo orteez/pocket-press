@@ -55,6 +55,9 @@ export const accountsPg = Layer.effect(
           yield* q("update users set password_hash = $2 where email = $1", [email, passwordHash])
           // A new password ends every other session: whoever had the old one is out.
           yield* q("delete from sessions where user_id = $1", [user.userId])
+          // Passkeys too: one added by someone who got in would otherwise let them straight back.
+          yield* q("delete from passkeys where user_id = $1", [user.userId])
+          yield* q("delete from passkey_challenges where user_id = $1", [user.userId])
         }
         const session = newToken()
         // Keep the newest sessions only: sign-ins in a loop can't pile up sessions for one account.

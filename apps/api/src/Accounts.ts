@@ -298,7 +298,12 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
             passwords.set(link.email, link.passwordHash)
             // A new password ends every other session: whoever had the old one is out.
             const user = usersByEmail.get(link.email)
-            if (user) for (const [k, v] of sessions) if (v.user.userId === user.userId) sessions.delete(k)
+            if (user) {
+              for (const [k, v] of sessions) if (v.user.userId === user.userId) sessions.delete(k)
+              // Passkeys too: one added by someone who got in would otherwise let them straight back.
+              for (const [k, p] of passkeys) if (p.user.userId === user.userId) passkeys.delete(k)
+              for (const [k, c] of challenges) if (c.userId === user.userId) challenges.delete(k)
+            }
           } else {
             links.delete(key)
           }
