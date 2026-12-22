@@ -22,8 +22,10 @@ const makeApp = (env: Record<string, string> = {}) => {
     { disableLogger: !process.env.DEBUG_API }
   ) as unknown as { handler: (r: Request) => Promise<Response>; dispose: () => Promise<void> }
   apps.push(app)
+  // The app's own address: any other host is turned away once PUBLIC_URL is set.
+  const own = env.PUBLIC_URL ? new URL(env.PUBLIC_URL).host : "pp.test"
   const call = (method: string, path: string, opts: { body?: unknown; cookie?: string; headers?: Record<string, string>; host?: string } = {}) =>
-    app.handler(new Request(`http://${opts.host ?? "pp.test"}${path}`, {
+    app.handler(new Request(`http://${opts.host ?? own}${path}`, {
       method,
       headers: {
         ...(opts.body === undefined ? {} : { "content-type": "application/json" }),
@@ -137,10 +139,10 @@ describe("blog settings", () => {
     for (const handle of ["www", "ns1", "app"]) {
       expect((await app.call("PUT", "/api/blog", { cookie: boss, body: { ...settings, handle } })).status, handle).toBe(403)
     }
-    // docs.<domain> is a blog now; app.<domain> and www stay the app / unrouted.
+    // docs.<domain> is a blog now; app.<domain> stays the app, and www is nothing.
     expect((await app.call("GET", "/", { host: "docs.blogs.test" })).status).toBe(200)
     expect(await (await app.call("GET", "/api/status", { host: "app.blogs.test" })).json()).toMatchObject({ storage: expect.any(String) })
-    expect((await app.call("GET", "/api/status", { host: "www.blogs.test" })).status).toBe(200)
+    expect((await app.call("GET", "/api/status", { host: "www.blogs.test" })).status).toBe(404)
     // An ordinary writer still can't.
     const amy = await app.signIn("amy@example.com")
     expect((await app.call("PUT", "/api/blog", { cookie: amy, body: { ...settings, handle: "docs" } })).status).toBe(403)
@@ -257,6 +259,35 @@ describe("publishing", () => {
     const xml = await feed.text()
     expect(xml).toContain("<link>http://pp.test/@amy/kettle-time</link>")
     expect(xml).toContain("<category>tea</category>")
+  })
+
+  it("keeps a post's feed id when its title, the blog's address or the domain changes, and links to where it is now", async () => {
+    const app = await setUp()
+    await publish(app)
+    const item = async (path: string, opts: { host?: string } = {}, from = app) => {
+      const xml = await (await from.call("GET", path, opts)).text()
+      return { ids: xml.match(/<guid.*<\/guid>/g), link: /<item>[\s\S]*?<link>(.*?)<\/link>/.exec(xml)![1] }
+    }
+    const ids = [`<guid isPermaLink="false">pocketpress:post:p1</guid>`]
+    expect(await item("/@amy/feed.xml")).toEqual({ ids, link: "http://pp.test/@amy/kettle-time" })
+
+    expect((await app.call("PUT", "/api/blog", { cookie: app.cookie, body: { ...settings, handle: "amelia" } })).status).toBe(200)
+    expect(await item("/@amelia/feed.xml")).toEqual({ ids, link: "http://pp.test/@amelia/kettle-time" })
+
+    // A slug is frozen once published, so a new title moves nothing.
+    const sync = await app.call("POST", "/api/posts/p1/sync", { cookie: app.cookie, body: { title: "Tea time", order: ["b1", "b2"], ops: [] } })
+    const { post } = (await sync.json()) as { post: { version: number } }
+    expect((await app.call("DELETE", "/api/posts/p1/publish", { cookie: app.cookie })).status).toBe(204)
+    expect((await publish({ ...app, version: post.version })).status).toBe(200)
+    expect(await item("/@amelia/feed.xml")).toEqual({ ids, link: "http://pp.test/@amelia/kettle-time" })
+  })
+
+  it("gives the same feed id on a blog subdomain", async () => {
+    const app = await setUp({ BLOG_DOMAIN: "blogs.test" })
+    await publish(app)
+    const xml = await (await app.call("GET", "/feed.xml", { host: "amy.blogs.test" })).text()
+    expect(xml).toContain("<link>https://amy.blogs.test/kettle-time</link>")
+    expect(xml).toContain(`<guid isPermaLink="false">pocketpress:post:p1</guid>`)
   })
 
   it("lists live posts for the writer", async () => {

@@ -23,6 +23,14 @@ export interface SyncApi {
 
 /** Never start automatic syncs closer together than this. */
 const MIN_GAP_MS = 1000
+/**
+ * Sending many posts at once (after an import): past a burst, one every PACE_MS, about 400 a minute.
+ * The server allows 600 writes a minute, so what the writer types meanwhile still gets through.
+ */
+const PACE_BURST = 50
+const PACE_MS = 150
+/** After this many posts, a sync that was asked for meanwhile starts over with the post being written first. */
+const YIELD_EVERY = 20
 /** How long an item the server refused is left alone if it isn't edited. */
 const PARK_MS = 30 * 60_000
 
@@ -90,6 +98,11 @@ export class SyncEngine {
   /** Automatic syncs wait until then (the server said `Retry-After`, or we are backing off). */
   private blockedUntil = 0
   private lastStart = 0
+  /** The post being written: it is sent before any others that are waiting. */
+  private first: string | undefined
+  /** Posts sent since this sync started, and when the last one was. */
+  private sent = 0
+  private lastSent = 0
 
   constructor(
     private readonly store: LocalStore,
@@ -109,9 +122,11 @@ export class SyncEngine {
   /**
    * Ask for a sync soon. Calls within `delayMs` coalesce. Automatic: it waits out a `Retry-After`
    * or a back-off, and starts at most once a second. `syncNow()` is the "now, really" version.
+   * `first` is a post that goes before the others.
    */
-  kick(delayMs = 0) {
+  kick(delayMs = 0, first?: string) {
     if (this.disposed) return
+    if (first) this.first = first
     clearTimeout(this.kickTimer)
     const now = Date.now()
     const wait = Math.max(delayMs, this.blockedUntil - now, this.lastStart + MIN_GAP_MS - now)
@@ -127,6 +142,7 @@ export class SyncEngine {
     }
     this.running = (async () => {
       this.lastStart = Date.now()
+      this.sent = 0
       this.set({ syncing: true })
       try {
         do {
@@ -230,12 +246,23 @@ export class SyncEngine {
       await this.pullFragments(epoch, status.storage)
       return
     }
-    for (const record of await this.store.all()) {
+    // Oldest first, so other devices list them in the same order; the post being written before all.
+    const { first } = this
+    this.first = undefined
+    const records = (await this.store.all()).sort((a, b) =>
+      Number(b.postId === first) - Number(a.postId === first) || String(a.updatedAt).localeCompare(String(b.updatedAt)))
+    let inRow = 0
+    for (const record of records) {
+      if (this.disposed) return
       // Refused for good as it stands: wait until it's edited (the signature changes).
       if (this.isParked(`push ${record.postId}`, record.updatedAt)) continue
       try {
-        await this.push(record.postId, epoch)
+        if (!(await this.push(record.postId, epoch))) continue
+        // Something was edited meanwhile: don't make it wait for the whole queue.
+        if (++inRow >= YIELD_EVERY && this.again) break
       } catch (error) {
+        // Asked to slow down: sending the rest would only be refused too.
+        if (isSlowDown(error)) throw error
         if (!this.park(`push ${record.postId}`, record.updatedAt, error)) failure ??= { error }
       }
     }
@@ -301,18 +328,29 @@ export class SyncEngine {
     }
   }
 
-  /** Send one post's unconfirmed changes. */
-  private async push(postId: string, epoch: string) {
+  /** Wait for this post's turn when many are being sent. */
+  private async pace() {
+    const wait = this.sent++ < PACE_BURST ? 0 : this.lastSent + PACE_MS - Date.now()
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+    this.lastSent = Date.now()
+  }
+
+  /** Send one post's unconfirmed changes. False when there was nothing to send. */
+  private async push(postId: string, epoch: string): Promise<boolean> {
+    const waiting = await this.store.getAny(postId)
+    if (!waiting || !hasUnsyncedChanges(waiting)) return false
+    await this.pace()
+    // Read again: it may have been edited while it waited.
     const record = await this.store.getAny(postId)
-    if (!record) return
+    if (!record || this.disposed) return false
 
     if (record.deleted) {
       await this.api.removePost(postId)
       await this.store.update(postId, (cur) => (cur?.deleted ? null : undefined))
-      return
+      return true
     }
 
-    if (!hasUnsyncedChanges(record)) return
+    if (!hasUnsyncedChanges(record)) return false
 
     const { synced } = record
     const sent = new Map<string, Block>()
@@ -340,7 +378,7 @@ export class SyncEngine {
       results.push(...res.results)
       post = res.post
     }
-    if (!post) return
+    if (!post) return true
     // The server's version goes up by one per sync that changed something. If it moved by
     // exactly that and everything was accepted, the server now holds just what we have, so
     // remember its version and skip downloading our own push. Anything else means another
@@ -381,6 +419,7 @@ export class SyncEngine {
           revs, blocks, order, title: titleChanged ? title : synced.title, tags: tagsChanged ? tags : synced.tags ?? [], archived: archivedChanged ? archived : synced.archived ?? false, remoteVersion, serverEpoch: epoch }
       }
     })
+    return true
   }
 
   /** Download what changed on the server; drop posts deleted elsewhere. */

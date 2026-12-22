@@ -17,18 +17,20 @@ Short records of choices made while building, newest last. Open questions for th
 | Posts list, titles, slugs, tags | Posts list and titles; Tags; Publishing (slugs freeze) | Current |
 | Sync and offline | Offline store and background sync, then The writer as a good client (retry timing, parking) | Current |
 | Export | Full export as a zip (2026-12-22) | Current |
+| Import | Markdown import (2026-12-22) | Markdown files and our own zip built; other services and redirects are not |
 | Inbox | Fragment capture | Current |
 | Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups, Passkeys (2026-12-22) | "No passwords" superseded |
-| Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22) | Current |
+| Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22); OAuth for assistants (2026-12-22) | Current; OAuth not yet tried with a real assistant |
 | Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching) | Current |
+| Which hosts answer, feed ids | Unknown hosts and feed ids (2026-12-22); Publishing (subdomains) | Current; custom domains themselves aren't built |
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions (all 2026-12-22) | Editor's read and suggestions built; quota and ceiling are placeholders |
-| Account email | AI writing help and account email (2026-12-22), then Postmark mailer (2026-12-22) | Links are sent; invitations, notices, bounces not built |
-| AI quota and price, images, custom domains, email, subscribers, billing, native apps, MCP OAuth, Markdown import | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
+| Account email | AI writing help and account email (2026-12-22), then Postmark mailer, then Invitations, account notices and bounces (all 2026-12-22) | Built; sending domain open |
+| AI quota and price, images, custom domains, email subscribers, billing, native apps | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
 - **pnpm workspaces**, no Turborepo/Nx yet. Packages export TypeScript source directly (`"exports": "./src/index.ts"`); no build step for internal packages until a server app needs one.
@@ -94,7 +96,7 @@ Short records of choices made while building, newest last. Open questions for th
 
 ## 2026-12-12: MCP for assistants
 - Owner's call: assistants get versions only. They can list and read posts, create drafts, add AI versions to blocks and add alternative wordings to phrases. They can't edit or delete the writer's text, change the chosen version, or remove versions. This keeps README §1's "AI is an editor, not a ghostwriter": everything an assistant adds is marked `ai` and is one swipe away, never the default (a draft the assistant created is AI-written by definition, and labelled so).
-- Effect's `McpServer.layerHttp` serves Streamable HTTP at `/mcp` in the same process. Auth is a personal access token (`ppat_…`, stored hashed) in `Authorization: Bearer`, checked by router middleware before any MCP processing; a bad token gets a plain 401. Tokens are created and revoked in the app (Assistants screen, `/api/tokens`). OAuth for MCP can come later; tokens work with every client today.
+- Effect's `McpServer.layerHttp` serves Streamable HTTP at `/mcp` in the same process. Auth is a personal access token (`ppat_…`, stored hashed) in `Authorization: Bearer`, checked by router middleware before any MCP processing; a bad token gets a plain 401. Tokens are created and revoked in the app (Assistants screen, `/api/tokens`). OAuth for MCP can come later; tokens work with every client today. _It has: see OAuth for assistants (2026-12-22)._
 - Assistant writes go through `PostStore.updateBlocks`, a compare-and-set on the block's rev that never sends a block order, so they can't delete a block a phone just added. If a phone saved the block between the assistant reading and writing it, nothing is written (`BlockMoved`) and the tool re-reads the block and applies its change again (up to three tries, then asks the assistant to retry). It never goes through the conflict rule: that would file the writer's own older text as a new "human" version, or the assistant's text as the writer's.
 - At the 5-version cap `add_version` refuses rather than evicting an older AI version: the writer decides what goes.
 - Browser `Origin` headers are refused on `/mcp` (no `allowedOrigins`), so a web page can't drive it with a stolen token.
@@ -123,7 +125,7 @@ Short records of choices made while building, newest last. Open questions for th
 - Three built-in themes, `paper` (classic: centered, serif), `plain` (minimal: sans-serif, dates beside titles) and `night` (magazine: dark, large type, cards). A theme is tokens (CSS custom properties) plus a layout; every layout shares one markup and differs only in CSS. Fonts are system stacks, so no web fonts are loaded. The stylesheet is inlined in each page and allowed by hash in a strict CSP (`default-src 'none'`), so a page is one request and nothing else can run.
 - **Revisions.** Publish snapshots the server's draft (chosen versions, alt phrases collapsed, title and tags) into an immutable revision; public pages render only from the latest revision. The writer sends the draft version they reviewed and the server refuses (`DraftChanged`) if another device or an assistant changed it since, so unseen text never goes out. Before that, the app saves and syncs the post and won't publish from an unsynced device.
 - **Addresses.** One blog per writer, with a handle (3–30 lowercase letters, digits, single dashes; two reserved tiers: infrastructure names like `www`, `api`, `ns1` nobody can take, and official names like `docs`, `blog`, `status` only admins can; the app's own subdomain label is refused too). A post's slug is fixed at first publish and survives renames and unpublishing, so links don't break; the draft slug keeps following the title. Changing the handle moves the blog and old links stop working (the form says so).
-- **Subdomains.** With `BLOG_DOMAIN` set, blogs are `handle.<domain>`, resolved from the `Host` header by global router middleware, and nothing else (the app, `/api`, `/mcp`) answers on those hosts. Without it, blogs are at `/@handle` on the main server, which needs no DNS and is what tests use. The writer's service worker leaves `/@…` alone.
+- **Subdomains.** With `BLOG_DOMAIN` set, blogs are `handle.<domain>`, resolved from the `Host` header by global router middleware, and nothing else (the app, `/api`, `/mcp`) answers on those hosts. Without it, blogs are at `/@handle` on the main server, which needs no DNS and is what tests use. _Since Unknown hosts and feed ids, a host that is neither gets a 404 instead of the app when `PUBLIC_URL` is set._ The writer's service worker leaves `/@…` alone.
 - **Caching.** `s-maxage=60, stale-while-revalidate=600` plus an `ETag` (and `304`s): an edge can cache pages for a minute and republishing needs no purge API. A purge-on-publish hook can come with a real CDN.
 - Per-post theme override (README §2.3) is set in the publish sheet and stored on the revision. The preview in the editor uses the post's theme, else the blog's, and can switch between themes on the spot.
 - Unpublishing keeps the revisions (_the latest 10 since Limits on one account_) and slug; deleting a post forgets them. Unchosen AI versions are **kept** in the draft after publishing for now (README §13 open question).
@@ -251,7 +253,7 @@ Not done: moving big JSON parsing off the event loop (a worker thread). One 8 Mi
 - **Not impersonation by password or link:** nothing about the target's own sign-ins changes, their real sessions are untouched, and ending the owner's own account ends their ghost sessions.
 - **On the device:** the view uses its own throwaway IndexedDB (`ghost~<email>`), a pull-only sync engine (never pushes, never seeds the welcome post), no cached "who's signed in" entry, and a banner that is always visible with an Exit button (outside the screen error boundary). Exit (or the hour running out) deletes that copy and the view's preferences from the device.
 - **Audit:** every start and exit is written to the `audit` table with who and whose, shown newest first on the God mode screen. The Privacy page says the owner can look, read-only, in those cases.
-- **Not done:** the target isn't told (there's no mailer; when there is, email them after a view), per-page audit of what was opened, and a reason field.
+- **Not done:** the target isn't told (there's no mailer; when there is, email them after a view) (_superseded: they're emailed when it starts, see Invitations, account notices and bounces_), per-page audit of what was opened, and a reason field.
 
 ## 2026-12-17: Editor UX pass
 
@@ -282,7 +284,7 @@ Written down on 2026-12-22 from the code; it was built without an entry.
 - `list_posts` and `list_fragments` return a page (`limit`, `offset`, 50 by default, 200 at most) with the `total` and a `nextOffset` while there is more, and take a `query`. An account may hold 2000 posts and 2000 notes of 10,000 characters: all of it in one answer would swamp an assistant's context. They return an object rather than a bare array, which also gives clients MCP's structured content. The filtering is done over the owner's list, so the stores need nothing new.
 - `create_draft` can write lists (one item per line, `ordered` for numbers) and level 3 headings, and `read_post` reports both plus tags and whether the post is archived, so a draft can use every text block the editor has.
 - Unchanged: assistants only add. No publishing, deleting, choosing or editing.
-- **Not done:** OAuth for `/mcp`. Clients that only accept OAuth can't connect yet; personal access tokens cover the rest.
+- **Not done:** OAuth for `/mcp`. Clients that only accept OAuth can't connect yet; personal access tokens cover the rest. _Superseded: see OAuth for assistants (2026-12-22)._
 
 ## 2026-12-22: Writer bytes back within the JS budget
 
@@ -358,7 +360,7 @@ The editor turned an `image` block into a paragraph and dropped its `attrs`, so 
 - **`fetch`, no library.** Plain text plus simple HTML, no images, link and open tracking off.
 - **Sends aren't awaited.** Only addresses that may sign in are mailed, so waiting for Postmark would give them away by response time, and a failure can't change the answer. The cost: no retry, and a send in flight when the server stops is lost.
 - **Startup test-send** to Postmark's discard address, which checks the token and the sender without mailing a person. A refused token or sender stops the server; an outage, rate limit or pending account only logs, so a Postmark outage can't stop the app (passkeys, passwords and Google/Apple still work).
-- **Failures are counted in memory** and reported in the log line only. Showing admins, and telling people on the sign-in page that email is failing, are left for later, as are invitations, account notices and the bounce webhook.
+- **Failures are counted in memory** and reported in the log line only. Showing admins, and telling people on the sign-in page that email is failing, are left for later, as are invitations, account notices and the bounce webhook. _Superseded: all built, see Invitations, account notices and bounces._
 - Failure logs carry Postmark's status and error code, never its message, the link or the recipient.
 
 ## 2026-12-22: AI gateway and Editor's read
@@ -374,6 +376,76 @@ Step 1 of [`adr/0002`](adr/0002-ai-gateway.md) and the first feature of [`adr/00
 - **Time:** this path alone gets 170 s on the server and 180 s in the app, with two attempts of at most 75 s at the provider. The app's AI call doesn't take one of its four request slots. A client that disconnects now cancels the call (the security middleware had to be made interruptible for this path).
 - **Device:** notes are in `localStorage` under the account's prefix, removed with the post or at sign-out. They aren't synced or exported.
 - **Left out:** streaming; our own answer cache and prompt caching (_prompt caching: see Wording suggestions_); a server-side refusal fallback to another model (a refusal says the AI wouldn't help, as the ADR has it); measuring real posts, since no paid call was made, so ADR 0002's cost tables are still estimates.
+
+## 2026-12-22: Unknown hosts and feed ids
+
+Step 1 of [`adr/0005`](adr/0005-custom-domains.md) only: the owner asked for it to be built now. No custom domains: the rest of that ADR is still a proposal. The rules people running a server need are in [`deploying.md`](deploying.md#which-addresses-answer).
+
+- **A host that isn't ours gets a plain 404** (`no-store`), for every path and method: not the app, the API, `/mcp` or `/@handle`. Ours are `PUBLIC_URL`'s host and blog subdomains. Before, anyone's domain pointed at the server showed the writer app. `BLOG_DOMAIN` itself and names under it that can't be blogs (`www`) are now 404s too, unless `PUBLIC_URL` names them.
+- **Only when `PUBLIC_URL` is set.** Without it the server can't know its own address, so nothing changes, `BLOG_DOMAIN` or not. No new setting.
+- **Hosts only a private network can use still get the app** (loopback, private, link-local and carrier-grade NAT addresses, single-label names, `.local`, `.localhost`, `.internal`, `.home.arpa`). Phones on a LAN, container health checks and proxies that send their upstream's name depend on them, and no public domain can arrive under one. A public IP address is a 404.
+- **`/healthz` answers on any host** but a blog's, because hosting providers probe with a name of their own.
+- **Forwarded host:** `X-Forwarded-Host` already chose the blog, whoever sent it. It is read the same way for this, and trusted for nothing new. Forging it only shows someone the app they could open anyway. An empty one now counts as missing.
+- **The cost:** a second public address for the app (the host's own `*.up.railway.app`, `www.`) stops working once `PUBLIC_URL` names another, and a wrong `PUBLIC_URL` turns everyone away. The server logs the host it expects at startup.
+- **Feed ids are `pocketpress:post:<post id>`**, marked `isPermaLink="false"`, instead of the post's address. They survive a new handle, slug or domain, and unpublishing and publishing again. `<link>` is still the current address. Post ids become public this way; knowing one gives no access, since every store call checks the owner.
+- **Feed readers show the posts in each feed (up to 20) once more** after this ships. The ADR accepts one repeat now rather than one per writer when domains arrive.
+
+## 2026-12-22: Invitations, account notices and bounces (email steps 2 and 3)
+
+The rest of [`adr/0003`](adr/0003-email.md). Setup and behaviour are in [`deploying.md`](deploying.md). `POSTMARK_WEBHOOK_SECRET` is a new env var and needs the owner's approval.
+
+- **Only a new invite is mailed.** Renewing one isn't, so invites from before email existed are never sent. Nor is one that wouldn't let the person in (sign-ups closed, not on the allowlist). The email has the app's address and no token, and doesn't name the admin who sent it. The Invites screen says whether it was mailed.
+- **Notices:** a passkey was added, a new password on an existing account, and the owner opened the account (sent when the view starts, not after, so closing the tab can't skip it). They name no passkey, since whoever added it chose the name.
+- **The sign-in page's "email is failing" comes from test messages only**, to Postmark's discard address. Using real sends would leak: during an outage, asking for a link and seeing the notice appear would mean that address has an account. The check is triggered by any link request, whoever it is for, at most every 15 minutes (2 while failing). The cost is some allowance, and up to 15 minutes before an outage shows.
+- **Admins see the real count** for the last hour, in `GET /api/admin/access`. Refusals about one address (Postmark 300 and 406) are left out of it.
+- **Webhook** at `POST /api/webhooks/postmark`, outside the typed contract like `/report`, since the writer never calls it. Postmark signs nothing, so it is Basic auth with a secret of at least 32 characters, compared as hashes in constant time. Refused calls (20 a minute per client) are counted apart from real ones (600 a minute), so a flood can't turn Postmark away. 32 KB body limit.
+- **What stops mail:** `HardBounce`, `BadEmailAddress`, any other bounce Postmark deactivated the address for (except by hand in its own screens), and complaints; `outbound` stream only. Kept in `mail_blocks` by address, because invited people have no account yet. It is in the account's download and goes with the account.
+- **Asking for a link clears a bounce**, here and at Postmark, which would otherwise drop the message. Anyone can type an address, so this can send to a dead one again; the link limits bound it. A complaint is never cleared.
+- **Privacy page** names Postmark, its 45-day retention and the bounce note. Still a draft.
+- **Left out:** retrying failed sends, listing stopped addresses for admins, and clearing the note for an invited address that never joins.
+
+## 2026-12-22: OAuth for assistants
+
+Steps 1 and 2 of [`adr/0009`](adr/0009-mcp-oauth.md): an app can connect to `/mcp` by asking the writer on a page instead of with a copied token. Built from the MCP authorization specification of 2026-07-28, OAuth 2.1 draft 18, the Client ID Metadata Document (CIMD) draft 03, and RFCs 8252, 8414, 8707, 9207, 9700 and 9728. **Step 3 isn't done: no real assistant has been tried, so nothing here says that one works.**
+
+- **Same powers as a `ppat_` token, or fewer.** Scopes are `read` and `suggest`; the writer may allow only `read`. It is checked before MCP runs (403, `insufficient_scope`) and again in each tool that adds something. Rate limit, AI switch, account deletion and god mode's read-only rule are shared with tokens, and existing tokens are unchanged.
+- **Stored** in `oauth_codes` and `oauth_connections` (one migration), hashes only, inside the Accounts store so a connection ends with its account. Each holds one access token (1 h) and one refresh token (30 days unused).
+- **Refresh reuse** is caught without keeping old tokens: half of a refresh token stays the same for a connection's life, so a right first half with a wrong second half is an old one, and the connection ends. An app that loses our answer and retries must connect again. That is the cost of being strict.
+- **A code** lasts a minute and works once. A correct request with a used code ends the connection it made; one with the wrong verifier changes nothing, so someone who only saw the code can't break it.
+- **The consent form is signed** with the writer's own session token over exactly what the page showed. Nothing is stored before Allow, and another site can't answer for them. The page has no script, can't be framed, isn't cached or compressed, and leads with the app's web address; its name is labelled as its own claim. No logos.
+- **Sign-in comes before fetching**, so a stranger can't make the server open addresses. The app keeps the request for half an hour while someone signs in.
+- **Fetching an app's description:** `https`, port 443 and a real host name only. DNS is asked once, every answer must be public, and the connection goes to those answers. No redirects, 5 KB, 5 seconds, three at a time, 20 per account and 300 in all per 15 minutes. Cached from a minute to an hour.
+- **Off unless `PUBLIC_URL` is `https`** (or local, or test mode), so a forged `Host` header can't name the server.
+
+**Where the ADR and the specifications differ,** we follow the specifications:
+
+- *"Exact redirect addresses":* exact, except the port of an app on the writer's own device (`localhost`, `127.0.0.1`, `[::1]`). OAuth 2.1 and RFC 8252 require accepting any port there. Private schemes such as `app://` are refused, because MCP allows only `https` and `localhost`.
+- *Refresh tokens* go only to apps whose description lists that grant, as CIMD asks.
+- *Errors* aren't sent back by an automatic redirect once the address is known, as plain OAuth would, but offered as a link: RFC 9700 warns that an app nobody vetted turns that redirect into an open one. Cancel does redirect, since the writer pressed it.
+- *Protocol version:* `effect/ai` has 2026-07-28, but we still offer 2025-11-25 and older. That version has no sessions, so it is its own change.
+
+**Left out:** dynamic registration (deprecated), `private_key_jwt`, a revocation endpoint (Disconnect does it), CORS (`/mcp` refuses browsers anyway), re-reading an app's description on refresh, and telling the writer by email that an app was connected.
+
+## 2026-12-22: Markdown import
+
+Step 1 of [`adr/0011`](adr/0011-markdown-import.md): `.md` files, a zip of them, or our own export, from the account screen. The code is in `apps/writer/src/import/`, loaded when asked for, and works offline.
+
+- **New drafts only.** Every post gets new ids and one `human` version per block. All of an import goes into the device's store in one transaction, then syncs like any other post. Nothing is published and no existing post is written to.
+- **Twice:** a post in our own zip whose id is still on this device is skipped and named, even if either copy was edited since. Anything else makes a second copy, including our zip imported again after its posts were deleted (they come back under new ids) and a single `.md` taken out of the zip (nothing in it says which post it was).
+- **Our own parser, no library.** It covers the subset the blocks can hold, and every step is linear in the file's length, because files are untrusted. HTML is never parsed as HTML: `<strong>`, `<em>`, `<b>`, `<i>`, `<code>`, `<a href>` and `<br>` become marks and line breaks, and all other tags stay visible text.
+- **Kept as the text it was, and listed for the writer:** tables, code blocks (fences included), other HTML, footnotes, nested lists and lists that don't start at 1, quotes holding more than text, pictures inside a line, crossed-out words, unused link addresses, and links without a full web address (`post.md`, `javascript:`). `/path` and `#part` links stay links, as in the editor, and are listed.
+- **Pictures on their own line** become image blocks at their outside address. Relative ones stay text. Nothing is copied in until ADR 0004.
+- **Reported, not kept:** front matter other than `title`, `tags` and `date`; tags past the limit; a link's hover text; the non-Markdown files in someone else's zip. `date` only puts the imported posts in order: a post has nowhere to keep its original date.
+- **Titles** come from front matter, else the first `#`, else the file's name. Past 300 characters the title is cut and the whole of it becomes the first paragraph.
+- **Limits, checked before anything is added:** 2 MB a file, 64 MB of Markdown an import, 20,000 files in a zip, and the account's 2,000 posts and 64 MB (counted from this device's copy). A post over 2,000 blocks or 4 MB is refused by name; a paragraph too long for one block is split. A zip is read through its directory, only its `.md` files are unpacked, and each stops at the size it declared. ZIP64, passwords and odd compression are refused with a reason. Paths are only used as names.
+- **Encodings:** UTF-8 and UTF-16. Other text is read as Windows-1252 and flagged.
+- **The sync engine paces itself.** After 50 posts in one sync it sends one every 150 ms (400 a minute; the server allows 600), oldest first. The post being written goes ahead of the queue, and a "slow down" answer ends the sync instead of being repeated for every post left.
+
+**What our own export doesn't bring back** (`apps/writer/test/import.test.ts` exports an account, imports it, exports again and compares the Markdown files, which come out identical): versions other than the one in use, the options of a tapped phrase, post ids, dates and addresses, being published, series, the blog and its theme, inbox notes, empty blocks and spaces at the ends of lines, a picture's caption as a caption (it becomes a paragraph), heading levels past 3, and posts exported as damaged. **Export Markdown** (every post in one file) imports as one post; use the zip.
+
+**Left out:** the JSON export, an undo for a whole import, opening a post from the report, and lifting the new-account publishing limit for someone who moves a blog (the ADR's last trap; it needs an admin control).
+
+**Size:** about 11.4 kB of gzipped JS, 10.6 kB of it in a file fetched on demand. That goes past the total-JS budget in `perf/baseline.json`, which was not changed: accepting it is the owner's call.
 
 ## 2026-12-22: Wording suggestions
 

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { FragmentStore } from "../../api/src/FragmentStore.ts"
 import { PostStore } from "../../api/src/PostStore.ts"
 import { SyncEngine, type SyncApi } from "../src/local/engine.ts"
-import { canonical, hasUnsyncedChanges, LocalStore } from "../src/local/store.ts"
+import { canonical, hasUnsyncedChanges, LocalStore, neverSynced } from "../src/local/store.ts"
 
 const t = "2026-01-01T00:00:00.000Z"
 const block = (id: string, text: string): Block => ({
@@ -209,6 +209,54 @@ describe("SyncEngine", () => {
     await engine.syncNow()
     expect(engine.status.connection).toBe("online")
     expect(engine.status.slowDown).toBe(false)
+    engine.dispose()
+  })
+
+  it("stops sending when the server asks to slow down, instead of trying every other post", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    for (let i = 0; i < 10; i++) await store.create(`P${i}`, [block(`b${i}`, "x")])
+    let sent = 0
+    const api: SyncApi = { ...real, sync: (id, req) => (++sent > 3 ? Promise.reject({ _tag: "SlowDown", retryAfterSeconds: 30 }) : real.sync(id, req)) }
+    const engine = new SyncEngine(store, api)
+    await engine.syncNow()
+    expect(sent).toBe(4)
+    expect(engine.status.slowDown).toBe(true)
+    expect((await store.list()).filter((e) => e.unsynced)).toHaveLength(7)
+    engine.dispose()
+  })
+
+  it("many waiting posts go oldest first and at a steady pace, and the post being written goes ahead of them", async () => {
+    const server = new FakeServer()
+    const { store } = await device(server)
+    const real = server.api()
+    const at = (i: number) => new Date(Date.parse(t) + i * 1000).toISOString()
+    await store.put(Array.from({ length: 60 }, (_, i) => ({ postId: `p${i}`, title: `P${i}`, blocks: [block(`b${i}`, "x")], updatedAt: at(59 - i), synced: neverSynced })))
+    const mine = "p0" // the newest: it would go last
+    const sent: Array<string> = []
+    const times: Array<number> = []
+    const engine: SyncEngine = new SyncEngine(store, {
+      ...real,
+      sync: async (id, req) => {
+        sent.push(id)
+        times.push(Date.now())
+        if (sent.length === 5) {
+          await store.saveEdit(mine, "P0", [block("b0", "typed meanwhile")])
+          engine.kick(0, mine)
+          await new Promise((r) => setTimeout(r, 1100)) // a kick waits at most a second
+        }
+        return real.sync(id, req)
+      }
+    })
+    await engine.syncNow()
+    expect(sent.slice(0, 20)).toEqual(Array.from({ length: 20 }, (_, i) => `p${59 - i}`))
+    expect(sent[20]).toBe(mine)
+    expect(sent).toHaveLength(60)
+    // After a burst of 50, one every 150 ms.
+    expect(times[59]! - times[50]!).toBeGreaterThanOrEqual(9 * 140)
+    expect(texts((await server.get(mine))!.blocks)).toEqual(["typed meanwhile"])
+    expect((await store.list()).filter((e) => e.unsynced)).toEqual([])
     engine.dispose()
   })
 

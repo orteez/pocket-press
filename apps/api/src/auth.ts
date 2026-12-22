@@ -5,6 +5,7 @@ import { Config, Effect, Layer, Option, Redacted } from "effect"
 import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts, normalizeEmail, SESSION_MAX_AGE_SECONDS } from "./Accounts.ts"
+import { makeAccountMail } from "./accountMail.ts"
 import { makeClientIp } from "./limits.ts"
 import { Mailer } from "./Mailer.ts"
 import { readLimiter, writeLimiter } from "./rateLimit.ts"
@@ -81,6 +82,7 @@ export const AuthHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const accounts = yield* Accounts
     const mailer = yield* Mailer
+    const mail = yield* makeAccountMail
     const signUps = yield* SignUps
     const publicUrl = yield* Config.option(Config.String("PUBLIC_URL"))
     // A sign-in link built from the request's Host header can be pointed anywhere by whoever
@@ -97,6 +99,8 @@ export const AuthHandlers = HttpApiBuilder.group(
     /** Email a link that signs in (and, with a password, sets it): one path for sign-in links, new accounts and resets. */
     const sendLink = Effect.fn(function* (rawEmail: string, password?: string) {
       const email = normalizeEmail(rawEmail)
+      // Before anything that depends on who is asking.
+      yield* mailer.checkService
       if (!allowed(email)) return yield* new EmailNotAllowed({ message: "Sorry, we couldn't sign you in." })
       if (!(yield* signUps.canJoin(email))) {
         // With real email, say nothing either way (and send nothing), so this can't be used to find out who has an account.
@@ -113,7 +117,7 @@ export const AuthHandlers = HttpApiBuilder.group(
       const token = asked.value
       const request = yield* HttpServerRequest.HttpServerRequest
       const url = `${originOf(request, publicUrl)}/?signin=${encodeURIComponent(token)}${password === undefined ? "" : "&password=1"}`
-      yield* mailer.sendSignInLink(email, url, { setsPassword: password !== undefined })
+      yield* mail.signInLink(email, url, password !== undefined)
       return mailer.kind === "log" ? { devLink: url } : {}
     })
 
@@ -132,7 +136,8 @@ export const AuthHandlers = HttpApiBuilder.group(
         return user
       }),
       verify: Effect.fn(function* ({ payload }) {
-        const { user, session } = yield* accounts.signIn(payload.token, payload.password)
+        const { user, session, passwordChanged } = yield* accounts.signIn(payload.token, payload.password)
+        if (passwordChanged) yield* mail.notice(user.email, "password_changed")
         yield* setSession(session)
         return user
       }),

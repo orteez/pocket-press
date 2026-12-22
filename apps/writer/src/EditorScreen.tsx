@@ -232,7 +232,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
       // An edit save doesn't touch tags; a tag added while it was in flight is newer than `stored`.
       show(stored, false)
     }
-    engine.kick()
+    engine.kick(0, postId)
   }
   const scheduleSave = () => {
     dirty.current = true
@@ -267,7 +267,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
     if (!dirty.current || editor.isDestroyed) return
     dirty.current = false
     const blocks = docToBlocks(editor.state.doc)
-    void store.saveEdit(postId, titleRef.current, blocks, base.current).then(() => engine.kick())
+    void store.saveEdit(postId, titleRef.current, blocks, base.current).then(() => engine.kick(0, postId))
   }, [])
 
   // Leaving the app: write pending edits now, not in 600 ms. pagehide covers closing the tab

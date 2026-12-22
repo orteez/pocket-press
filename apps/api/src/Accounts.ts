@@ -5,6 +5,7 @@ import {
 import { Context, Effect, Layer, Option } from "effect"
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto"
 import { promisify } from "node:util"
+import { makeConnectionsMemory, type ConnectionsShape } from "./Connections.ts"
 import { blockedFor, Busy, Gate, record, SlidingWindow, type Rule } from "./limits.ts"
 
 const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>
@@ -114,8 +115,8 @@ export interface AccountsShape {
   /** Email and password. Failures are counted per email, so a password can't be guessed at speed. */
   readonly signInWithPassword: (email: string, password: string, client?: string) => Effect.Effect<{ user: User; session: string }, InvalidCredentials | RateLimited>
   readonly userExists: (email: string) => Effect.Effect<boolean>
-  /** Invite an email address (or renew its open invite). They need no account yet. */
-  readonly createInvite: (by: User, email: string) => Effect.Effect<Invite, AlreadyMember>
+  /** Invite an email address (or renew its unused invite: `isNew` is then false). They need no account yet. */
+  readonly createInvite: (by: User, email: string) => Effect.Effect<Invite & { readonly isNew: boolean }, AlreadyMember>
   /** Every invite, newest first: pending, used and lapsed. */
   readonly listInvites: Effect.Effect<ReadonlyArray<Invite>>
   /** Also cancels sign-in links already sent to that address, unless it already has an account. */
@@ -124,8 +125,8 @@ export interface AccountsShape {
   readonly hasOpenInvite: (email: string) => Effect.Effect<boolean>
   readonly settings: (user: User) => Effect.Effect<Settings>
   readonly updateSettings: (user: User, settings: Settings) => Effect.Effect<Settings>
-  /** Use a sign-in token: creates the user on first sign-in, and a session. */
-  readonly signIn: (token: string, password?: string) => Effect.Effect<{ user: User; session: string }, InvalidSignInLink | PasswordNeeded>
+  /** Use a sign-in token: creates the user on first sign-in, and a session. `passwordChanged`: it set a password on an account that already existed. */
+  readonly signIn: (token: string, password?: string) => Effect.Effect<{ user: User; session: string; passwordChanged: boolean }, InvalidSignInLink | PasswordNeeded>
   /** Sign in someone a trusted provider has verified the email of (Google, Apple): same account as by link. */
   readonly signInVerified: (email: string) => Effect.Effect<{ user: User; session: string }>
   /** The user behind a session token, if the session is live. */
@@ -147,7 +148,7 @@ export interface AccountsShape {
   readonly findPasskey: (credentialId: string) => Effect.Effect<Option.Option<StoredPasskey & { readonly user: User }>>
   /** A session for the passkey's owner, once the caller has checked the signature. None when it's gone or its counter went back. */
   readonly signInWithPasskey: (credentialId: string, signCount: number) => Effect.Effect<Option.Option<{ user: User; session: string }>>
-  /** Erase the account: user, password, passkeys, settings, sessions, access tokens, sign-in links and invitations for the address. */
+  /** Erase the account: user, password, passkeys, settings, sessions, access tokens, connected assistants, sign-in links and invitations for the address. */
   readonly deleteAccount: (user: User) => Effect.Effect<void>
   /** Someone's account by email, if they have one. */
   readonly findUser: (email: string) => Effect.Effect<Option.Option<User>>
@@ -162,6 +163,8 @@ export interface AccountsShape {
   readonly listAudit: (limit: number) => Effect.Effect<ReadonlyArray<AuditEntry>>
   /** The user behind an access token; records its use. */
   readonly accessTokenUser: (token: string) => Effect.Effect<Option.Option<User>>
+  /** Assistants that connected through OAuth. They end with the account, and rest while AI is off, like access tokens. */
+  readonly connections: ConnectionsShape
 }
 
 /** Tokens are stored hashed, so a leaked store (or log of it) can't be replayed. */
@@ -189,6 +192,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     /** credential id -> passkey. */
     const passkeys = new Map<string, StoredPasskey & { readonly user: User; readonly passkey: Passkey }>()
     const challenges = new Map<string, { userId: string | undefined; expiresAt: number }>()
+    const connections = makeConnectionsMemory((userId) => settingsByUser.get(userId)?.ai !== false)
     const publicToken = ({ tokenId, name, createdAt, lastUsedAt }: AccessToken): AccessToken =>
       lastUsedAt ? { tokenId, name, createdAt, lastUsedAt } : { tokenId, name, createdAt }
 
@@ -220,6 +224,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     }
 
     return Accounts.of({
+      connections,
       createSignInToken: (rawEmail, password, client = "unknown") =>
         Effect.gen(function* () {
           const now = Date.now()
@@ -264,7 +269,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
             ? { ...existing, expiresAt }
             : { inviteId: `inv_${newToken().slice(0, 12)}`, email, createdAt: new Date(now).toISOString(), createdBy: by.email, expiresAt }
           invites.set(invite.inviteId, invite)
-          return Effect.succeed(invite)
+          return Effect.succeed({ ...invite, isNew: existing === undefined })
         }),
       listInvites: Effect.sync(() => [...invites.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
       revokeInvite: (inviteId) =>
@@ -286,6 +291,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           if (!link || link.expiresAt <= now) {
             return yield* new InvalidSignInLink({ message: "This sign-in link has expired or was already used. Ask for a new one." })
           }
+          const passwordChanged = link.passwordHash !== undefined && usersByEmail.has(link.email)
           if (link.passwordHash) {
             // The link stays usable until the right password is typed.
             const right = password === undefined ? false : yield* hashing(() => checkPassword(password, link.passwordHash!)).pipe(Effect.catchTag("RateLimited", () => Effect.fail(new PasswordNeeded({ message: BUSY }))))
@@ -307,7 +313,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           } else {
             links.delete(key)
           }
-          return startSession(link.email, now)
+          return { ...startSession(link.email, now), passwordChanged }
         }),
       signInVerified: (rawEmail) =>
         Effect.sync(() => {
@@ -420,6 +426,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           settingsByUser.delete(user.userId)
           for (const [k, v] of sessions) if (v.user.userId === user.userId || v.ghostBy?.userId === user.userId) sessions.delete(k)
           for (const [k, t] of accessTokens) if (t.userId === user.userId) accessTokens.delete(k)
+          connections.forget(user.userId)
           for (const [k, p] of passkeys) if (p.user.userId === user.userId) passkeys.delete(k)
           for (const [k, c] of challenges) if (c.userId === user.userId) challenges.delete(k)
           for (const [k, l] of links) if (l.email === user.email) links.delete(k)

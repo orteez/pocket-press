@@ -5,7 +5,7 @@ import { api, AuthProblem } from "./api.ts"
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 
-/** Access tokens for assistants that connect over MCP. */
+/** Assistants that connect over MCP: apps the writer let in, and access tokens to copy. */
 export const Assistants = ({ onBack }: { onBack: () => void }) => {
   const [ask, confirmSheet] = useConfirm()
   const [tokens, setTokens] = useState<ReadonlyArray<AccessToken> | null>(null)
@@ -37,7 +37,8 @@ export const Assistants = ({ onBack }: { onBack: () => void }) => {
   }
 
   const revoke = async (t: AccessToken) => {
-    if (!(await ask({ title: `Revoke “${t.name}”?`, message: "Assistants using it stop working right away.", action: "Revoke" }))) return
+    const action = t.app ? "Disconnect" : "Revoke"
+    if (!(await ask({ title: `${action} “${t.name}”?`, message: "Assistants using it stop working right away.", action }))) return
     try {
       await api.revokeToken(t.tokenId)
       if (created?.tokenId === t.tokenId) setCreated(null)
@@ -75,6 +76,7 @@ export const Assistants = ({ onBack }: { onBack: () => void }) => {
           versions or other wordings. It can't change or delete anything you wrote: its suggestions sit next
           to your text, marked AI, until you pick one.
         </p>
+        <p>In an app with a Connect button, give it this address: <code>{mcpUrl}</code>. For anything else, make a token.</p>
 
         {created ? (
           <section className="token-created" aria-label="New token">
@@ -104,7 +106,7 @@ export const Assistants = ({ onBack }: { onBack: () => void }) => {
         )}
         {error && <p className="form-error" role="alert">{error}</p>}
 
-        <h2>Tokens</h2>
+        <h2>Connected</h2>
         {tokens === null ? (
           error ? null : <p className="loading-note">Loading…</p>
         ) : tokens.length === 0 ? (
@@ -116,10 +118,11 @@ export const Assistants = ({ onBack }: { onBack: () => void }) => {
                 <div>
                   <span className="token-name">{t.name}</span>
                   <span className="post-meta">
-                    Created {when(t.createdAt)} · {t.lastUsedAt ? `last used ${when(t.lastUsedAt)}` : "never used"}
+                    {t.app && `${t.app.host} · ${t.app.suggests ? "reads and suggests" : "reads only"} · `}
+                    {t.app ? "Connected" : "Created"} {when(t.createdAt)} · {t.lastUsedAt ? `last used ${when(t.lastUsedAt)}` : "never used"}
                   </span>
                 </div>
-                <button type="button" className="post-delete" aria-label={`Revoke ${t.name}`} onClick={() => void revoke(t)}>Revoke</button>
+                <button type="button" className="post-delete" aria-label={`${t.app ? "Disconnect" : "Revoke"} ${t.name}`} onClick={() => void revoke(t)}>{t.app ? "Disconnect" : "Revoke"}</button>
               </li>
             ))}
           </ul>

@@ -1,3 +1,4 @@
+import type { AdminAccess } from "@pocketpress/schema"
 import { lsGet, lsSet } from "./safeStorage.ts"
 import { api } from "./api.ts"
 
@@ -14,12 +15,18 @@ export const cachedAdmin = (email: string): boolean | null => {
 export const cachedOwner = (email: string): boolean => lsGet(ownerKey(email)) === "1"
 
 /** Ask the server (when it can be reached) and remember the answers. */
-export const refreshAdmin = (email: string): Promise<boolean | null> =>
+export const refreshAdmin = (email: string): Promise<AdminAccess | null> =>
   api.access().then(
-    ({ admin, owner }) => {
-      lsSet(key(email), admin ? "1" : "0")
-      lsSet(ownerKey(email), owner ? "1" : "0")
-      return admin
+    (access) => {
+      lsSet(key(email), access.admin ? "1" : "0")
+      lsSet(ownerKey(email), access.owner ? "1" : "0")
+      return access
     },
     () => null
   )
+
+/** For admins: the last hour's emails, when any of them couldn't be sent. */
+export const emailTrouble = (access: AdminAccess | null): string | null => {
+  const { sent = 0, failed = 0 } = access?.email ?? {}
+  return failed === 0 ? null : `${failed} of ${sent + failed} emails couldn't be sent in the last hour, so sign-in links may not arrive. The server log says why.`
+}

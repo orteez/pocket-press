@@ -1,6 +1,6 @@
 # 0009: OAuth for assistants
 
-- **Status:** Proposed, 2026-12-22
+- **Status:** Accepted, 2026-12-22 (OAuth for assistants in [`../decisions.md`](../decisions.md), which wins where the two differ). Steps 1 and 2 are built. Step 3 isn't: no real assistant has been tried.
 - **Builds on:** MCP for assistants in [`../decisions.md`](../decisions.md), [`../mcp.md`](../mcp.md).
 
 ## Questions for the owner
