@@ -24,3 +24,16 @@ What changed:
 - **On-demand screens.** The editor (tiptap, ProseMirror), Blog, Inbox, Capture and Assistants load after the list is up. They're fetched once the phone has been idle for a couple of seconds, and the service worker caches them (the build writes `asset-manifest.json`) so they work offline. A loaded screen renders without a loading pass.
 - **Local-first start.** Someone already signed in on this phone sees their posts without waiting for the server to confirm the session; if it's gone, the sign-in screen replaces the list.
 - `@pocketpress/editor/ids` for the id helpers, so the list doesn't pull in the whole editor.
+
+## 2026-12-22: bytes after the features since 12-16
+
+Baseline not rewritten.
+
+| gzip bytes | baseline | before | after | budget |
+|---|---|---|---|---|
+| Startup JS | 154,554 | 158,958 | 155,656 | 157,645 |
+| All JS | 302,631 | 314,848 | 306,670 | 308,683 |
+| CSS | 6,620 | 8,040 | 8,040 (over) | 6,752 |
+
+Sign-in now loads on demand, the on-demand screens other than the editor share one chunk (`screens.ts`), unused tiptap extensions are no longer bundled, and the module-preload polyfill is off.
+

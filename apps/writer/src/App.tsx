@@ -6,7 +6,6 @@ import { api, AuthProblem, PasswordNeededProblem, SIGNED_OUT_EVENT } from "./api
 import { PostsList } from "./PostsList.tsx"
 import { useRoute } from "./route.ts"
 import { registerScreen } from "./transition.ts"
-import { SignIn } from "./SignIn.tsx"
 import { GhostBanner } from "./GhostBanner.tsx"
 import { flushUndos, ToastHost } from "./Toast.tsx"
 import { AccountProvider } from "./account.tsx"
@@ -107,15 +106,19 @@ const onDemand = <P extends object>(importScreen: () => Promise<ComponentType<P>
   return { Screen, load }
 }
 const editor = onDemand(() => import("./EditorScreen.tsx").then((m) => m.EditorScreen))
-const assistants = onDemand(() => import("./Assistants.tsx").then((m) => m.Assistants))
-const blog = onDemand(() => import("./BlogScreen.tsx").then((m) => m.BlogScreen))
-const account = onDemand(() => import("./AccountScreen.tsx").then((m) => m.AccountScreen))
-const settings = onDemand(() => import("./SettingsScreen.tsx").then((m) => m.SettingsScreen))
-const invites = onDemand(() => import("./InvitesScreen.tsx").then((m) => m.InvitesScreen))
-const users = onDemand(() => import("./UsersScreen.tsx").then((m) => m.UsersScreen))
-const reports = onDemand(() => import("./ReportsScreen.tsx").then((m) => m.ReportsScreen))
-const inbox = onDemand(() => import("./Inbox.tsx").then((m) => m.Inbox))
-const capture = onDemand(() => import("./Capture.tsx").then((m) => m.Capture))
+const screen = <P extends object>(pick: (m: typeof import("./screens.ts")) => ComponentType<P>) =>
+  onDemand(() => import("./screens.ts").then(pick))
+const assistants = screen((m) => m.Assistants)
+const blog = screen((m) => m.BlogScreen)
+const account = screen((m) => m.AccountScreen)
+const settings = screen((m) => m.SettingsScreen)
+const invites = screen((m) => m.InvitesScreen)
+const users = screen((m) => m.UsersScreen)
+const reports = screen((m) => m.ReportsScreen)
+const inbox = screen((m) => m.Inbox)
+const capture = screen((m) => m.Capture)
+/** Someone signed in on this phone rarely sees it, so it isn't part of the start either. */
+const signIn = onDemand(() => import("./SignIn.tsx").then((m) => m.SignIn))
 registerScreen("post", editor.load)
 registerScreen("assistants", assistants.load)
 registerScreen("blog", blog.load)
@@ -136,10 +139,11 @@ const UsersScreen = users.Screen
 const ReportsScreen = reports.Screen
 const Inbox = inbox.Screen
 const Capture = capture.Screen
+const SignIn = signIn.Screen
 
 /** Fetch the other screens once the list is up and the phone is idle (and cache them for offline). */
 const prefetchScreens = () => {
-  const go = () => void Promise.all([editor, assistants, blog, account, settings, invites, reports, users, inbox, capture].map((x) => x.load().catch(() => {})))
+  const go = () => void Promise.all([editor, assistants, blog, account, settings, invites, reports, users, inbox, capture, signIn].map((x) => x.load().catch(() => {})))
   // Not right at launch: parsing the editor would compete with the first taps. A couple of seconds in,
   // when the phone is idle, is soon enough for anyone who opens a post.
   setTimeout(() => ("requestIdleCallback" in window ? window.requestIdleCallback(go, { timeout: 4000 }) : go()), 2000)
@@ -185,6 +189,8 @@ export const App = () => {
   const [ask, confirmSheet] = useConfirm()
 
   useEffect(() => {
+    // Nobody signed in here: fetch the sign-in screen alongside the server's answer.
+    if (!cachedMe()) void signIn.load().catch(() => {})
     prefetchScreens()
     void start().then((a) => {
       // A god-mode view is never remembered as "who was signed in here".
@@ -203,7 +209,13 @@ export const App = () => {
   }, [])
 
   if (auth.state === "loading") return <LoadingShell />
-  if (auth.state === "signedOut") return <SignIn notice={auth.notice} passwordLink={auth.passwordLink} />
+  if (auth.state === "signedOut") {
+    return (
+      <Suspense fallback={<LoadingShell />}>
+        <SignIn notice={auth.notice} passwordLink={auth.passwordLink} />
+      </Suspense>
+    )
+  }
 
   const { user } = auth
 

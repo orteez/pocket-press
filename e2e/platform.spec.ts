@@ -38,3 +38,23 @@ test("a gateway error during a deploy starts the cached app instead of the error
   await expect(page.locator("#root")).not.toBeEmpty()
   await expect(page.getByText("Bad Gateway")).toHaveCount(0)
 })
+
+test("a screen never opened, and the sign-in screen, still open with no connection", async ({ device }) => {
+  const page = await device()
+  await page.goto("/")
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  // Every file the build made is cached, not only those the start page names.
+  await expect.poll(() => page.evaluate(async () => {
+    const manifest = await (await fetch("/asset-manifest.json")).json() as Record<string, { file: string }>
+    const missing = await Promise.all(Object.values(manifest).map(async (e) => !(await caches.match(`/${e.file}`))))
+    return missing.filter(Boolean).length
+  })).toBe(0)
+
+  await page.context().setOffline(true)
+  await page.reload()
+  await page.locator(".account-link").click()
+  await expect(page.locator(".profile-email")).toHaveText("writer@example.com")
+  await page.getByRole("button", { name: "Sign out" }).click()
+  await page.locator(".confirm-actions .danger-btn").click()
+  await expect(page.getByLabel("Email")).toBeVisible()
+})
