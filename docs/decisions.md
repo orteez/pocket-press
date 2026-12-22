@@ -28,7 +28,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
-| AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions (all 2026-12-22) | Editor's read and suggestions built; quota and ceiling are placeholders |
+| AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions; Fix mistakes (all 2026-12-22) | Editor's read, suggestions and fixes built; quota and ceiling are placeholders |
 | Account email | AI writing help and account email (2026-12-22), then Postmark mailer, then Invitations, account notices and bounces (all 2026-12-22) | Built; sending domain open |
 | Email subscribers | Email subscribers, step 1 (2026-12-22) | Sign-up, confirmation, list, export and unsubscribe built; sending, its postal address and provider stream are not |
 | AI quota and price, images, custom domains, billing, native apps | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
@@ -463,7 +463,24 @@ Step 2 of [`adr/0001`](adr/0001-ai-writing-help.md), with `POST /api/ai/suggest`
 - **One allowance.** Suggestions and reads share the quota, the hourly tries, the two-at-once limit and the ceiling, so there are no new settings. The account download's `readsThisMonth` counts both. Permission given for Editor's read covers suggestions: the same post text goes to the same company.
 - **Prompt caching:** instructions and post first, marked for five minutes, the chosen block and request after. It isn't used for Editor's read, since a post is rarely read twice unchanged within five minutes and a cache write costs a quarter more.
 - **Low effort**, as the ADR starts with. No paid call was made, so quality, cost and cache hits with the real model are unmeasured, and the blind test the ADR wants before shipping hasn't been run.
-- **Left out:** our own day-long answer cache, counting which suggestions are kept, voice matching, phrases, titles, `/api/ai/fix`.
+- **Left out:** our own day-long answer cache, counting which suggestions are kept, voice matching, phrases, titles, `/api/ai/fix` (_built: see Fix mistakes_).
+
+## 2026-12-22: Fix mistakes
+
+Step 3 of [`adr/0001`](adr/0001-ai-writing-help.md), with `POST /api/ai/fix` from [`adr/0002`](adr/0002-ai-gateway.md). Versions, then "Fix mistakes", checks one paragraph, heading or list for spelling, grammar and punctuation. The server never writes the post.
+
+- **A list of small replacements**, never a rewritten passage. The model answers with `find`, `replace` and `why`; `placeFixes` in `packages/schema` accepts or drops each one. The server runs it on the text sent, and the device runs it again on the text it has now.
+- **A fix is dropped** if its words aren't in the text exactly once; changes more than three words; touches a link, code or quotation, or adds or removes a quotation mark; changes a number; adds, removes or joins a line; or drops or adds a "not" (English only). If the model sent changes and none pass, that is a failure and the request is given back.
+- **One version for all of them**, added beside the writer's (`ai`, mode `grammar`). Keep leaves the text in use alone; Use switches to it. Each fix is listed with its reason and marked in the text. There is no accepting one fix and not another: edit the version, or don't use it.
+- **A late answer is re-fitted, not applied to old text.** If the block changed, the fixes that still fit the new text are offered, the sheet says so, and the version is saved `stale`. So "Use" can't take away what was typed meanwhile.
+- **Formatting stays.** Fixes are made inside the writer's own runs, so bold, italic, links and tapped alternatives survive. One that runs from one kind of formatting into another is left out.
+- **A full block asks** which version to drop, as for suggestions. Nothing is evicted for the AI.
+- **Only the one block's text is sent**, not the title or the rest of the post, so it costs less and there is nothing to cache. Permission and allowance are the same as for reads and suggestions.
+- **Not offered for quote blocks**, which are usually someone else's words.
+- **What the checks can't see:** a swap of one short word for another that changes the meaning ("big" to "huge"), a respelled name, a quotation in straight single quotes, code that isn't marked as code, and negation outside English. The writer sees every change before it is used.
+- **Low effort.** No paid call was made, so how well the real model proofreads, and what it costs, are unmeasured, and the blind test the ADR wants before shipping hasn't been run.
+- **Size:** `packages/schema` is marked `sideEffects: false`, so the rules ship with the editor and not in the first load (which grows about 0.1 kB; the editor about 2.3 kB, gzipped).
+- **Left out:** fixing a whole post at once, picking fixes one by one, and counting which are kept.
 
 ## 2026-12-22: Email subscribers, step 1
 

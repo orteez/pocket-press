@@ -5,9 +5,9 @@ import { BlockType } from "./content.ts"
 import { SlowDown } from "./limits.ts"
 
 /**
- * AI writing help (docs/adr/0001): Editor's read, and wording suggestions for one block. The device
- * sends the text on screen, the model answers with notes or suggestions, and nothing on the server or
- * in the post changes. What the writer keeps is added by the editor and syncs like any other edit.
+ * AI writing help (docs/adr/0001): Editor's read, wording suggestions and fixes for one block. The
+ * device sends the text on screen, the model answers with notes, suggestions or small replacements,
+ * and nothing on the server or in the post changes. What the writer keeps is added by the editor and syncs like any other edit.
  */
 
 /** Characters of title and text one request may hold. Past it the post is refused as too long, never cut. */
@@ -81,6 +81,25 @@ export const SuggestResponse = Schema.Struct({
 })
 export type SuggestResponse = typeof SuggestResponse.Type
 
+const Offset = Schema.Number.check(Schema.isInt())
+
+export const FixRequest = Schema.Struct({
+  postId: Id,
+  blockId: Id,
+  /** The block's text in use, list items on their own lines. Nothing else of the post is sent. */
+  text: Schema.String,
+  /** Where it holds a link or code, which no fix may change. */
+  protect: Schema.Array(Schema.Struct({ from: Offset, to: Offset })).check(Schema.isMaxLength(200))
+})
+export type FixRequest = typeof FixRequest.Type
+
+export const FixResponse = Schema.Struct({
+  /** Each one passed `placeFixes` on the text that was sent. Empty means no mistakes were found. */
+  fixes: Schema.Array(Schema.Struct({ find: Schema.String, replace: Schema.String, why: Schema.String })),
+  remaining: Schema.Number
+})
+export type FixResponse = typeof FixResponse.Type
+
 export const AiAccount = Schema.Struct({
   /** The writer has agreed to their text going to the AI provider. */
   allowed: Schema.Boolean,
@@ -116,6 +135,13 @@ export class AiApi extends HttpApiGroup.make("ai")
     HttpApiEndpoint.post("suggest", "/suggest", {
       payload: SuggestRequest,
       success: SuggestResponse,
+      error: [AiOff, AiNotAllowed, AiQuotaUsed, AiResting, AiRefused, AiFailed, AiTooLong, AiNothingToRead, SlowDown]
+    })
+  )
+  .add(
+    HttpApiEndpoint.post("fix", "/fix", {
+      payload: FixRequest,
+      success: FixResponse,
       error: [AiOff, AiNotAllowed, AiQuotaUsed, AiResting, AiRefused, AiFailed, AiTooLong, AiNothingToRead, SlowDown]
     })
   )
