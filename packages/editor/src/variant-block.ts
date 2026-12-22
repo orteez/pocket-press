@@ -27,7 +27,7 @@ declare module "@tiptap/core" {
       cycleVariant: (step: 1 | -1, pos?: number) => ReturnType
       setActiveVariant: (variantId: string, pos?: number) => ReturnType
       /** Add a variant (default: a copy of the current text, so the writer can edit it) and switch to it. */
-      addVariant: (init?: { content?: Array<TextRun>; source?: "human" | "ai"; mode?: AiMode; activate?: boolean }, pos?: number) => ReturnType
+      addVariant: (init?: { content?: Array<TextRun>; source?: "human" | "ai"; mode?: AiMode; /** Written for text that has changed since. */ stale?: boolean; activate?: boolean }, pos?: number) => ReturnType
       dropVariant: (variantId: string, pos?: number) => ReturnType
       /** Put a dropped variant back where it was (undo for `dropVariant`), active again if it was. */
       restoreVariant: (variant: Variant, index: number, activate: boolean, pos?: number) => ReturnType
@@ -180,6 +180,7 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
           content: init.content ?? nodeToRuns(node),
           source: init.source ?? "human",
           ...(init.mode ? { mode: init.mode } : {}),
+          ...(init.stale ? { stale: true } : {}),
           createdAt: nowIso()
         }
         if (dispatch) {

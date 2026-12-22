@@ -20,6 +20,7 @@ import { TagsField } from "./TagsField.tsx"
 import { Sheet } from "./Sheet.tsx"
 import { success, tap, tick } from "./haptics.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
+import { SuggestWording } from "./SuggestWording.tsx"
 import { useViewportFrame } from "./useKeyboardInset.ts"
 import { VariantSheet } from "./VariantSheet.tsx"
 
@@ -28,6 +29,7 @@ type SheetState =
   | { kind: "variants"; blockId: string; limit: boolean }
   | { kind: "publish" }
   | { kind: "read"; blocks: ReadonlyArray<Block> }
+  | { kind: "suggest"; blockId: string }
   | { kind: "link" }
 
 const kindGlyph: Record<BlockKind, string> = { paragraph: "¶", h2: "H2", h3: "H3", quote: "❝", bullets: "•", numbers: "1." }
@@ -394,6 +396,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
     window.setTimeout(() => editor.view.dom.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`)?.scrollIntoView({ block: "center" }), 0)
   }
 
+  const aiHelp = sync.ai && ai && !ghost
   const overlayOpen = sheet.kind !== "none" || altId !== null || blockPickerOpen
 
   return (
@@ -436,7 +439,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
             <TagsField tags={tags} onChange={changeTags} />
             <EditorContent editor={editor} className="pp-editor" />
             <p className="word-count" aria-live="off">{words === 1 ? "1 word" : `${words} words`}</p>
-            {sync.ai && ai && !ghost && (
+            {aiHelp && (
               <button type="button" className="read-btn" onClick={() => openSheet({ kind: "read", blocks: docToBlocks(editor.state.doc) })}>Editor's read</button>
             )}
           </>
@@ -517,7 +520,11 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
         {sheet.kind === "read" && <EditorsRead email={email} postId={postId} title={title} blocks={sheet.blocks} onShow={showBlock} />}
       </Sheet>
       <Sheet open={sheet.kind === "variants"} onClose={close} title={sheet.kind === "variants" && sheet.limit ? "Too many versions" : "Versions"}>
-        {sheet.kind === "variants" && <VariantSheet editor={editor} blockId={sheet.blockId} limit={sheet.limit} onDone={close} />}
+        {sheet.kind === "variants" && <VariantSheet editor={editor} blockId={sheet.blockId} limit={sheet.limit} onDone={close}
+          onSuggest={aiHelp ? () => openSheet({ kind: "suggest", blockId: sheet.blockId }) : undefined} />}
+      </Sheet>
+      <Sheet open={sheet.kind === "suggest"} onClose={close} title="Suggest wording">
+        {sheet.kind === "suggest" && <SuggestWording editor={editor} postId={postId} title={title} blockId={sheet.blockId} onDone={close} />}
       </Sheet>
     </div>
   )

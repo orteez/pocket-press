@@ -5,13 +5,17 @@ import { BlockType } from "./content.ts"
 import { SlowDown } from "./limits.ts"
 
 /**
- * AI writing help. The first piece is Editor's read (docs/adr/0001): the device sends the text on
- * screen, the model answers with notes about it, and nothing on the server or the post changes.
+ * AI writing help (docs/adr/0001): Editor's read, and wording suggestions for one block. The device
+ * sends the text on screen, the model answers with notes or suggestions, and nothing on the server or
+ * in the post changes. What the writer keeps is added by the editor and syncs like any other edit.
  */
 
 /** Characters of title and text one request may hold. Past it the post is refused as too long, never cut. */
 export const MAX_AI_CHARS = 60_000
 export const MAX_READ_NOTES = 5
+export const MAX_SUGGESTIONS = 3
+/** The writer's own few words about what they want ("less formal, keep the ending"). */
+export const MAX_AI_ASK = 200
 
 /** What a note is doing: asking, saying where it lost the reader, praising, or pointing at something to look at. */
 export const ReadNoteKind = Schema.Literals(["question", "lost", "strongest", "repeats", "check"])
@@ -44,10 +48,38 @@ export type ReadRequest = typeof ReadRequest.Type
 export const ReadResponse = Schema.Struct({
   /** At most five. Empty means there was nothing to flag. */
   notes: Schema.Array(ReadNote),
-  /** Reads left this month. */
+  /** AI requests left this month: reads and suggestions share one allowance. */
   remaining: Schema.Number
 })
 export type ReadResponse = typeof ReadResponse.Type
+
+export const SuggestRequest = Schema.Struct({
+  postId: Id,
+  title: Schema.String,
+  /** The whole post as it reads now, for context. */
+  blocks: Schema.Array(ReadBlock).check(Schema.isMaxLength(2000)),
+  /** The block to reword: a paragraph or a list. */
+  blockId: Id,
+  /** Its words that carry a link, code, bold or italic. Reworded, they lose it. */
+  keep: Schema.Array(Schema.String).check(Schema.isMaxLength(100)),
+  ask: Schema.optional(Schema.String.check(Schema.isMaxLength(MAX_AI_ASK)))
+})
+export type SuggestRequest = typeof SuggestRequest.Type
+
+export const Suggestion = Schema.Struct({
+  /** What this one does differently, in a few words. */
+  what: Schema.String,
+  /** Plain text, list items on their own lines. */
+  text: Schema.String
+})
+export type Suggestion = typeof Suggestion.Type
+
+export const SuggestResponse = Schema.Struct({
+  /** At most three. Empty means the AI would leave the text as it is. */
+  suggestions: Schema.Array(Suggestion),
+  remaining: Schema.Number
+})
+export type SuggestResponse = typeof SuggestResponse.Type
 
 export const AiAccount = Schema.Struct({
   /** The writer has agreed to their text going to the AI provider. */
@@ -79,6 +111,11 @@ export class AiApi extends HttpApiGroup.make("ai")
     HttpApiEndpoint.post("read", "/read", {
       payload: ReadRequest,
       success: ReadResponse,
+      error: [AiOff, AiNotAllowed, AiQuotaUsed, AiResting, AiRefused, AiFailed, AiTooLong, AiNothingToRead, SlowDown]
+    }),
+    HttpApiEndpoint.post("suggest", "/suggest", {
+      payload: SuggestRequest,
+      success: SuggestResponse,
       error: [AiOff, AiNotAllowed, AiQuotaUsed, AiResting, AiRefused, AiFailed, AiTooLong, AiNothingToRead, SlowDown]
     })
   )

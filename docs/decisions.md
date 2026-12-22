@@ -28,7 +28,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
-| AI writing help | AI writing help and account email; AI gateway and Editor's read (both 2026-12-22) | Editor's read built; quota and ceiling are placeholders |
+| AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions (all 2026-12-22) | Editor's read and suggestions built; quota and ceiling are placeholders |
 | Account email | AI writing help and account email (2026-12-22), then Postmark mailer, then Invitations, account notices and bounces (all 2026-12-22) | Built; sending domain open |
 | AI quota and price, images, custom domains, email subscribers, billing, native apps | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
@@ -375,7 +375,7 @@ Step 1 of [`adr/0002`](adr/0002-ai-gateway.md) and the first feature of [`adr/00
 - **Permission** is asked once and kept on the server, which refuses the read without it. Switching AI off takes it back.
 - **Time:** this path alone gets 170 s on the server and 180 s in the app, with two attempts of at most 75 s at the provider. The app's AI call doesn't take one of its four request slots. A client that disconnects now cancels the call (the security middleware had to be made interruptible for this path).
 - **Device:** notes are in `localStorage` under the account's prefix, removed with the post or at sign-out. They aren't synced or exported.
-- **Left out:** streaming; our own answer cache and prompt caching (step 2); a server-side refusal fallback to another model (a refusal says the AI wouldn't help, as the ADR has it); measuring real posts, since no paid call was made, so ADR 0002's cost tables are still estimates.
+- **Left out:** streaming; our own answer cache and prompt caching (_prompt caching: see Wording suggestions_); a server-side refusal fallback to another model (a refusal says the AI wouldn't help, as the ADR has it); measuring real posts, since no paid call was made, so ADR 0002's cost tables are still estimates.
 
 ## 2026-12-22: Unknown hosts and feed ids
 
@@ -446,3 +446,20 @@ Step 1 of [`adr/0011`](adr/0011-markdown-import.md): `.md` files, a zip of them,
 **Left out:** the JSON export, an undo for a whole import, opening a post from the report, and lifting the new-account publishing limit for someone who moves a blog (the ADR's last trap; it needs an admin control).
 
 **Size:** about 11.4 kB of gzipped JS, 10.6 kB of it in a file fetched on demand. That goes past the total-JS budget in `perf/baseline.json`, which was not changed: accepting it is the owner's call.
+
+## 2026-12-22: Wording suggestions
+
+Step 2 of [`adr/0001`](adr/0001-ai-writing-help.md), with `POST /api/ai/suggest` and prompt caching from [`adr/0002`](adr/0002-ai-gateway.md). Versions, then "Suggest wording", asks for up to three other ways to say a paragraph or list, with an optional few words from the writer. The server never writes the post.
+
+- **They wait in the sheet.** Keep adds one as an `ai` version, not in use; Use also switches to it. The rest go when the sheet closes, and closing it cancels a request still running.
+- **A full block asks the writer** which version to drop. The ADR says a full block "starts asking", and an assistant is refused at the cap too. The sync rule's eviction (oldest unused AI version first) is for the writer's own incoming text and isn't used here: an AI version may have been edited by the writer, so dropping one silently could lose their words. The text in use can't be the one dropped.
+- **Late suggestions are flagged, not dropped.** The text that was sent is compared with the text in use, not `rev`, which also moves when a version is added. If it differs, the sheet says so and a kept one is saved `stale`.
+- **Mode is `rephrase`**, one of the existing nine: an unknown mode would make older apps unable to read the post.
+- **Fact checks in code.** A suggestion is dropped if it adds a number, name, link or quotation that isn't in the passage or in the writer's own request, or if it brings Markdown, extra line breaks, a different number of list items (unless the writer typed a request) or text over three times as long. Near-identical suggestions count as one. If none survive, that is a failure and the request is given back.
+- **What the checks can't see:** an invented name that opens a sentence and appears nowhere else in the post, names in German or in scripts without capitals, number words in languages other than English, and facts that were removed or swapped round.
+- **Links and formatting** go back on the same words where those appear exactly once. Otherwise the suggestion says what it loses, before it's kept.
+- **Paragraphs and lists only.** A quote block is usually someone else's words, and titles are a later step.
+- **One allowance.** Suggestions and reads share the quota, the hourly tries, the two-at-once limit and the ceiling, so there are no new settings. The account download's `readsThisMonth` counts both. Permission given for Editor's read covers suggestions: the same post text goes to the same company.
+- **Prompt caching:** instructions and post first, marked for five minutes, the chosen block and request after. It isn't used for Editor's read, since a post is rarely read twice unchanged within five minutes and a cache write costs a quarter more.
+- **Low effort**, as the ADR starts with. No paid call was made, so quality, cost and cache hits with the real model are unmeasured, and the blind test the ADR wants before shipping hasn't been run.
+- **Left out:** our own day-long answer cache, counting which suggestions are kept, voice matching, phrases, titles, `/api/ai/fix`.

@@ -31,7 +31,7 @@ const MAX_IN_FLIGHT = Number(process.env.MAX_IN_FLIGHT) || 400
 const REQUEST_TIMEOUT = "45 seconds"
 /** A model reads and thinks for longer than that: two attempts at the provider fit in this (see Ai.ts). The writer app waits a little longer still. */
 const AI_REQUEST_TIMEOUT = "170 seconds"
-const AI_PATH = /^\/api\/ai\/read$/
+const AI_PATH = /^\/api\/ai\/(read|suggest)$/
 /** A request body must arrive within this long (an 8 MiB sync at 1 Mbit/s takes about a minute). */
 const BODY_TIMEOUT = "90 seconds"
 // Syncs, exports and assistant calls parse and re-encode whole documents, which blocks the event loop for

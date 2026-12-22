@@ -29,16 +29,30 @@ export const costMicroUsd = (u: AiUsage): number =>
   Math.ceil(u.inputTokens * PRICE.input + u.outputTokens * PRICE.output + u.cacheReadTokens * PRICE.cacheRead + u.cacheWriteTokens * PRICE.cacheWrite)
 
 /** The most a request could cost. A token is at least a character, so characters bound the input. */
-export const worstCaseMicroUsd = (promptChars: number): number => Math.ceil(promptChars * PRICE.cacheWrite + AI_MAX_TOKENS * PRICE.output)
+export const worstCaseMicroUsd = (chars: number): number => Math.ceil(chars * PRICE.cacheWrite + AI_MAX_TOKENS * PRICE.output)
 
 export interface AiPrompt {
+  /** What the prompt is for: the log line says it, and the fake answers by it. */
+  readonly kind: "read" | "suggest"
+  readonly effort: "low" | "medium"
   readonly system: string
+  /**
+   * The part of the message that the next request about this post repeats byte for byte. It is cached
+   * at the provider for five minutes, so it costs a little more once and very little after that.
+   */
+  readonly shared?: string
   readonly user: string
   /** The JSON Schema the answer must follow. */
   readonly schema: Record<string, unknown>
-  /** The same blocks as in `user`, for the fake to quote from. The real model only sees `user`. */
+  /** The same blocks as in the text above, for the fake to quote from. The real model only sees the text. */
   readonly blocks: ReadonlyArray<ReadBlock & { readonly ref: string }>
+  /** The block to reword, for suggestions. */
+  readonly target?: ReadBlock
 }
+
+/** Every character of a prompt that is billed. */
+export const promptChars = (p: AiPrompt): number =>
+  p.system.length + (p.shared?.length ?? 0) + p.user.length + JSON.stringify(p.schema).length
 
 export interface AiAnswer {
   readonly stopReason: string | null
@@ -83,8 +97,15 @@ export const anthropicAi = (apiKey: string, options: { fetch?: typeof fetch } = 
             model: AI_MODEL,
             max_tokens: AI_MAX_TOKENS,
             system: prompt.system,
-            messages: [{ role: "user", content: prompt.user }],
-            output_config: { effort: "medium", format: { type: "json_schema", schema: prompt.schema } }
+            messages: [{
+              role: "user",
+              content: prompt.shared === undefined ? prompt.user : [
+                // The breakpoint covers everything before it too: the instructions and the post.
+                { type: "text", text: prompt.shared, cache_control: { type: "ephemeral" } },
+                { type: "text", text: prompt.user }
+              ]
+            }],
+            output_config: { effort: prompt.effort, format: { type: "json_schema", schema: prompt.schema } }
           }, { signal }),
         catch: providerError
       }).pipe(
@@ -103,8 +124,21 @@ export const anthropicAi = (apiKey: string, options: { fetch?: typeof fetch } = 
   }
 }
 
+/** Three made-up suggestions. The last one invents a price, which the checks must drop. */
+const fakeSuggestions = (text: string) => {
+  const shorter = text.split("\n").map((line) => {
+    const words = line.split(" ")
+    return words.slice(0, Math.max(1, Math.ceil(words.length * 0.6))).join(" ")
+  }).join("\n")
+  return [
+    { what: "Shorter", text: shorter },
+    { what: "Ends on a beat", text: `${text} And that was that.` },
+    { what: "Adds a price", text: `${text} It cost 4711 euros.` }
+  ]
+}
+
 /**
- * No network and no cost: notes made from the post's own words. Words in the post steer it, so
+ * No network and no cost: notes and suggestions made from the post's own words. Words in the post steer it, so
  * every failure can be seen on a phone: [fake:slow], [fake:down], [fake:refusal], [fake:nothing].
  */
 export const fakeAi: AiShape = {
@@ -112,10 +146,10 @@ export const fakeAi: AiShape = {
   model: AI_MODEL,
   complete: (prompt) => {
     const all = prompt.blocks.map((b) => b.text).join("\n")
-    const answer = (stopReason: string, notes: ReadonlyArray<unknown>): AiAnswer => ({
+    const answer = (stopReason: string, items: ReadonlyArray<unknown>): AiAnswer => ({
       stopReason,
-      text: JSON.stringify({ notes }),
-      usage: { inputTokens: Math.ceil(prompt.user.length / 4), outputTokens: 200, cacheReadTokens: 0, cacheWriteTokens: 0 }
+      text: JSON.stringify({ [prompt.kind === "read" ? "notes" : "suggestions"]: items }),
+      usage: { inputTokens: Math.ceil((prompt.user.length + (prompt.shared?.length ?? 0)) / 4), outputTokens: 200, cacheReadTokens: 0, cacheWriteTokens: 0 }
     })
     const words = (text: string) => text.split(/\s+/).slice(0, 5).join(" ")
     const written = prompt.blocks.filter((b) => b.text.trim() !== "")
@@ -128,7 +162,7 @@ export const fakeAi: AiShape = {
     if (all.includes("[fake:down]")) return Effect.fail(new AiProviderError({ reason: "unavailable", status: 529 }))
     if (all.includes("[fake:refusal]")) return Effect.succeed(answer("refusal", []))
     if (all.includes("[fake:nothing]")) return Effect.succeed(answer("end_turn", []))
-    const done = Effect.succeed(answer("end_turn", notes))
+    const done = Effect.succeed(answer("end_turn", prompt.target ? fakeSuggestions(prompt.target.text) : notes))
     return all.includes("[fake:slow]") ? Effect.andThen(Effect.sleep("20 seconds"), done) : done
   }
 }
@@ -148,7 +182,7 @@ export class Ai extends Context.Service<Ai, AiShape>()("pocketpress/Ai") {
       const store = yield* PostStore
       if (wantFake) {
         if (mailer.kind === "log" && store.kind === "memory") {
-          yield* Effect.logWarning("AI_FAKE on: Editor's read answers with made-up notes. Local testing only.")
+          yield* Effect.logWarning("AI_FAKE on: AI help answers with made-up notes and suggestions. Local testing only.")
           return fakeAi
         }
         yield* Effect.logWarning("AI_FAKE is set but an email service or a database is configured: it is ignored.")
