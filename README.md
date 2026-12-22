@@ -10,7 +10,7 @@ PocketPress is a lightweight, mobile-first blogging app: minimal, fast and text-
 
 Each writer owns their space: a custom domain, full export, and their own subscriber list.
 
-> **For the building session:** this README is the product and architecture brief. Read all of it before scaffolding. Section 12 is the build order, and section 13 lists the open questions to raise with the owner instead of guessing.
+> **For the building session:** start with [`AGENTS.md`](AGENTS.md) (repo map, rules, checks). This README is the product and architecture brief. Section 12 is the build order, and section 13 lists the open questions to raise with the owner instead of guessing.
 
 ## Getting started
 

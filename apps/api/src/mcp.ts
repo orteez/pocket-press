@@ -32,6 +32,10 @@ const VersionOut = Schema.Struct({
 const BlockOut = Schema.Struct({
   blockId: Schema.String,
   type: Schema.String,
+  /** Headings: 2 or 3. */
+  level: Schema.optional(Schema.Number),
+  /** Lists: numbered rather than bulleted. Items are the lines of the text. */
+  ordered: Schema.optional(Schema.Boolean),
   /** The version the writer has chosen. */
   text: Schema.String,
   versions: Schema.Array(VersionOut),
@@ -43,34 +47,64 @@ const PostOut = Schema.Struct({
   postId: Schema.String,
   title: Schema.String,
   slug: Schema.String,
+  tags: Schema.Array(Schema.String),
+  archived: Schema.Boolean,
   updatedAt: Schema.String,
   blocks: Schema.Array(BlockOut)
 })
 const SummaryOut = Schema.Struct({
-  postId: Schema.String, title: Schema.String, excerpt: Schema.String, updatedAt: Schema.String
+  postId: Schema.String, title: Schema.String, excerpt: Schema.String, tags: Schema.Array(Schema.String), archived: Schema.Boolean, updatedAt: Schema.String
 })
 
 const FragmentOut = Schema.Struct({
   fragmentId: Schema.String, text: Schema.String, createdAt: Schema.String, usedIn: Schema.NullOr(Schema.String)
 })
 
+/** A library can hold thousands of posts and notes: listings come a page at a time. */
+const PAGE = 50
+const MAX_PAGE = 200
+const pageParams = {
+  query: Schema.optional(Schema.String.check(Schema.isMaxLength(200))).annotate({ description: "Only items containing this text, ignoring case." }),
+  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_PAGE }))).annotate({ description: `How many to return: ${PAGE} unless set, ${MAX_PAGE} at most.` }),
+  offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({ description: "How many to skip: pass the previous answer's nextOffset." })
+}
+const pageOut = {
+  /** How many match, on every page. */
+  total: Schema.Number,
+  /** Where the next page starts; absent on the last one. */
+  nextOffset: Schema.optional(Schema.Number)
+}
+const page = <A>(all: ReadonlyArray<A>, { limit = PAGE, offset = 0 }: { readonly limit?: number | undefined; readonly offset?: number | undefined }) => ({
+  items: all.slice(offset, offset + limit),
+  total: all.length,
+  ...(offset + limit < all.length ? { nextOffset: offset + limit } : {})
+})
+const matches = (query: string | undefined, ...texts: ReadonlyArray<string>) => {
+  const q = query?.trim().toLowerCase()
+  return !q || texts.some((t) => t.toLowerCase().includes(q))
+}
+
 const NewBlock = Schema.Struct({
-  type: Schema.Literals(["paragraph", "heading", "quote"]),
-  text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(10_000))
+  type: Schema.Literals(["paragraph", "heading", "quote", "list"]),
+  text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(10_000)).annotate({ description: "Plain text, not Markdown. For a list, one item per line without bullets or numbers." }),
+  level: Schema.optional(Schema.Literals([2, 3])).annotate({ description: "Headings only: 2 (the default) or 3." }),
+  ordered: Schema.optional(Schema.Boolean).annotate({ description: "Lists only: true for a numbered list." })
 })
 
 const ListPosts = Tool.make("list_posts", {
-  description: "List the writer's posts, most recently edited first.",
-  success: Schema.Array(SummaryOut),
+  description:
+    "List the writer's posts, most recently edited first, a page at a time. query looks in the title, the opening words and the tags, not the whole text.",
+  parameters: Schema.Struct(pageParams),
+  success: Schema.Struct({ posts: Schema.Array(SummaryOut), ...pageOut }),
   failure: ToolError,
   dependencies: [CurrentUser]
 }).annotate(Tool.Readonly, true).annotate(Tool.OpenWorld, false)
 
 const ListFragments = Tool.make("list_fragments", {
   description:
-    "List the notes in the writer's inbox: quick fragments captured on the go, oldest first, to be shaped into posts. Pass includeUsed to also get fragments already used in a post (usedIn is that post's id). To shape fragments into a draft, call create_draft; the fragments stay in the writer's inbox for them to clear.",
-  parameters: Schema.Struct({ includeUsed: Schema.optional(Schema.Boolean) }),
-  success: Schema.Array(FragmentOut),
+    "List the notes in the writer's inbox: quick fragments captured on the go, oldest first and a page at a time, to be shaped into posts. Pass includeUsed to also get fragments already used in a post (usedIn is that post's id). To shape fragments into a draft, call create_draft; the fragments stay in the writer's inbox for them to clear.",
+  parameters: Schema.Struct({ includeUsed: Schema.optional(Schema.Boolean), ...pageParams }),
+  success: Schema.Struct({ fragments: Schema.Array(FragmentOut), ...pageOut }),
   failure: ToolError,
   dependencies: [CurrentUser]
 }).annotate(Tool.Readonly, true).annotate(Tool.OpenWorld, false)
@@ -131,6 +165,8 @@ const blockOut = (b: Block) => {
   return {
     blockId: b.id,
     type: b.type,
+    ...(b.type === "heading" ? { level: b.attrs?.level === 3 ? 3 : 2 } : {}),
+    ...(b.type === "list" ? { ordered: b.attrs?.ordered === true } : {}),
     text: plainText(active.content),
     versions: b.variants.map((v) => ({
       versionId: v.id, source: v.source, ...(v.mode ? { mode: v.mode } : {}), text: plainText(v.content), active: v.id === b.activeId
@@ -213,22 +249,28 @@ const ToolHandlers = PocketPressTools.toLayer(
     })
 
     return PocketPressTools.of({
-      list_posts: () =>
+      list_posts: ({ query, ...at }) =>
         Effect.flatMap(owner, store.list).pipe(
-          Effect.map((posts) => posts.map(({ postId, title, excerpt, updatedAt }) => ({ postId, title, excerpt, updatedAt })))
+          Effect.map((all) => {
+            const { items, ...rest } = page(all.filter((p) => matches(query, p.title, p.excerpt, ...p.tags)), at)
+            return {
+              posts: items.map(({ postId, title, excerpt, tags, archived, updatedAt }) => ({ postId, title, excerpt, tags, archived: archived === true, updatedAt })),
+              ...rest
+            }
+          })
         ),
 
-      list_fragments: ({ includeUsed }) =>
+      list_fragments: ({ includeUsed, query, ...at }) =>
         Effect.flatMap(owner, fragments.list).pipe(
-          Effect.map((all) =>
-            all.filter((f) => includeUsed || f.usedIn === null).reverse()
-              .map(({ fragmentId, text, createdAt, usedIn }) => ({ fragmentId, text, createdAt, usedIn }))
-          )
+          Effect.map((all) => {
+            const { items, ...rest } = page(all.filter((f) => (includeUsed || f.usedIn === null) && matches(query, f.text)).reverse(), at)
+            return { fragments: items.map(({ fragmentId, text, createdAt, usedIn }) => ({ fragmentId, text, createdAt, usedIn })), ...rest }
+          })
         ),
 
       read_post: ({ postId }) =>
         Effect.map(loadPost(postId), (p) => ({
-          postId: p.postId, title: p.title, slug: p.slug, updatedAt: p.updatedAt, blocks: p.blocks.map(blockOut)
+          postId: p.postId, title: p.title, slug: p.slug, tags: p.tags, archived: p.archived === true, updatedAt: p.updatedAt, blocks: p.blocks.map(blockOut)
         })),
 
       create_draft: Effect.fnUntraced(function* ({ title, blocks }) {
@@ -238,7 +280,8 @@ const ToolHandlers = PocketPressTools.toLayer(
           const vid = id("v_")
           const variant: Variant = { id: vid, content: [{ text: b.text }], source: "ai", createdAt: created }
           const type: BlockType = b.type
-          return { id: id("b_"), type, ...(type === "heading" ? { attrs: { level: 2 } } : {}), variants: [variant], activeId: vid, rev: 0 }
+          const attrs = type === "heading" ? { level: b.level ?? 2 } : type === "list" && b.ordered ? { ordered: true } : undefined
+          return { id: id("b_"), type, ...(attrs ? { attrs } : {}), variants: [variant], activeId: vid, rev: 0 }
         })
         const { post } = yield* store.sync(yield* owner, postId, {
           title,

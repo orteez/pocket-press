@@ -164,12 +164,56 @@ describe("MCP tools", () => {
     await w.api("PUT", "/fragments/f2", f("second", "2026-01-02T00:00:00.000Z"))
     await w.api("PUT", "/fragments/f3", f("used", "2026-01-03T00:00:00.000Z", "p1"))
     const m = await mcp(w.token)
-    expect(((await m.tool("list_fragments")).data as Array<{ text: string }>).map((x) => x.text)).toEqual(["first", "second"])
-    const all = (await m.tool("list_fragments", { includeUsed: true })).data as Array<{ text: string; usedIn: string | null }>
+    type Page = { fragments: Array<{ text: string; usedIn: string | null }>; total: number; nextOffset?: number }
+    expect(((await m.tool("list_fragments")).data as Page).fragments.map((x) => x.text)).toEqual(["first", "second"])
+    const all = ((await m.tool("list_fragments", { includeUsed: true })).data as Page).fragments
     expect(all.map((x) => [x.text, x.usedIn])).toEqual([["first", null], ["second", null], ["used", "p1"]])
 
     const other = await writer("other@b.co")
-    expect((await (await mcp(other.token)).tool("list_fragments")).data).toEqual([])
+    expect((await (await mcp(other.token)).tool("list_fragments")).data).toEqual({ fragments: [], total: 0 })
+
+    const first = (await m.tool("list_fragments", { limit: 1 })).data as Page
+    expect([first.fragments.map((x) => x.text), first.total, first.nextOffset]).toEqual([["first"], 2, 1])
+    const last = (await m.tool("list_fragments", { limit: 1, offset: 1 })).data as Page
+    expect([last.fragments.map((x) => x.text), last.total, last.nextOffset]).toEqual([["second"], 2, undefined])
+    expect(((await m.tool("list_fragments", { query: "SECO" })).data as Page).fragments.map((x) => x.text)).toEqual(["second"])
+  })
+
+  it("list_posts returns 50 at a time with where to go on, and finds posts by title or tag", async () => {
+    const { writer, mcp } = makeApp()
+    const w = await writer("a@b.co")
+    for (let i = 0; i < 52; i++) {
+      await w.api("POST", `/posts/p${i}/sync`, { title: `Post ${i}`, order: [], ops: [], ...(i === 7 ? { tags: ["bread"] } : {}) })
+    }
+    const m = await mcp(w.token)
+    type Page = { posts: Array<{ postId: string; tags: Array<string>; archived: boolean }>; total: number; nextOffset?: number }
+    const first = (await m.tool("list_posts")).data as Page
+    expect([first.posts.length, first.total, first.nextOffset]).toEqual([50, 52, 50])
+    const rest = (await m.tool("list_posts", { offset: first.nextOffset })).data as Page
+    expect([rest.posts.length, rest.total, rest.nextOffset]).toEqual([2, 52, undefined])
+    expect(new Set([...first.posts, ...rest.posts].map((p) => p.postId)).size).toBe(52)
+
+    expect(((await m.tool("list_posts", { query: "post 51" })).data as Page).posts.map((p) => p.postId)).toEqual(["p51"])
+    expect(((await m.tool("list_posts", { query: "Bread" })).data as Page).posts).toMatchObject([{ postId: "p7", tags: ["bread"], archived: false }])
+    for (const bad of [{ limit: 0 }, { limit: 201 }, { limit: 1.5 }, { offset: -1 }]) expect((await m.tool("list_posts", bad)).isError, JSON.stringify(bad)).toBe(true)
+  })
+
+  it("create_draft writes lists and smaller headings, and read_post reports them", async () => {
+    const { writer, mcp } = makeApp()
+    const w = await writer("a@b.co")
+    const m = await mcp(w.token)
+    const { data } = await m.tool("create_draft", {
+      title: "Packing",
+      blocks: [
+        { type: "heading", text: "Bag", level: 3 }, { type: "list", text: "socks\nbook" }, { type: "list", text: "pack\nleave", ordered: true }
+      ]
+    })
+    const draft = await w.api<{ blocks: Array<{ type: string; attrs?: unknown }> }>("GET", `/posts/${data.postId}`)
+    expect(draft.blocks.map((b) => [b.type, b.attrs])).toEqual([["heading", { level: 3 }], ["list", undefined], ["list", { ordered: true }]])
+    expect((await m.tool("read_post", { postId: data.postId })).data).toMatchObject({
+      tags: [], archived: false,
+      blocks: [{ type: "heading", level: 3 }, { type: "list", ordered: false, text: "socks\nbook" }, { type: "list", ordered: true, text: "pack\nleave" }]
+    })
   })
 
   it("create_draft makes a new post marked as AI", async () => {

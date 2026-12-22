@@ -64,7 +64,7 @@ test("AI can be switched off in settings: assistants disappear and are turned aw
   await a.getByRole("button", { name: "Create access token" }).click()
   const token = (await a.getByTestId("new-token").innerText()).trim()
   const mcp = await connectMcp(server.url, token)
-  expect(((await mcp.tool!("list_posts")).data as unknown[]).length).toBeGreaterThan(0)
+  expect(((await mcp.tool!("list_posts")).data as { total: number }).total).toBeGreaterThan(0)
 
   await a.getByRole("button", { name: "‹ Posts" }).click()
   await a.locator(".account-email").click()
@@ -91,5 +91,5 @@ test("AI can be switched off in settings: assistants disappear and are turned aw
   await a.getByRole("switch", { name: /AI assistants/ }).click()
   await a.getByRole("button", { name: "‹ Back" }).click()
   await expect(a.getByRole("button", { name: "Assistants" })).toBeVisible()
-  expect(((await (await connectMcp(server.url, token)).tool!("list_posts")).data as unknown[]).length).toBeGreaterThan(0)
+  expect(((await (await connectMcp(server.url, token)).tool!("list_posts")).data as { total: number }).total).toBeGreaterThan(0)
 })
