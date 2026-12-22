@@ -4,7 +4,8 @@ import { useAccount, useEngineStatus } from "./account.tsx"
 import { cachedAdmin, cachedOwner, refreshAdmin } from "./adminCache.ts"
 import { api, AuthProblem } from "./api.ts"
 import { ago } from "./ago.ts"
-import { download, markdownOf, wordsIn, wordsLabel } from "./postText.ts"
+import { rememberLook } from "./export/look.ts"
+import { download, wordsIn, wordsLabel } from "./postText.ts"
 
 interface Stats {
   readonly posts: number
@@ -64,7 +65,10 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
       })
     }
     void load()
-    api.listPublished().then((p) => live && setPublished(p), () => {})
+    const publications = api.listPublished()
+    publications.then((p) => live && setPublished(p), () => {})
+    // Kept on the device so an export made offline has the blog's theme and addresses.
+    Promise.all([api.getBlog(), publications]).then(([blog, p]) => (live ? rememberLook(store, blog, p) : undefined)).catch(() => {})
     void refreshAdmin(email).then((yes) => {
       if (!live || yes === null) return
       setAdmin(yes)
@@ -75,16 +79,25 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
     return () => { live = false }
   }, [store, ai, email])
 
-  const exportAll = async (format: "md" | "json") => {
-    const posts = (await store.all()).filter((r) => !r.deleted).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
-    const day = new Date().toISOString().slice(0, 10)
-    if (format === "json") {
-      download(`pocketpress-${day}.json`, "application/json", JSON.stringify(posts.map((r) => ({
-        postId: r.postId, title: r.title, tags: r.tags ?? [], archived: r.archived ?? false, updatedAt: r.updatedAt,
-        markdown: markdownOf(r), blocks: r.blocks
-      })), null, 2))
-    } else {
-      download(`pocketpress-${day}.md`, "text/markdown", posts.map((r) => markdownOf(r)).join("\n---\n\n"))
+  const exportAll = async (format: "zip" | "md" | "json") => {
+    setProblem(null)
+    try {
+      const { exportFiles, markdownOf, recallLook, zip } = await import("./export/index.ts")
+      const posts = (await store.all()).filter((r) => !r.deleted).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+      const now = new Date()
+      const day = now.toISOString().slice(0, 10)
+      if (format === "zip") {
+        download(`pocketpress-${day}.zip`, "application/zip", zip(exportFiles(posts, await recallLook(store), now), now))
+      } else if (format === "json") {
+        download(`pocketpress-${day}.json`, "application/json", JSON.stringify(posts.map((r) => ({
+          postId: r.postId, title: r.title, tags: r.tags ?? [], archived: r.archived ?? false, updatedAt: r.updatedAt,
+          markdown: markdownOf(r), blocks: r.blocks
+        })), null, 2))
+      } else {
+        download(`pocketpress-${day}.md`, "text/markdown", posts.map((r) => markdownOf(r)).join("\n---\n\n"))
+      }
+    } catch {
+      setProblem("Couldn't make the export. Reload the app and try again.")
     }
   }
 
@@ -165,6 +178,9 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
 
         <h2 className="section-title">Your data</h2>
         <p className="account-note">Everything you've written, as it is on this device, archived posts included.</p>
+        <div className="export-row">
+          <button type="button" className="secondary-btn" onClick={() => void exportAll("zip")}>Export everything (.zip)</button>
+        </div>
         <div className="export-row">
           <button type="button" className="secondary-btn" onClick={() => void exportAll("md")}>Export Markdown</button>
           <button type="button" className="secondary-btn" onClick={() => void exportAll("json")}>Export JSON</button>

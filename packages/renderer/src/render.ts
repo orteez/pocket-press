@@ -190,6 +190,42 @@ const tagList = (blog: BlogInfo, tags: ReadonlyArray<string>) =>
     ? ""
     : `<ul class="tags">${tags.map((t) => `<li><a href="${escapeHtml(links(blog).tag(t))}">#${escapeHtml(t)}</a></li>`).join("")}</ul>`
 
+/**
+ * A post as a file the writer keeps: the same article and stylesheet as on the blog, with nothing
+ * that needs the server (no home, tag or feed links). Opens on its own from a disk.
+ */
+export const renderExportPage = (o: {
+  themeId: ThemeId
+  blogTitle?: string
+  post: Pick<PostInfo, "title" | "tags" | "blocks"> & { readonly publishedAt?: string }
+}): string => {
+  const { post, blogTitle } = o
+  const header = blogTitle ? `<header class="site"><span class="site-title">${escapeHtml(blogTitle)}</span></header>\n` : ""
+  const date = post.publishedAt ? `\n<p class="meta"><time datetime="${escapeHtml(post.publishedAt)}">${formatDate(post.publishedAt)}</time></p>` : ""
+  // Anchors without an address keep the theme's tag style.
+  const tags = post.tags.length > 0 ? `\n<ul class="tags">${post.tags.map((t) => `<li><a>#${escapeHtml(t)}</a></li>`).join("")}</ul>` : ""
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(post.title)}</title>
+<style>${themeCss(o.themeId)}</style>
+</head>
+<body>
+<div class="wrap">
+${header}<main>
+<article>
+<h1>${escapeHtml(post.title)}</h1>${date}
+${blocksHtml(post.blocks)}${tags}
+</article>
+</main>
+</div>
+</body>
+</html>
+`
+}
+
 export const renderPostPage = (o: { themeId: ThemeId; blog: BlogInfo; post: PostInfo; series?: SeriesPlace }): string => {
   const { blog, post, series } = o
   const l = links(blog)

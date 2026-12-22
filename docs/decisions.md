@@ -15,6 +15,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
 | Posts list, titles, slugs, tags | Posts list and titles; Tags; Publishing (slugs freeze) | Current |
 | Sync and offline | Offline store and background sync, then The writer as a good client (retry timing, parking) | Current |
+| Export | Full export as a zip (2026-12-22) | Current |
 | Inbox | Fragment capture | Current |
 | Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups, Passkeys (2026-12-22) | "No passwords" superseded |
 | Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22) | Current |
@@ -278,6 +279,18 @@ Written down on 2026-12-22 from the code; it was built without an entry.
 - `create_draft` can write lists (one item per line, `ordered` for numbers) and level 3 headings, and `read_post` reports both plus tags and whether the post is archived, so a draft can use every text block the editor has.
 - Unchanged: assistants only add. No publishing, deleting, choosing or editing.
 - **Not done:** OAuth for `/mcp`. Clients that only accept OAuth can't connect yet; personal access tokens cover the rest.
+
+## 2026-12-22: Full export as a zip
+
+README §2.6 and §11. **Export everything (.zip)** on the account screen builds the archive on the phone from the device's copy, so it works offline. The Markdown and JSON buttons stay.
+
+- **Contents:** `manifest.json`, `posts/<name>.md` and `.html` for every post (archived included, deleted not), `theme/theme.css` and `theme/tokens.json` for the blog's theme. Posts hold the version in use; the other versions are only in the JSON export. Images and subscribers don't exist yet, so they aren't there.
+- **HTML** comes from `packages/renderer` (`renderExportPage`): the blog's article markup with its theme inlined, the post's own theme if published with one, and no links that need the server.
+- **Markdown** keeps bold, italic, code, links, heading levels and list numbers. Text that looks like Markdown is escaped, and where `*` can't express a mark (CommonMark's flanking rules) it uses `<strong>` or `<em>`.
+- **Names:** a published post's file is its web address; others come from the title, keeping letters of any script. Repeats get `-2`, `-3`.
+- **Theme and addresses offline:** the account screen saves the blog and its publications on the device when it hears them. An export from a phone that never has uses the default theme, and the manifest says `"blog": null`.
+- **Zip:** written by hand (`apps/writer/src/export/zip.ts`), stored without compression, UTF-8 names, no ZIP64. The export code is loaded only when a file is asked for.
+- **A damaged post** that can't be laid out goes in as `posts/<name>.json`, listed with `data` in the manifest.
 
 ## 2026-12-22: Passkeys
 
