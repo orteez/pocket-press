@@ -17,7 +17,9 @@ export const AccountExport = Schema.Struct({
   published: Schema.Array(Schema.Unknown),
   fragments: Schema.Array(Schema.Unknown),
   /** Assistant tokens by name (the secrets are never stored in a readable form). */
-  assistantTokens: Schema.Array(Schema.Unknown)
+  assistantTokens: Schema.Array(Schema.Unknown),
+  /** Passkeys, by name only. */
+  passkeys: Schema.Array(Schema.String)
 })
 export type AccountExport = typeof AccountExport.Type
 

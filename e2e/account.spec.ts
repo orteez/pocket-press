@@ -1,5 +1,6 @@
 import { expect, openList, openPost, test, typeAtEnd, backToList, type Device } from "./fixtures.ts"
 import { readFile } from "node:fs/promises"
+import { execFileSync } from "node:child_process"
 
 const publishButton = (page: Device) => page.locator(".topbar").getByRole("button", { name: "Publish" })
 const sheet = (page: Device) => page.getByRole("dialog", { name: "Publish" })
@@ -65,4 +66,46 @@ test("the blog page shows its addresses, numbers and what's published, and flags
   await backToList(a)
   await a.getByRole("button", { name: "Blog", exact: true }).click()
   await expect(a.locator(".post-badge.is-edits")).toHaveText("Unpublished edits")
+})
+
+/** Unpack the downloaded zip with Python's reader, which also checks every checksum. */
+const unzip = (path: string): Record<string, string> =>
+  JSON.parse(execFileSync("python3", ["-I", "-c",
+    "import zipfile,json,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(json.dumps({n: z.read(n).decode() for n in z.namelist()}))",
+    path], { encoding: "utf8" }))
+
+test("one tap exports every post, the theme and a manifest, offline too", async ({ device }) => {
+  const a = await device()
+  await openList(a)
+  await openPost(a, "Welcome")
+  await publishButton(a).tap()
+  await sheet(a).getByLabel("Blog name").fill("Slow Notes")
+  await sheet(a).getByLabel("Address").fill("amy")
+  await sheet(a).getByRole("button", { name: "Create blog" }).tap()
+  await sheet(a).getByRole("button", { name: "Publish", exact: true }).tap()
+  await expect(sheet(a).locator(".publish-status")).toContainText("Readers see the latest version")
+
+  // The account screen hears how the blog looks; the service worker keeps the app for later.
+  await a.goto("/?view=account")
+  await expect(a.locator(".stat", { hasText: "published" }).locator(".stat-value")).toHaveText("1")
+  await a.evaluate(() => navigator.serviceWorker.ready)
+  await a.context().setOffline(true)
+
+  const download = a.waitForEvent("download")
+  await a.getByRole("button", { name: "Export everything (.zip)" }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/^pocketpress-\d{4}-\d{2}-\d{2}\.zip$/)
+  const files = unzip((await file.path())!)
+  expect(Object.keys(files)).toEqual([
+    "manifest.json", "posts/welcome-to-pocketpress.md", "posts/welcome-to-pocketpress.html", "theme/theme.css", "theme/tokens.json"
+  ])
+  expect(files["posts/welcome-to-pocketpress.md"]).toContain("# Welcome to PocketPress")
+  expect(files["posts/welcome-to-pocketpress.md"]).toContain("> Nothing is so urgent that it can't wait for the kettle.")
+  expect(files["posts/welcome-to-pocketpress.html"]).toContain("<h1>Welcome to PocketPress</h1>")
+  expect(files["posts/welcome-to-pocketpress.html"]).toContain("<span class=\"site-title\">Slow Notes</span>")
+  const manifest = JSON.parse(files["manifest.json"]!)
+  expect(manifest.blog.handle).toBe("amy")
+  expect(manifest.posts.map((p: { title: string; html: string }) => [p.title, p.html]))
+    .toEqual([["Welcome to PocketPress", "posts/welcome-to-pocketpress.html"]])
+  expect(manifest.posts[0].publishedAt).not.toBeNull()
 })

@@ -38,7 +38,8 @@ const block = (id: string, text: string) => ({ id, type: "paragraph", rev: 0, ac
 
 /** A writer with a blog and `n` published posts ("Post 0" ... newest last published). */
 const blogWith = async (n: number, tags: Array<string> = ["tea"]) => {
-  const app = makeApp({ WRITES_PER_MINUTE: "1000000", PUBLISHES_PER_MINUTE: "1000000", READS_PER_MINUTE: "1000000" })
+  // Amy is an admin here so the new-account publishing limit (spam.test.ts) stays out of the way.
+  const app = makeApp({ WRITES_PER_MINUTE: "1000000", PUBLISHES_PER_MINUTE: "1000000", READS_PER_MINUTE: "1000000", ADMIN_EMAILS: "boss@example.com,amy@example.com" })
   const cookie = await app.signIn("amy@example.com")
   await app.call("PUT", "/api/blog", { cookie, body: { handle: "amy", title: "Slow Notes", description: "d", themeId: "paper" } })
   const publish = async (i: number, title = `Post ${i}`) => {

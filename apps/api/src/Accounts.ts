@@ -1,6 +1,6 @@
 import {
-  ACCESS_TOKEN_PREFIX, AlreadyMember, GHOST_MINUTES, DEFAULT_SETTINGS, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
-  type AccessToken, type AuditEntry, type Invite, type NewAccessToken, type Settings, type User
+  ACCESS_TOKEN_PREFIX, AlreadyMember, GHOST_MINUTES, DEFAULT_SETTINGS, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, MAX_PASSKEYS, PASSKEY_CHALLENGE_MINUTES, PasskeyRefused, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  type AccessToken, type AuditEntry, type Invite, type NewAccessToken, type Passkey, type Settings, type User
 } from "@pocketpress/schema"
 import { Context, Effect, Layer, Option } from "effect"
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto"
@@ -93,6 +93,17 @@ export const rateLimited = (rules: ReadonlyArray<Rule>, now: number) => {
 export const forget = (rules: ReadonlyArray<Rule>) => { for (const r of rules) r.limiter.remove(r.key) }
 export { record }
 
+/** A passkey as the server keeps it: a public key, so a leaked store signs nobody in. */
+export interface StoredPasskey {
+  readonly credentialId: string
+  readonly publicKey: string
+  readonly signCount: number
+}
+export const TOO_MANY_PASSKEYS = `You can have up to ${MAX_PASSKEYS} passkeys. Remove one first.`
+export const PASSKEY_EXISTS = "That passkey is already in use here."
+/** Authenticators that count their uses must count up: a counter that stands still or goes back means a copied key. Synced passkeys always say 0. */
+export const countsUp = (before: number, now: number) => now > before || (now === 0 && before === 0)
+
 export interface AccountsShape {
   /**
    * Make a one-time sign-in token for this email. The caller decides how the link travels.
@@ -124,7 +135,19 @@ export interface AccountsShape {
   readonly listAccessTokens: (user: User) => Effect.Effect<ReadonlyArray<AccessToken>>
   /** Revoking a token that isn't the user's (or doesn't exist) is a no-op. */
   readonly revokeAccessToken: (user: User, tokenId: string) => Effect.Effect<void>
-  /** Erase the account: user, password, settings, sessions, access tokens, sign-in links and invitations for the address. */
+  /** A fresh challenge for adding a passkey to this account, or (no user) for signing in with one. */
+  readonly createPasskeyChallenge: (user?: User) => Effect.Effect<string>
+  /** Use up a challenge: true once, in time, and only for what (and whom) it was made for. */
+  readonly takePasskeyChallenge: (challenge: string, user?: User) => Effect.Effect<boolean>
+  readonly addPasskey: (user: User, passkey: StoredPasskey & { readonly name: string }) => Effect.Effect<Passkey, PasskeyRefused>
+  /** Newest first. */
+  readonly listPasskeys: (user: User) => Effect.Effect<ReadonlyArray<Passkey & { readonly credentialId: string }>>
+  /** Removing a passkey that isn't the user's (or doesn't exist) is a no-op. */
+  readonly removePasskey: (user: User, passkeyId: string) => Effect.Effect<void>
+  readonly findPasskey: (credentialId: string) => Effect.Effect<Option.Option<StoredPasskey & { readonly user: User }>>
+  /** A session for the passkey's owner, once the caller has checked the signature. None when it's gone or its counter went back. */
+  readonly signInWithPasskey: (credentialId: string, signCount: number) => Effect.Effect<Option.Option<{ user: User; session: string }>>
+  /** Erase the account: user, password, passkeys, settings, sessions, access tokens, sign-in links and invitations for the address. */
   readonly deleteAccount: (user: User) => Effect.Effect<void>
   /** Someone's account by email, if they have one. */
   readonly findUser: (email: string) => Effect.Effect<Option.Option<User>>
@@ -163,6 +186,9 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
     const audit: Array<AuditEntry> = []
     /** hash -> token; tokenId is public, the hash is the lookup key. */
     const accessTokens = new Map<string, { -readonly [K in keyof AccessToken]: AccessToken[K] } & { userId: string; user: User }>()
+    /** credential id -> passkey. */
+    const passkeys = new Map<string, StoredPasskey & { readonly user: User; readonly passkey: Passkey }>()
+    const challenges = new Map<string, { userId: string | undefined; expiresAt: number }>()
     const publicToken = ({ tokenId, name, createdAt, lastUsedAt }: AccessToken): AccessToken =>
       lastUsedAt ? { tokenId, name, createdAt, lastUsedAt } : { tokenId, name, createdAt }
 
@@ -173,6 +199,7 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
       lastSweep = now
       for (const [k, v] of links) if (v.expiresAt <= now) links.delete(k)
       for (const [k, v] of sessions) if (v.expiresAt <= now) sessions.delete(k)
+      for (const [k, v] of challenges) if (v.expiresAt <= now) challenges.delete(k)
     }
 
     /** The user for this email (made on first sign-in) and a new session for them. */
@@ -271,7 +298,12 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
             passwords.set(link.email, link.passwordHash)
             // A new password ends every other session: whoever had the old one is out.
             const user = usersByEmail.get(link.email)
-            if (user) for (const [k, v] of sessions) if (v.user.userId === user.userId) sessions.delete(k)
+            if (user) {
+              for (const [k, v] of sessions) if (v.user.userId === user.userId) sessions.delete(k)
+              // Passkeys too: one added by someone who got in would otherwise let them straight back.
+              for (const [k, p] of passkeys) if (p.user.userId === user.userId) passkeys.delete(k)
+              for (const [k, c] of challenges) if (c.userId === user.userId) challenges.delete(k)
+            }
           } else {
             links.delete(key)
           }
@@ -336,6 +368,51 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
         Effect.sync(() => {
           for (const [k, t] of accessTokens) if (t.tokenId === tokenId && t.userId === user.userId) accessTokens.delete(k)
         }),
+      createPasskeyChallenge: (user) =>
+        Effect.sync(() => {
+          const now = Date.now()
+          sweep(now)
+          const challenge = newToken()
+          challenges.set(hash(challenge), { userId: user?.userId, expiresAt: now + PASSKEY_CHALLENGE_MINUTES * MINUTE })
+          return challenge
+        }),
+      takePasskeyChallenge: (challenge, user) =>
+        Effect.sync(() => {
+          const c = challenges.get(hash(challenge))
+          challenges.delete(hash(challenge))
+          return c !== undefined && c.expiresAt > Date.now() && c.userId === user?.userId
+        }),
+      addPasskey: (user, { name, ...stored }) =>
+        Effect.suspend(() => {
+          if (passkeys.has(stored.credentialId)) return Effect.fail(new PasskeyRefused({ message: PASSKEY_EXISTS }))
+          if ([...passkeys.values()].filter((p) => p.user.userId === user.userId).length >= MAX_PASSKEYS) return Effect.fail(new PasskeyRefused({ message: TOO_MANY_PASSKEYS }))
+          const passkey: Passkey = { passkeyId: `pk_${newToken().slice(0, 12)}`, name: name.trim(), createdAt: new Date().toISOString() }
+          passkeys.set(stored.credentialId, { ...stored, user, passkey })
+          return Effect.succeed(passkey)
+        }),
+      listPasskeys: (user) =>
+        Effect.sync(() =>
+          [...passkeys.values()].filter((p) => p.user.userId === user.userId).map((p) => ({ ...p.passkey, credentialId: p.credentialId }))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        ),
+      removePasskey: (user, passkeyId) =>
+        Effect.sync(() => {
+          for (const [k, p] of passkeys) if (p.passkey.passkeyId === passkeyId && p.user.userId === user.userId) passkeys.delete(k)
+        }),
+      findPasskey: (credentialId) =>
+        Effect.sync(() => {
+          const p = passkeys.get(credentialId)
+          return p ? Option.some({ credentialId, publicKey: p.publicKey, signCount: p.signCount, user: p.user }) : Option.none()
+        }),
+      signInWithPasskey: (credentialId, signCount) =>
+        Effect.sync(() => {
+          const now = Date.now()
+          sweep(now)
+          const p = passkeys.get(credentialId)
+          if (!p || !countsUp(p.signCount, signCount)) return Option.none()
+          passkeys.set(credentialId, { ...p, signCount, passkey: { ...p.passkey, lastUsedAt: new Date(now).toISOString() } })
+          return Option.some(startSession(p.user.email, now))
+        }),
       deleteAccount: (user) =>
         Effect.sync(() => {
           usersByEmail.delete(user.email)
@@ -343,6 +420,8 @@ export class Accounts extends Context.Service<Accounts, AccountsShape>()("pocket
           settingsByUser.delete(user.userId)
           for (const [k, v] of sessions) if (v.user.userId === user.userId || v.ghostBy?.userId === user.userId) sessions.delete(k)
           for (const [k, t] of accessTokens) if (t.userId === user.userId) accessTokens.delete(k)
+          for (const [k, p] of passkeys) if (p.user.userId === user.userId) passkeys.delete(k)
+          for (const [k, c] of challenges) if (c.userId === user.userId) challenges.delete(k)
           for (const [k, l] of links) if (l.email === user.email) links.delete(k)
           for (const [k, i] of invites) if (i.email === user.email) invites.delete(k)
         }),
