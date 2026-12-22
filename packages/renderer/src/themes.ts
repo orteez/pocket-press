@@ -116,6 +116,14 @@ h2.section{font-size:var(--h3);margin:2rem 0 1rem}
 .empty{color:var(--c-muted)}
 .pager{display:flex;justify-content:space-between;gap:1rem;margin:2rem 0 0;font:.9rem var(--f-heading);color:var(--c-muted)}
 .pager a{color:var(--c-accent)}
+.subscribe{margin:3rem 0 0;padding-top:1.25rem;border-top:1px solid var(--c-line);font-family:var(--f-heading)}
+.subscribe label{display:block;font-weight:650;margin-bottom:.5rem}
+.subscribe div{display:flex;flex-wrap:wrap;gap:.5rem}
+.subscribe input,.subscribe button{font:inherit;font-size:1rem;min-height:44px;padding:.5rem .8rem;border-radius:10px}
+.subscribe input{flex:1;min-width:12rem;border:1px solid var(--c-line);background:transparent;color:inherit}
+.subscribe button{border:0;background:var(--c-accent);color:var(--c-bg);font-weight:650}
+.subscribe .hp{position:absolute;left:-9999px}
+.subscribe p{margin:.5rem 0 0;font-size:.8rem;color:var(--c-muted)}
 .foot{margin-top:4rem;padding-top:1rem;border-top:1px solid var(--c-line);font:.8rem var(--f-heading);color:var(--c-muted)}
 .foot a{color:inherit}
 `

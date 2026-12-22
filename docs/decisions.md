@@ -30,7 +30,8 @@ Short records of choices made while building, newest last. Open questions for th
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions (all 2026-12-22) | Editor's read and suggestions built; quota and ceiling are placeholders |
 | Account email | AI writing help and account email (2026-12-22), then Postmark mailer, then Invitations, account notices and bounces (all 2026-12-22) | Built; sending domain open |
-| AI quota and price, images, custom domains, email subscribers, billing, native apps | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
+| Email subscribers | Email subscribers, step 1 (2026-12-22) | Sign-up, confirmation, list, export and unsubscribe built; sending, its postal address and provider stream are not |
+| AI quota and price, images, custom domains, billing, native apps | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
 - **pnpm workspaces**, no Turborepo/Nx yet. Packages export TypeScript source directly (`"exports": "./src/index.ts"`); no build step for internal packages until a server app needs one.
@@ -463,3 +464,22 @@ Step 2 of [`adr/0001`](adr/0001-ai-writing-help.md), with `POST /api/ai/suggest`
 - **Prompt caching:** instructions and post first, marked for five minutes, the chosen block and request after. It isn't used for Editor's read, since a post is rarely read twice unchanged within five minutes and a cache write costs a quarter more.
 - **Low effort**, as the ADR starts with. No paid call was made, so quality, cost and cache hits with the real model are unmeasured, and the blind test the ADR wants before shipping hasn't been run.
 - **Left out:** our own day-long answer cache, counting which suggestions are kept, voice matching, phrases, titles, `/api/ai/fix`.
+
+## 2026-12-22: Email subscribers, step 1
+
+**The owner accepted [ADR 0006](adr/0006-email-subscribers.md)'s recommendations:** anyone can collect addresses and export them, sending will be paid, and newsletters will go through a separate Postmark broadcast stream. The postal address each newsletter must carry is **not decided**; it only matters for sending. Step 1 is built: the form, confirmation, the list, export and unsubscribe. Nothing is sent to subscribers yet.
+
+Chosen while building, for the owner to change if wrong:
+
+- **The form is at the end of every post**, on every blog, with no setting to turn it off. It says "Join the email list" and promises no posts, since none are sent yet. Without an email service there is no form and the address answers 404, because nothing could be confirmed; test mode shows none.
+- **A plain form post to the blog itself** (`/subscribe` on a subdomain, else `/@handle/subscribe`). Only pages with the form have `form-action 'self'`; the rest keep `'none'`. A post from another site's page is refused.
+- **Confirmation goes through the account mailer**, on the `outbound` stream. It names the blog by its address only: anyone can have it sent to anyone, so none of the writer's words are in it. A reader who reports it as spam also stops account notices to that address, and Postmark stops sign-in links to it until its support lifts the block. A separate stream would avoid that and needs a setting; not done.
+- **Limits** (`SUBSCRIBE_LIMITS`): 5 per client, 30 per blog and 100 for the server in 15 minutes, 1,000 a day for the server; one email per address per blog in 15 minutes, three per address a day across blogs. Past an address's own limit the answer is the same and nothing is sent. They are constants, kept in each server's memory. The daily ceiling also bounds what a flood can cost at Postmark.
+- **The answer never depends on the list.** New, waiting and subscribed addresses get the same page, and saving and mailing happen after it.
+- **Links open a page with a button**, because mail scanners open links. `POST /unsubscribe` also works with no page at all, ready for the one-click header when sending is built.
+- **What's kept:** unconfirmed addresses for 7 days, never shown to the writer. Unsubscribed ones stay, marked, so the writer's export says so; the reader can delete the address altogether. Up to 10,000 addresses a blog. Addresses that bounced or complained aren't saved.
+- **The unsubscribe token is stored as it is**, unlike every other token: each email sent later has to carry it, and all it can do is take that address off. The confirmation token is stored hashed.
+- **Addresses must be plain ASCII** and start with a letter, digit or underscore, so one can't be two recipients or a spreadsheet formula. This turns away some valid but rare addresses.
+- **With the account:** the download has the writer's confirmed list, the count waiting, and the lists the account's own address is on. Deleting erases the writer's list and takes that address off other blogs' lists. The zip export has `subscribers.csv` when the server can be reached, and says so when it can't.
+- **Left out:** a writer removing one address, import, the plan check, and everything in the ADR's steps 2 and 3.
+

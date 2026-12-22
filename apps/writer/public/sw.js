@@ -88,6 +88,8 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/oauth/") || url.pathname.startsWith("/.well-known/")) return
   // The legal pages and the report form are the server's too.
   if (url.pathname === "/terms" || url.pathname === "/privacy" || url.pathname === "/report") return
+  // As are the pages a blog's subscription emails open.
+  if (url.pathname.startsWith("/subscribe/") || url.pathname === "/unsubscribe") return
 
   if (request.mode === "navigate") {
     event.respondWith(navigate(event))

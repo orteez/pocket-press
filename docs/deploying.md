@@ -151,6 +151,14 @@ An address with a permanent bounce gets no more invitations or notices until som
 
 Without the secret everything else works, but an address that bounced once stays blocked at Postmark until you reactivate it there. To rotate the secret, change both places; reports refused in between (401) are not sent again.
 
+## Blog email lists
+
+With email configured, every post ends with a form for joining the blog's email list. Readers confirm by email before they're added; the writer sees and exports the list on the Blog screen. There is nothing new to set. Without `POSTMARK_TOKEN` and `MAIL_FROM` there is no form. Nothing sends posts to subscribers yet.
+
+- Confirmations go through the `outbound` stream and count towards the Postmark allowance. Limits, per server: 100 sign-ups in 15 minutes and 1,000 a day, with tighter ones per client, blog and address. They're constants in `apps/api/src/subscribe.ts`.
+- **Behind a proxy, `TRUSTED_PROXY_HOPS` must be right**, or every reader shares one client limit.
+- A reverse proxy or CDN must pass `POST` to `/subscribe` (or `/@<handle>/subscribe`), `/subscribe/confirm` and `/unsubscribe`, and not cache them.
+
 ## Sign in with Google or Apple
 
 Each provider turns on when its settings are present; the sign-in screen then shows its button. Set `PUBLIC_URL` first (the server refuses to start without it): it is the address you register with them. The email link keeps working beside them, and the same verified email is the same account whichever way someone signs in. `SIGN_IN_ALLOWLIST` applies to all of them.
@@ -165,14 +173,14 @@ Keep the client secrets and the key in the host's secret store, never in the rep
 
 ## Blogs
 
-Published posts are server-rendered HTML with an inline stylesheet and no JavaScript, about 10 KB a page.
+Published posts are server-rendered HTML with an inline stylesheet and no JavaScript, about 10 KB a page. With email configured each post ends with a sign-up form (see "Blog email lists").
 
 - **Without `BLOG_DOMAIN`**, a blog lives at `https://<your server>/@<handle>`, with posts at `/@<handle>/<slug>`, tag pages at `/@<handle>/tags/<tag>` and an RSS feed at `/@<handle>/feed.xml`. Nothing to set up. A post's id in the feed is fixed, so feed readers don't show it again when the handle or domain changes.
-- **With `BLOG_DOMAIN`**, the same pages are at `https://<handle>.<BLOG_DOMAIN>/`, `/<slug>`, `/tags/<tag>` and `/feed.xml`, and the `/@<handle>` addresses redirect there (301). Requests to a blog subdomain only ever get blog pages: the writer app and `/api` aren't reachable there, and the session cookie (set without a `Domain`) is never sent to blogs. Use a domain separate from the writer's, or at least don't set cookies on the parent domain.
+- **With `BLOG_DOMAIN`**, the same pages are at `https://<handle>.<BLOG_DOMAIN>/`, `/<slug>`, `/tags/<tag>` and `/feed.xml`, and the `/@<handle>` addresses redirect there (301). Requests to a blog subdomain only ever get blog pages (and take one `POST`, the sign-up form): the writer app and `/api` aren't reachable there, and the session cookie (set without a `Domain`) is never sent to blogs. Use a domain separate from the writer's, or at least don't set cookies on the parent domain.
 - **Reserved addresses.** Two tiers. *Infrastructure* names (`www`, `api`, `app`, `mail`, `ns1`, `vpn`, `auth`, `oauth`, `settings`, `postmaster`, …) can't be claimed by anyone and never route to a blog. *Official* names (`docs`, `blog`, `help`, `status`, `changelog`, `releases`, `privacy`, `legal`, `info`, …) can only be taken by a writer listed in `ADMIN_EMAILS`. The server also refuses the label the app itself is served on (e.g. `app` when `PUBLIC_URL` is `https://app.<BLOG_DOMAIN>`), so a blog can't shadow the app. The lists are `INFRASTRUCTURE_HANDLES` and `OFFICIAL_HANDLES` in `packages/schema/src/publishing.ts`. A blog that already holds a name keeps it if the list later grows.
 - **A `docs` blog for release notes.** Sign in as an admin, open Blog, and set the address to `docs`. It serves at `docs.<BLOG_DOMAIN>`. Each writer has one blog, so use an admin account that doesn't also need a personal one (or invite a second account). With wildcard DNS and TLS for `*.<BLOG_DOMAIN>` nothing else is needed; otherwise add `docs.<BLOG_DOMAIN>` as a custom domain on the service.
 - Pages send `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=600` and an `ETag`: a CDN in front may cache each page for a minute, browsers revalidate with cheap `304`s, and a republished post shows within about a minute without purging anything. Cache by host and path.
-- Pages send a strict `Content-Security-Policy` (no scripts; only the page's own stylesheet, by hash) and `X-Content-Type-Options: nosniff`.
+- Pages send a strict `Content-Security-Policy` (no scripts; only the page's own stylesheet, by hash; forms only on a post, and only to the blog itself) and `X-Content-Type-Options: nosniff`.
 - In test mode blogs are in memory too: a restart takes every blog offline until its writer sets it up and publishes again.
 
 ## MCP

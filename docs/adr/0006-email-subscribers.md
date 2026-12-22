@@ -1,6 +1,6 @@
 # 0006: Email subscribers
 
-- **Status:** Proposed, 2026-12-22
+- **Status:** Accepted in part, 2026-12-22: free to collect and export, paid to send (question 1), a Postmark broadcast stream (question 3). Step 1 is built. The postal address (question 2) is open. See "Email subscribers, step 1 (2026-12-22)" in [`../decisions.md`](../decisions.md).
 - **Needs:** [0003](0003-email.md) first. README §2.6.
 
 ## Questions for the owner

@@ -99,7 +99,10 @@ export const AccountScreen = ({ memberSinceIso, ai, onInvites, onReports, onUser
       const now = new Date()
       const day = now.toISOString().slice(0, 10)
       if (format === "zip") {
-        download(`pocketpress-${day}.zip`, "application/zip", zip(exportFiles(posts, await recallLook(store), now), now))
+        // The email list lives only on the server. Offline, the rest still exports, and says what's missing.
+        const list = await api.listSubscribers(8_000).catch(() => null)
+        download(`pocketpress-${day}.zip`, "application/zip", zip(exportFiles(posts, await recallLook(store), now, list?.subscribers), now))
+        if (!list) setProblem("Exported without your email subscribers: the server couldn't be reached.")
       } else if (format === "json") {
         download(`pocketpress-${day}.json`, "application/json", JSON.stringify(posts.map((r) => ({
           postId: r.postId, title: r.title, tags: r.tags ?? [], archived: r.archived ?? false, updatedAt: r.updatedAt,
