@@ -7,6 +7,7 @@ PocketPress has the pieces a service needs so it doesn't get its operator in tro
 - Terms of Service and Privacy Policy pages (`/terms`, `/privacy`), as **drafts**.
 - Account deletion and a full data download, both in Account.
 - A "Report" link in every blog's footer, a report form (`/report`), and an admin screen (Account, then Reports) to take a blog down or put it back.
+- Readers joining a blog's email list confirm by email and can leave or delete their address; the Privacy page says so.
 - A "By continuing you agree" line with links on the sign-in page.
 
 ## To do before inviting anyone

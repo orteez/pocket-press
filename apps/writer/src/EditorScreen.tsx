@@ -1,5 +1,5 @@
 import { docToBlocks, blocksToDoc, isKeptType, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
-import { DEFAULT_THEME, excerptOf, MAX_TITLE_LENGTH, sameTags, type Block, type ThemeId } from "@pocketpress/schema"
+import { DEFAULT_THEME, excerptOf, MAX_TITLE_LENGTH, sameTags, type Block, type ThemeId, type Tweaks } from "@pocketpress/schema"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
@@ -9,6 +9,7 @@ import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
 import { api } from "./api.ts"
 import { BlockPicker, type BlockKind } from "./BlockPicker.tsx"
 import { EditorsRead } from "./EditorsRead.tsx"
+import { FixMistakes } from "./FixMistakes.tsx"
 import { isQuotaError, postProblem } from "./local/resilience.ts"
 import { hasUnsyncedChanges, sameBlocks, type PostRecord } from "./local/store.ts"
 import { Preview } from "./Preview.tsx"
@@ -30,6 +31,7 @@ type SheetState =
   | { kind: "publish" }
   | { kind: "read"; blocks: ReadonlyArray<Block> }
   | { kind: "suggest"; blockId: string }
+  | { kind: "fix"; blockId: string }
   | { kind: "link" }
 
 const kindGlyph: Record<BlockKind, string> = { paragraph: "¶", h2: "H2", h3: "H3", quote: "❝", bullets: "•", numbers: "1." }
@@ -125,6 +127,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
   /** Theme the preview shows: the post's own, else the blog's, once known. */
   const [theme, setTheme] = useState<{ id: ThemeId; chosen: boolean }>({ id: DEFAULT_THEME, chosen: false })
   const [blogTitle, setBlogTitle] = useState("Your blog")
+  const [tweaks, setTweaks] = useState<Tweaks>()
   const titleRef = useRef(title)
   const titleEl = useRef<HTMLTextAreaElement>(null)
   const setTitle = (t: string) => {
@@ -366,7 +369,10 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
   const loadTheme = async () => {
     try {
       const [blog, published] = await Promise.all([api.getBlog(), api.listPublished()])
-      if (blog) setBlogTitle(blog.title)
+      if (blog) {
+        setBlogTitle(blog.title)
+        setTweaks(blog.tweaks)
+      }
       const own = published.find((p) => p.postId === postId)?.themeId ?? null
       setTheme((t) => (t.chosen ? t : { id: own ?? blog?.themeId ?? DEFAULT_THEME, chosen: false }))
     } catch {
@@ -417,7 +423,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
 
       <main className="page editor-scroll">
         {preview ? (
-          <Preview title={title} tags={tags} blocks={saved} themeId={theme.id} blogTitle={blogTitle}
+          <Preview title={title} tags={tags} blocks={saved} themeId={theme.id} blogTitle={blogTitle} tweaks={tweaks}
             onTheme={(id) => setTheme({ id, chosen: true })} />
         ) : (
           <>
@@ -512,6 +518,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
             onPublished={(p, blog) => {
               if (p) success()
               setBlogTitle(blog.title)
+              setTweaks(blog.tweaks)
               if (p) setTheme({ id: p.themeId ?? blog.themeId, chosen: false })
             }} />
         )}
@@ -521,10 +528,14 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
       </Sheet>
       <Sheet open={sheet.kind === "variants"} onClose={close} title={sheet.kind === "variants" && sheet.limit ? "Too many versions" : "Versions"}>
         {sheet.kind === "variants" && <VariantSheet editor={editor} blockId={sheet.blockId} limit={sheet.limit} onDone={close}
-          onSuggest={aiHelp ? () => openSheet({ kind: "suggest", blockId: sheet.blockId }) : undefined} />}
+          onSuggest={aiHelp ? () => openSheet({ kind: "suggest", blockId: sheet.blockId }) : undefined}
+          onFix={aiHelp ? () => openSheet({ kind: "fix", blockId: sheet.blockId }) : undefined} />}
       </Sheet>
       <Sheet open={sheet.kind === "suggest"} onClose={close} title="Suggest wording">
         {sheet.kind === "suggest" && <SuggestWording editor={editor} postId={postId} title={title} blockId={sheet.blockId} onDone={close} />}
+      </Sheet>
+      <Sheet open={sheet.kind === "fix"} onClose={close} title="Fix mistakes">
+        {sheet.kind === "fix" && <FixMistakes editor={editor} postId={postId} blockId={sheet.blockId} onDone={close} />}
       </Sheet>
     </div>
   )

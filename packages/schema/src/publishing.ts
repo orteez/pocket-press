@@ -58,11 +58,26 @@ export const Handle = Schema.String.check(
   )
 )
 
+/** An accent colour as `#rrggbb`. Nothing else, because it goes into the blog's stylesheet. */
+export const ACCENT_PATTERN = /^#[0-9a-fA-F]{6}$/
+
+/**
+ * A blog's changes to its theme (docs/adr/0012). Only the accent colour, which is free; the paid
+ * tweaks aren't built, and unknown ones are dropped.
+ */
+export const Tweaks = Schema.Struct({
+  /** Left out: the theme's own. A theme it can't be read on gets a lighter or darker shade. */
+  accent: Schema.optional(Schema.String.check(Schema.isPattern(ACCENT_PATTERN)))
+})
+export type Tweaks = typeof Tweaks.Type
+
 export const BlogSettings = Schema.Struct({
   handle: Handle,
   title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
   description: Schema.String.check(Schema.isMaxLength(280)),
-  themeId: ThemeId
+  themeId: ThemeId,
+  /** Left out when saving: unchanged, so an app that doesn't know tweaks keeps them. `{}` clears. */
+  tweaks: Schema.optional(Tweaks)
 })
 export type BlogSettings = typeof BlogSettings.Type
 

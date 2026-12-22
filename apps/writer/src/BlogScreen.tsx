@@ -5,6 +5,7 @@ import { api } from "./api.ts"
 import { BlogForm } from "./BlogForm.tsx"
 import { BlogInfo } from "./BlogInfo.tsx"
 import { SeriesManager } from "./SeriesManager.tsx"
+import { Subscribers } from "./Subscribers.tsx"
 
 type Load = { kind: "loading" } | { kind: "offline" } | { kind: "ready"; blog: Blog | null }
 
@@ -49,6 +50,7 @@ export const BlogScreen = ({ onBack, onReaders }: { onBack: () => void; onReader
               }} />
             {saved && <p className="notice" role="status">Saved.</p>}
             {load.blog && <SeriesManager />}
+            {load.blog && <Subscribers />}
             {load.blog && <button type="button" className="secondary-btn readers-link" onClick={onReaders}>Reader counts</button>}
           </>
         )}

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { themeCss } from "@pocketpress/renderer"
+import { readableAccent, themeCss } from "@pocketpress/renderer"
 import type { Block, BlockType, TextRun } from "@pocketpress/schema"
 import { describe, expect, it } from "vitest"
 import { exportFiles, fileStem } from "../src/export/archive.ts"
@@ -136,6 +136,16 @@ describe("a full export", () => {
         { postId: "p2", title: "Two", tags: [], archived: false, updatedAt: t, publishedAt: "2026-01-05T00:00:00.000Z", theme: "plain", markdown: "posts/two.md", html: "posts/two.html" }
       ]
     })
+  })
+
+  it("carries the blog's accent colour into the theme and every post", () => {
+    const tweaks = { accent: "#1d4ed8" }
+    const look = { blog: { handle: "amy", title: "Notes", description: "", themeId: "night" as const, tweaks, url: "https://amy.example" }, posts: {} }
+    const files = exportFiles([post("p1", "One")], look, at)
+    const used = readableAccent("night", tweaks.accent)
+    expect(read(files, "theme/theme.css")).toBe(themeCss("night", tweaks))
+    expect(read(files, "posts/one.html")).toContain(`--c-accent:${used}`)
+    expect(JSON.parse(read(files, "theme/tokens.json"))).toMatchObject({ tokens: { colors: { accent: used } }, tweaks })
   })
 
   it("still hands over a damaged post, as data", () => {

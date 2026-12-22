@@ -11,6 +11,10 @@ import { hostName, isInternalHost, requestHost } from "./hosts.ts"
 import { Moderation } from "./Moderation.ts"
 import { BlogCache, blogCacheOptions } from "./BlogCache.ts"
 import { Publishing, type Published, type SeriesRecord } from "./Publishing.ts"
+import { Mailer } from "./Mailer.ts"
+import { MailStore } from "./MailStore.ts"
+import { signUp } from "./subscribe.ts"
+import { Subscribers } from "./Subscribers.ts"
 import { looksLikeBot, sourceOf, ViewCounter } from "./Views.ts"
 
 /**
@@ -121,18 +125,19 @@ interface Rendered {
   readonly postId?: string
 }
 
-const cspFor = new Map<ThemeId, string>()
-const cspOf = (themeId: ThemeId) => {
-  let v = cspFor.get(themeId)
-  if (!v) {
-    // No scripts at all; only this page's own stylesheet.
-    v = `default-src 'none'; style-src 'sha256-${sha256(themeCss(themeId))}'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
-    cspFor.set(themeId, v)
-  }
-  return v
+/** The theme a page was drawn with, and the blog's tweaks to it. */
+interface Look {
+  readonly themeId: ThemeId
+  readonly tweaks: BlogSettings["tweaks"]
 }
 
-const render = (body: string, o: { contentType: string; status?: number; themeId?: ThemeId }): Rendered => {
+// No scripts at all; only this page's own stylesheet. Hashed from the stylesheet itself, so one
+// blog's colours can never put another's hash on a page.
+// `form`: the page has the sign-up form, which may post only to the blog it's on.
+const cspOf = ({ themeId, tweaks }: Look, form = false) =>
+  `default-src 'none'; style-src 'sha256-${sha256(themeCss(themeId, tweaks))}'; img-src 'self' https: data:; base-uri 'none'; form-action ${form ? "'self'" : "'none'"}; frame-ancestors 'none'`
+
+const render = (body: string, o: { contentType: string; status?: number; look?: Look; form?: boolean }): Rendered => {
   const buf = Buffer.from(body, "utf8")
   const etag = `W/"${createHash("sha1").update(buf).digest("base64url")}"`
   const headers: Record<string, string> = {
@@ -141,7 +146,7 @@ const render = (body: string, o: { contentType: string; status?: number; themeId
     "x-content-type-options": "nosniff",
     "referrer-policy": "strict-origin-when-cross-origin"
   }
-  if (o.themeId) headers["content-security-policy"] = cspOf(o.themeId)
+  if (o.look) headers["content-security-policy"] = cspOf(o.look, o.form)
   return { status: o.status ?? 200, contentType: o.contentType, body: buf, headers, etag }
 }
 
@@ -267,6 +272,8 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const address = yield* BlogAddress
   const moderation = yield* Moderation
   const cache = cacheFor(publishing)
+  /** Readers can only join a list when the confirmation can be emailed to them. */
+  const listOpen = (yield* Mailer).kind === "email"
   const handleStamp = publishing.stamp(`h:${handle}`)
   const identity = yield* cache.through(
     `i:${handle}`, handleStamp,
@@ -284,15 +291,16 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const stamp = handleStamp + publishing.stamp(`u:${userId}`)
   const origin = { url: address.urlFor(handle, request), app: address.appUrl(request) }
   const theme = settings.themeId
+  const look = (themeId: ThemeId): Look => ({ themeId, tweaks: settings.tweaks })
   const blogFor = (canonical: string): BlogInfo => ({
-    title: settings.title, description: settings.description, url: origin.url,
+    title: settings.title, description: settings.description, url: origin.url, tweaks: settings.tweaks,
     reportUrl: `${origin.app}/report?blog=${encodeURIComponent(handle)}${canonical === "/" ? "" : `&page=${encodeURIComponent(canonical.slice(1))}`}`
   })
   /** One page, kept under a key made from what it is (never from the raw path), so odd spellings of an address share one entry. */
   const page = (key: string, canonical: string, make: Effect.Effect<Rendered>) =>
     cache.through(`p:${userId}|${origin.url}|${origin.app}|${key}`, stamp, renderGate.run(make), (r) => (r ? r.body.length : 0) + 600)
   const notFoundPage = page("404", "/", Effect.sync(() =>
-    render(renderNotFoundPage({ themeId: theme, blog: blogFor("/") }), { contentType: HTML, status: 404, themeId: theme })))
+    render(renderNotFoundPage({ themeId: theme, blog: blogFor("/") }), { contentType: HTML, status: 404, look: look(theme) })))
   const page404 = () => Effect.map(notFoundPage, (r) => respond(request, r))
   const digest = cache.through(
     `d:${userId}`, stamp,
@@ -357,7 +365,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
     return respond(request, yield* page(keyOf("home"), "/", Effect.sync(() => {
       // A series with nothing live isn't shown.
       const series = d.series.flatMap((s) => (s.parts.length > 0 ? [{ title: s.record.title, slug: s.record.slug, description: s.record.description, postCount: s.parts.length }] : []))
-      return render(renderIndexPage({ themeId: theme, blog: blogFor("/"), posts: shown.items.map(entry), series, pager: shown.pager }), { contentType: HTML, themeId: theme })
+      return render(renderIndexPage({ themeId: theme, blog: blogFor("/"), posts: shown.items.map(entry), series, pager: shown.pager }), { contentType: HTML, look: look(theme) })
     })))
   }
 
@@ -370,7 +378,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
     const shown = paginate(found.posts, pageNo, (n) => (n === 1 ? l.tag(found.name) : `${l.tag(found.name)}/page/${n}`))
     if (!shown) return yield* page404()
     return respond(request, yield* page(keyOf(`tag:${tagSlug(head[1]!)}`), canonical, Effect.sync(() =>
-      render(renderIndexPage({ themeId: theme, blog: blogFor(canonical), posts: shown.items.map(entry), tag: found.name, pager: shown.pager }), { contentType: HTML, themeId: theme }))))
+      render(renderIndexPage({ themeId: theme, blog: blogFor(canonical), posts: shown.items.map(entry), tag: found.name, pager: shown.pager }), { contentType: HTML, look: look(theme) }))))
   }
 
   if (head.length === 2 && head[0] === "series") {
@@ -382,7 +390,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
     const shown = paginate(found.parts, pageNo, (n) => (n === 1 ? l.series(found.record.slug) : `${l.series(found.record.slug)}/page/${n}`))
     if (!shown) return yield* page404()
     return respond(request, yield* page(keyOf(`series:${found.record.slug}`), canonical, Effect.sync(() =>
-      render(renderSeriesPage({ themeId: theme, blog: blogFor(canonical), series: found.record, posts: shown.items.map(entry), pager: shown.pager }), { contentType: HTML, themeId: theme }))))
+      render(renderSeriesPage({ themeId: theme, blog: blogFor(canonical), series: found.record, posts: shown.items.map(entry), pager: shown.pager }), { contentType: HTML, look: look(theme) }))))
   }
 
   if (!paged && segments.length === 1) {
@@ -407,9 +415,11 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
       const html = renderPostPage({
         themeId, blog: blogFor(canonical),
         post: { title: pub.title, slug: pub.slug, tags: pub.tags, blocks: revision.blocks, publishedAt: pub.publishedAt, updatedAt: pub.updatedAt },
-        ...(place ? { series: place } : {})
+        ...(place ? { series: place } : {}),
+        // A path, not an address: it stays on whichever host and scheme the reader came in on.
+        ...(listOpen ? { subscribe: { action: address.subdomains ? "/subscribe" : `/@${handle}/subscribe`, privacyUrl: `${origin.app}/privacy` } } : {})
       })
-      return { ...render(html, { contentType: HTML, themeId }), postId: pub.postId }
+      return { ...render(html, { contentType: HTML, look: look(themeId), form: listOpen }), postId: pub.postId }
     }))
     if (!rendered) return yield* page404()
     if (rendered.postId) yield* countView(request, userId, rendered.postId, origin.url)
@@ -422,6 +432,18 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
 /** Rendering a page blocks the event loop for as long as the post is long. Cache hits skip this; misses go a few at a time, and the rest wait briefly or get a 503 and Retry-After. */
 const renderGate = makeGate(4, 40, "page views")
 export const serveBlog = (handle: string, rest: string) => renderBlog(handle, rest)
+
+type BlogServices = Publishing | BlogAddress | Moderation | Mailer | MailStore | Subscribers | ViewCounter
+const takeSignUp = (handle: string) => signUp(handle, (look) => cspOf(look))
+
+/** `POST /@handle/subscribe`, for blogs without their own subdomain. */
+const PathSignUp = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const address = yield* BlogAddress
+  const handle = /^\/@([^/]+)\/subscribe$/.exec(URL.parse(request.url, "http://x")?.pathname ?? "")?.[1]?.toLowerCase()
+  if (!handle || !isServableHandle(handle) || address.subdomains) return notFound(request)
+  return yield* takeSignUp(handle)
+})
 
 /** `/@handle/...` on this server. With blog subdomains it redirects there instead. */
 const PathRoute = Effect.gen(function* () {
@@ -448,7 +470,7 @@ const PathRoute = Effect.gen(function* () {
 const HostMiddleware = HttpRouter.middleware(
   Effect.gen(function* () {
     const address = yield* BlogAddress
-    const context = yield* Effect.context<Publishing | BlogAddress | Moderation | ViewCounter>()
+    const context = yield* Effect.context<BlogServices>()
     return (httpEffect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
@@ -456,6 +478,8 @@ const HostMiddleware = HttpRouter.middleware(
         const handle = address.handleFromHost(host)
         const pathname = URL.parse(request.url, "http://x")?.pathname ?? "/"
         if (handle === undefined) return address.isUnknownHost(host) && pathname !== "/healthz" ? unknownHost : yield* httpEffect
+        // The one thing a reader may send a blog.
+        if (request.method === "POST" && pathname === "/subscribe") return yield* takeSignUp(handle).pipe(Effect.provideContext(context))
         if (request.method !== "GET" && request.method !== "HEAD") {
           return HttpServerResponse.text("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } })
         }
@@ -465,12 +489,13 @@ const HostMiddleware = HttpRouter.middleware(
   { global: true }
 )
 
-/** Public blog pages. Needs Publishing, BlogAddress, Moderation and a ViewCounter. */
+/** Public blog pages and their sign-up form. Needs Publishing, BlogAddress, Moderation, Subscribers, MailStore and a Mailer. */
 export const BlogRoutes = Layer.mergeAll(
   HttpRouter.use(Effect.fnUntraced(function* (router) {
     // Route handlers run per request; give them the services as they are now.
-    const context = yield* Effect.context<Publishing | BlogAddress | Moderation | ViewCounter>()
+    const context = yield* Effect.context<BlogServices>()
     const handler = PathRoute.pipe(Effect.provideContext(context))
+    yield* router.add("POST", "/@:handle/subscribe", PathSignUp.pipe(Effect.provideContext(context)))
     yield* router.add("GET", "/@:handle", handler)
     yield* router.add("GET", "/@:handle/*", handler)
   })),

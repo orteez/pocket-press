@@ -33,7 +33,7 @@ export const worstCaseMicroUsd = (chars: number): number => Math.ceil(chars * PR
 
 export interface AiPrompt {
   /** What the prompt is for: the log line says it, and the fake answers by it. */
-  readonly kind: "read" | "suggest"
+  readonly kind: "read" | "suggest" | "fix"
   readonly effort: "low" | "medium"
   readonly system: string
   /**
@@ -46,7 +46,7 @@ export interface AiPrompt {
   readonly schema: Record<string, unknown>
   /** The same blocks as in the text above, for the fake to quote from. The real model only sees the text. */
   readonly blocks: ReadonlyArray<ReadBlock & { readonly ref: string }>
-  /** The block to reword, for suggestions. */
+  /** The block to reword or fix. */
   readonly target?: ReadBlock
 }
 
@@ -137,8 +137,23 @@ const fakeSuggestions = (text: string) => {
   ]
 }
 
+/** The slips the fake knows, and one change to a number, which the checks must drop. */
+const FAKE_SLIPS: ReadonlyArray<readonly [RegExp, string, string]> = [
+  [/\bteh \S+/, "the", "Spelling"],
+  [/\bdont \S+/, "don't", "Missing apostrophe"],
+  [/\brecieve\S*/, "receive", "Spelling"],
+  [/\ba apple\S*/, "an", "Article"]
+]
+const fakeFixes = (text: string) => [
+  ...FAKE_SLIPS.flatMap(([pattern, right, why]) => {
+    const find = pattern.exec(text)?.[0]
+    return find ? [{ find, replace: find.replace(/^(teh|dont|recieve|a)/, right), why }] : []
+  }),
+  ...[...text.matchAll(/\d+/g)].slice(0, 1).map((m) => ({ find: m[0], replace: `${m[0]}0`, why: "Number" }))
+]
+
 /**
- * No network and no cost: notes and suggestions made from the post's own words. Words in the post steer it, so
+ * No network and no cost: notes, fixes and suggestions made from the post's own words. Words in the post steer it, so
  * every failure can be seen on a phone: [fake:slow], [fake:down], [fake:refusal], [fake:nothing].
  */
 export const fakeAi: AiShape = {
@@ -148,7 +163,7 @@ export const fakeAi: AiShape = {
     const all = prompt.blocks.map((b) => b.text).join("\n")
     const answer = (stopReason: string, items: ReadonlyArray<unknown>): AiAnswer => ({
       stopReason,
-      text: JSON.stringify({ [prompt.kind === "read" ? "notes" : "suggestions"]: items }),
+      text: JSON.stringify({ [{ read: "notes", suggest: "suggestions", fix: "fixes" }[prompt.kind]]: items }),
       usage: { inputTokens: Math.ceil((prompt.user.length + (prompt.shared?.length ?? 0)) / 4), outputTokens: 200, cacheReadTokens: 0, cacheWriteTokens: 0 }
     })
     const words = (text: string) => text.split(/\s+/).slice(0, 5).join(" ")
@@ -162,7 +177,8 @@ export const fakeAi: AiShape = {
     if (all.includes("[fake:down]")) return Effect.fail(new AiProviderError({ reason: "unavailable", status: 529 }))
     if (all.includes("[fake:refusal]")) return Effect.succeed(answer("refusal", []))
     if (all.includes("[fake:nothing]")) return Effect.succeed(answer("end_turn", []))
-    const done = Effect.succeed(answer("end_turn", prompt.target ? fakeSuggestions(prompt.target.text) : notes))
+    const target = prompt.target?.text ?? ""
+    const done = Effect.succeed(answer("end_turn", prompt.kind === "read" ? notes : prompt.kind === "fix" ? fakeFixes(target) : fakeSuggestions(target)))
     return all.includes("[fake:slow]") ? Effect.andThen(Effect.sleep("20 seconds"), done) : done
   }
 }

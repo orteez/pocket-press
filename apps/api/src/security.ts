@@ -15,7 +15,9 @@ import { POSTMARK_WEBHOOK_PATH } from "./postmarkWebhook.ts"
 export const MAX_BODY_BYTES = 8 * 1024 * 1024
 /** Sign-in, report, OAuth and webhook requests are small; strangers get a far smaller limit than signed-in writers syncing posts. */
 export const MAX_PUBLIC_BODY_BYTES = 32 * 1024
-const isPublicForm = (path: string) => path.startsWith("/api/auth/") || path.startsWith("/oauth/") || path === "/report" || path === POSTMARK_WEBHOOK_PATH
+const SUBSCRIPTION_PATH = /^(\/@[^/]+)?\/subscribe(\/confirm)?$|^\/unsubscribe$/
+const isPublicForm = (path: string) =>
+  path.startsWith("/api/auth/") || path.startsWith("/oauth/") || path === "/report" || path === POSTMARK_WEBHOOK_PATH || SUBSCRIPTION_PATH.test(path)
 /**
  * Everything else takes small JSON (a title, an email, a settings form), so it gets a small cap: a
  * multi-megabyte body to /api/auth/link is only ever an attack, and parsing one costs CPU and memory.
@@ -31,7 +33,7 @@ const MAX_IN_FLIGHT = Number(process.env.MAX_IN_FLIGHT) || 400
 const REQUEST_TIMEOUT = "45 seconds"
 /** A model reads and thinks for longer than that: two attempts at the provider fit in this (see Ai.ts). The writer app waits a little longer still. */
 const AI_REQUEST_TIMEOUT = "170 seconds"
-const AI_PATH = /^\/api\/ai\/(read|suggest)$/
+const AI_PATH = /^\/api\/ai\/(read|suggest|fix)$/
 /** A request body must arrive within this long (an 8 MiB sync at 1 Mbit/s takes about a minute). */
 const BODY_TIMEOUT = "90 seconds"
 // Syncs, exports and assistant calls parse and re-encode whole documents, which blocks the event loop for

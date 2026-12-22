@@ -7,6 +7,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
 import { Ai, costMicroUsd, promptChars, worstCaseMicroUsd, type AiPrompt, type AiUsage } from "./Ai.ts"
 import { checkNotes, readPrompt } from "./aiRead.ts"
+import { checkFixes, fixPrompt } from "./aiFix.ts"
 import { checkSuggestions, suggestPrompt } from "./aiSuggest.ts"
 import { AiStore, type Reserved } from "./AiStore.ts"
 import { makeLimiter } from "./rateLimit.ts"
@@ -167,6 +168,15 @@ export const AiHandlers = HttpApiBuilder.group(
           return Effect.succeed(suggestPrompt(payload, target))
         }, (answer) => checkSuggestions(answer, payload))
         return { suggestions: value, remaining }
+      }),
+      fix: ({ payload }) => Effect.gen(function* () {
+        const sent = { title: "", blocks: [{ id: payload.blockId, type: "paragraph" as const, text: payload.text }] }
+        const { value, remaining } = yield* ask(yield* writer, sent, 0, () =>
+          payload.text.trim() === ""
+            ? Effect.fail(new AiNothingToRead({ message: "Write something first." }))
+            : Effect.succeed(fixPrompt(sent.blocks[0]!)),
+        (answer) => checkFixes(answer, payload))
+        return { fixes: value, remaining }
       })
     })
   })

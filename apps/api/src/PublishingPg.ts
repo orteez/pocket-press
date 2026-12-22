@@ -48,8 +48,10 @@ export const publishingPg = Layer.effect(
             const owner = (yield* q("select user_id from blogs where handle = $1", [settings.handle]))[0]?.user_id
             if (owner !== undefined && owner !== userId) return yield* new HandleTaken({ handle: settings.handle })
             // One row per writer: a new handle frees the old one, and the old address stops working.
-            const saved = { ...settings, title: settings.title.trim(), description: settings.description.trim() }
-            const before = (yield* q("select handle from blogs where user_id = $1", [userId]))[0]?.handle as string | undefined
+            const old = (yield* q("select settings from blogs where user_id = $1", [userId]))[0]?.settings as BlogSettings | undefined
+            const before = old?.handle
+            const tweaks = settings.tweaks ?? old?.tweaks
+            const saved = { ...settings, title: settings.title.trim(), description: settings.description.trim(), ...(tweaks ? { tweaks } : {}) }
             yield* q(
               `insert into blogs (user_id, handle, settings) values ($1,$2,$3) on conflict (user_id) do update set handle = $2, settings = $3`,
               [userId, saved.handle, JSON.stringify(saved)]
