@@ -71,13 +71,20 @@ describe("pages", () => {
   })
 
   it("builds a valid-looking RSS feed with full content", () => {
-    const feed = renderFeed({ blog, posts: [post] })
+    const feed = renderFeed({ blog, posts: [{ ...post, postId: "p<1" }] })
     expect(feed).toMatch(/^<\?xml version="1.0"/)
     expect(feed).toContain("<title>Kettle &lt;first&gt;</title>")
-    expect(feed).toContain("<guid isPermaLink=\"true\">https://amy.example.blog/kettle-first</guid>")
+    expect(feed).toContain("<link>https://amy.example.blog/kettle-first</link>")
+    expect(feed).toContain("<guid isPermaLink=\"false\">pocketpress:post:p&lt;1</guid>")
     expect(feed).toContain("<category>tea</category>")
     expect(feed).toContain("&lt;strong&gt;Bold&lt;/strong&gt;")
     expect(feed).toContain("<pubDate>Tue, 01 Dec 2026 09:00:00 GMT</pubDate>")
+  })
+
+  it("keeps a feed id when the post's slug and the blog's address change", () => {
+    const guid = (url: string, slug: string) => /<guid.*<\/guid>/.exec(renderFeed({ blog: { ...blog, url }, posts: [{ ...post, slug, postId: "p1" }] }))![0]
+    expect(guid("https://amy.example.blog", "kettle-first")).toBe(`<guid isPermaLink="false">pocketpress:post:p1</guid>`)
+    expect(guid("https://amy.com", "kettle-second")).toBe(`<guid isPermaLink="false">pocketpress:post:p1</guid>`)
   })
 
   it("keeps theme tokens from breaking out of the stylesheet", () => {
@@ -136,7 +143,7 @@ describe("series", () => {
 
 describe("hardening", () => {
   it("keeps the feed valid XML when text holds control characters or lone surrogates", () => {
-    const xml = renderFeed({ blog, posts: [{ ...post, title: "A\u0008B\ud800C", blocks: [p("x", "x\u0000y\u000bz")] }] })
+    const xml = renderFeed({ blog, posts: [{ ...post, postId: "p1", title: "A\u0008B\ud800C", blocks: [p("x", "x\u0000y\u000bz")] }] })
     // eslint-disable-next-line no-control-regex
     expect(xml).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff]/)
     expect(xml).toContain("<title>ABC</title>")

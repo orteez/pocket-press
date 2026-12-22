@@ -7,6 +7,7 @@ import { Config, Context, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createHash } from "node:crypto"
 import { originOf } from "./auth.ts"
+import { hostName, isInternalHost, requestHost } from "./hosts.ts"
 import { Moderation } from "./Moderation.ts"
 import { BlogCache, blogCacheOptions } from "./BlogCache.ts"
 import { Publishing, type Published, type SeriesRecord } from "./Publishing.ts"
@@ -22,6 +23,10 @@ export interface BlogAddressShape {
   readonly urlFor: (handle: string, request: HttpServerRequest.HttpServerRequest) => string
   /** The handle a request's Host names, when it's a blog subdomain. */
   readonly handleFromHost: (host: string | undefined) => string | undefined
+  /** The app's own host name, from PUBLIC_URL. Undefined when that isn't set: then no host can be called unknown. */
+  readonly appHost: string | undefined
+  /** True when a request's Host is neither the app's, nor a blog's, nor one only our own network can use. */
+  readonly isUnknownHost: (host: string | undefined) => boolean
   /** The subdomain label the app itself is served on under BLOG_DOMAIN (if any); no blog may take it. */
   readonly appHandle: string | undefined
   /** The app's own address, without a trailing slash (for links from public pages back to it). */
@@ -52,36 +57,35 @@ export class BlogAddress extends Context.Service<BlogAddress, BlogAddressShape>(
     Effect.gen(function* () {
       const publicUrl = yield* Config.option(Config.String("PUBLIC_URL"))
       const domain = parseBlogDomain(yield* Config.String("BLOG_DOMAIN").pipe(Config.withDefault("")))
-      const bare = (host: string) => host.replace(/:\d+$/, "")
+      const domainName = hostName(domain?.host)
+      const appHost = Option.isSome(publicUrl) ? hostName(parseBlogDomain(publicUrl.value)?.host) : undefined
+      /** What comes before BLOG_DOMAIN in a host name, whatever the port: behind a proxy it is usually gone. */
+      const labelOf = (name: string | undefined) =>
+        name !== undefined && domainName !== undefined && name.endsWith(`.${domainName}`) ? name.slice(0, -domainName.length - 1) : undefined
       // "app.pocketpress.blog" with BLOG_DOMAIN "pocketpress.blog": the app owns the label "app".
-      const appHandle = (() => {
-        const host = Option.isSome(publicUrl) ? parseBlogDomain(publicUrl.value)?.host : undefined
-        if (!domain || !host) return undefined
-        const label = host.endsWith(`.${domain.host}`) ? host.slice(0, -domain.host.length - 1) : host.endsWith(`.${bare(domain.host)}`) ? host.slice(0, -bare(domain.host).length - 1) : ""
-        return label !== "" && !label.includes(".") ? label : undefined
-      })()
+      const appLabel = labelOf(appHost)
+      const appHandle = appLabel !== undefined && !appLabel.includes(".") ? appLabel : undefined
+      const handleFromHost = (raw: string | undefined) => {
+        const label = labelOf(hostName(raw))
+        // Names the platform's infrastructure uses never get a blog, so "docs" can; the app's own label never does.
+        return label !== undefined && isServableHandle(label) && label !== appHandle ? label : undefined
+      }
       return BlogAddress.of({
+        appHost,
         appHandle,
+        handleFromHost,
+        isUnknownHost: (raw) => {
+          const name = hostName(raw)
+          // No PUBLIC_URL: we can't tell our own address from a stranger's. No Host at all (an HTTP/1.0 probe): it names nobody.
+          if (appHost === undefined || name === undefined) return false
+          return name !== appHost && !isInternalHost(name) && handleFromHost(raw) === undefined
+        },
         appUrl: (request) => originOf(request, publicUrl),
         subdomains: domain !== undefined,
         ownHost: (handle) =>
           domain ? `${handle}.${domain.host}` : Option.isSome(publicUrl) ? parseBlogDomain(publicUrl.value)?.host : undefined,
         urlFor: (handle, request) =>
-          domain ? `${domain.protocol}//${handle}.${domain.host}` : `${originOf(request, publicUrl)}/@${handle}`,
-        handleFromHost: (raw) => {
-          if (!domain || !raw) return undefined
-          const host = raw.split(",")[0]!.trim().toLowerCase()
-          // Behind a proxy the port is usually gone; match with or without it.
-          const suffixes = [`.${domain.host}`, `.${bare(domain.host)}`]
-          for (const s of suffixes) {
-            const h = s.includes(":") ? host : bare(host)
-            if (!h.endsWith(s)) continue
-            const label = h.slice(0, -s.length)
-            // Names the platform's infrastructure uses never get a blog, so "docs" can; the app's own label never does.
-            return isServableHandle(label) && label !== appHandle ? label : undefined
-          }
-          return undefined
-        }
+          domain ? `${domain.protocol}//${handle}.${domain.host}` : `${originOf(request, publicUrl)}/@${handle}`
       })
     })
   )
@@ -147,6 +151,11 @@ const respond = (request: HttpServerRequest.HttpServerRequest, r: Rendered): Htt
 
 const notFound = (request: HttpServerRequest.HttpServerRequest, message = "No blog here.") =>
   HttpServerResponse.text(message, { status: 404, headers: { "cache-control": CACHE_CONTROL, "x-content-type-options": "nosniff" } })
+
+/** Never cached, so an address that starts working works at once. */
+const unknownHost = HttpServerResponse.text("Nothing is served at this address.", {
+  status: 404, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" }
+})
 
 /** What a taken-down blog answers: 410 Gone, uncacheable by search engines. */
 const takenDown = (request: HttpServerRequest.HttpServerRequest) =>
@@ -417,20 +426,23 @@ const PathRoute = Effect.gen(function* () {
 /**
  * Requests to a blog subdomain never reach the writer app or the API: everything on that host
  * is the blog. (The session cookie is set without a Domain, so blogs never see it either.)
+ * Nor does a host that isn't ours, such as a stranger's domain pointed here: it gets a plain 404. Only
+ * the health check answers on any name, because a host's prober uses its own.
  */
-const SubdomainMiddleware = HttpRouter.middleware(
+const HostMiddleware = HttpRouter.middleware(
   Effect.gen(function* () {
     const address = yield* BlogAddress
     const context = yield* Effect.context<Publishing | BlogAddress | Moderation>()
     return (httpEffect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
-        const handle = address.handleFromHost(request.headers["x-forwarded-host"] ?? request.headers.host ?? URL.parse(request.originalUrl)?.host)
-        if (handle === undefined) return yield* httpEffect
+        const host = requestHost(request)
+        const handle = address.handleFromHost(host)
+        const pathname = URL.parse(request.url, "http://x")?.pathname ?? "/"
+        if (handle === undefined) return address.isUnknownHost(host) && pathname !== "/healthz" ? unknownHost : yield* httpEffect
         if (request.method !== "GET" && request.method !== "HEAD") {
           return HttpServerResponse.text("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } })
         }
-        const pathname = URL.parse(request.url, "http://x")?.pathname ?? "/"
         return yield* serveBlog(handle, pathname).pipe(Effect.provideContext(context))
       })
   }),
@@ -446,6 +458,6 @@ export const BlogRoutes = Layer.mergeAll(
     yield* router.add("GET", "/@:handle", handler)
     yield* router.add("GET", "/@:handle/*", handler)
   })),
-  SubdomainMiddleware
+  HostMiddleware
 )
 
