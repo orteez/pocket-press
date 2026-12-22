@@ -16,7 +16,7 @@ One file per part of PocketPress that isn't built yet: what the code already giv
 | [0010](0010-more-than-one-server.md) | Running more than one server | When one isn't enough | Proposed, deferred | Nothing yet |
 | [0011](0011-markdown-import.md) | Markdown import | Any time | Accepted in part | Step 1 is built. Step 2: which blog services matter most |
 | [0012](0012-custom-themes.md) | Theme tweaks and custom CSS | 6 and 8 | Accepted in part (free accent colour built) | Nothing until there is a paid plan |
-| [0013](0013-analytics.md) | Reader counts without cookies | 8 | Proposed | Whether to have them at all |
+| [0013](0013-analytics.md) | Reader counts without cookies | 8 | Accepted, built | Nothing |
 
 ## Suggested order
 
@@ -26,7 +26,7 @@ One file per part of PocketPress that isn't built yet: what the code already giv
 4. **0005, 0006, 0007.** Domains and subscribers are what people would pay for, so billing comes last of the three.
 5. **0008 Apps**, once the web version is what we want in a store.
 
-0009 (what's left of it) and 0011 are small and independent. 0010, the rest of 0012, and 0013 can wait for a reason.
+0009 (what's left of it) and 0011 are small and independent. 0010 and the rest of 0012 can wait for a reason.
 
 ## How one becomes a decision
 

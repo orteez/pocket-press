@@ -25,6 +25,8 @@ export const AccountExport = Schema.Struct({
   passkeys: Schema.Array(Schema.String),
   /** When AI help was allowed, and how much of it was used this month. No text is kept. */
   ai: Schema.optional(Schema.Struct({ allowedAt: Schema.NullOr(Schema.String), readsThisMonth: Schema.Number })),
+  /** Views of your posts by day and source site. Nothing about who read them is kept. */
+  readerCounts: Schema.optional(Schema.Array(Schema.Unknown)),
   /** Set when mail to this address bounced or was reported as spam, so we stopped sending it. */
   emailStopped: Schema.optional(Schema.NullOr(Schema.Struct({ reason: Schema.String, at: Schema.String }))),
   /** The blog's confirmed readers, and how many sign-ups are still unconfirmed. */

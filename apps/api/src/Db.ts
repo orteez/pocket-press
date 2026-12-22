@@ -147,6 +147,14 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   );
   create index subscribers_email on subscribers (email);
   create index subscribers_pending on subscribers (expires_at) where status = 'pending';
+  `,
+  // Reader counts: totals only, nothing about a reader.
+  `
+  create table post_views (
+    owner_id text not null, post_id text not null, day text not null, source text not null, views bigint not null,
+    primary key (owner_id, post_id, day, source)
+  );
+  create index post_views_day on post_views (day);
   `
 ]
 

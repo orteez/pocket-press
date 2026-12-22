@@ -25,6 +25,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Which hosts answer, feed ids | Unknown hosts and feed ids (2026-12-22); Publishing (subdomains) | Current; custom domains themselves aren't built |
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
+| Reader counts (analytics) | Reader counts (2026-12-22) | Built; edge-cached views aren't counted |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
@@ -510,3 +511,19 @@ Chosen while building, for the owner to change if wrong:
 - **Caching:** the CSP hash is made from the page's own stylesheet each time it is rendered, and only the three built-in stylesheets are kept in memory. Saving the blog already discards its cached pages.
 - **Preview and export** use the same renderer call as the public pages. An export's `theme/` has the shade in use, and `tokens.json` and the manifest have the colour chosen.
 - **Dark or light** (`color-scheme`) now comes from the background colour, not from the id `night`.
+
+## 2026-12-22: Reader counts
+The owner accepted [ADR 0013](adr/0013-analytics.md)'s recommendation: **yes, but small and on its own screen, never on the posts list.** The screen is behind "Reader counts" on the Blog screen.
+
+Choices made while building, where the ADR left room or building differed:
+- **Only post pages count.** Home, tag and series pages, the feed, the sitemap, missing pages and HEAD requests don't. A `304` does: it's a returning browser. Prefetches (`Sec-Purpose`) don't.
+- **Bots:** a browser's `User-Agent` must start `Mozilla/` and not name a known kind of bot. Libraries, command-line tools and most feed readers fall out without a long list.
+- **Source:** the `Referer`'s host without `www.`, only for http(s) and only a public name. IP addresses, private hosts and the blog itself count as "direct or unknown". The blocked-domain list counts as "other". It's a short list of trackers, so it won't stop referrer spam; names are plain text, and only the writer sees them.
+- **20 named sites a post a day are the first 20, not the biggest 20.** Keeping the true top 20 would mean tracking every name a stranger makes up. Later ones count as "other".
+- **Write load and storage:** a view only touches memory. Totals are written once a minute and on shutdown, at most 10,000 entries waiting (new ones beyond that are dropped). The screen includes what's waiting, so no setting is needed to see it sooner.
+- **Kept 90 days, screen shows 30**, days in UTC. The ADR didn't say; without a limit the table only grows. The data download has all 90, in exact numbers; the screen rounds over 1,000.
+- **Counts go with the post** (not on unpublish) **and with the account.**
+- **The writer's own visits count**, and the screen says so.
+- **Edge caching:** we took the ADR's first option, count what reaches the server. There's no edge yet. Reading the edge's logs comes with [ADR 0005](adr/0005-custom-domains.md).
+- **Left out:** visitors, places, devices, time on page, charts, an off switch.
+- **Still to confirm:** that nothing here needs a reader's consent, when the Privacy page is reviewed ([legal.md](legal.md)).

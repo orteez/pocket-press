@@ -12,6 +12,7 @@ import { MAX_BLOCK_BYTES, QuotaExceeded } from "./limits.ts"
 import { PublishingApi } from "./publishing.ts"
 import { SubscribersApi } from "./subscribers.ts"
 import { Tags } from "./tags.ts"
+import { StatsApi } from "./stats.ts"
 
 /**
  * Which store the server is using. "memory" is for testing only: everything is lost when
@@ -163,4 +164,4 @@ export class PostsApi extends HttpApiGroup.make("posts")
 {}
 
 /** The writer <-> API contract, shared by server handlers and the typed client. */
-export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(AccountApi).add(PasskeysApi).add(AdminApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).add(SubscribersApi).add(AiApi).add(DevApi).prefix("/api") {}
+export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(AccountApi).add(PasskeysApi).add(AdminApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).add(SubscribersApi).add(StatsApi).add(AiApi).add(DevApi).prefix("/api") {}

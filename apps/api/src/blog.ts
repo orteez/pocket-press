@@ -15,6 +15,7 @@ import { Mailer } from "./Mailer.ts"
 import { MailStore } from "./MailStore.ts"
 import { signUp } from "./subscribe.ts"
 import { Subscribers } from "./Subscribers.ts"
+import { looksLikeBot, sourceOf, ViewCounter } from "./Views.ts"
 
 /**
  * Where blogs live. With BLOG_DOMAIN (e.g. `pocketpress.blog`, or `http://lvh.me:8787` to try it
@@ -120,6 +121,8 @@ interface Rendered {
   readonly body: Buffer
   readonly headers: Readonly<Record<string, string>>
   readonly etag: string
+  /** Set on a post's page: the post a view of it counts for. */
+  readonly postId?: string
 }
 
 /** The theme a page was drawn with, and the blog's tweaks to it. */
@@ -250,6 +253,17 @@ const pageOf = (rest: ReadonlyArray<string>): { page: number; head: ReadonlyArra
   if (!/^[2-9]$|^[1-9][0-9]{1,5}$/.test(n)) return undefined
   return { page: Number(n), head: rest.slice(0, -2) }
 }
+
+/**
+ * Count a reader opening a post, here on the server: pages carry no script, pixel or cookie. A 304
+ * counts, being a returning browser. Views an edge cache answers never reach us, so aren't counted.
+ */
+const countView = Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest, userId: string, postId: string, blogUrl: string) {
+  const headers = request.headers
+  if (request.method !== "GET" || looksLikeBot(headers["user-agent"]) || (headers["sec-purpose"] ?? headers["purpose"])?.includes("prefetch")) return
+  const counter = yield* ViewCounter
+  yield* counter.record(userId, postId, sourceOf(headers["referer"], URL.parse(blogUrl)?.hostname))
+})
 
 /** Render one blog request: `rest` is the path inside the blog ("/", "/slug", "/tags/x", "/feed.xml"). */
 const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
@@ -405,9 +419,11 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
         // A path, not an address: it stays on whichever host and scheme the reader came in on.
         ...(listOpen ? { subscribe: { action: address.subdomains ? "/subscribe" : `/@${handle}/subscribe`, privacyUrl: `${origin.app}/privacy` } } : {})
       })
-      return render(html, { contentType: HTML, look: look(themeId), form: listOpen })
+      return { ...render(html, { contentType: HTML, look: look(themeId), form: listOpen }), postId: pub.postId }
     }))
-    return rendered ? respond(request, rendered) : yield* page404()
+    if (!rendered) return yield* page404()
+    if (rendered.postId) yield* countView(request, userId, rendered.postId, origin.url)
+    return respond(request, rendered)
   }
 
   return yield* page404()
@@ -417,7 +433,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
 const renderGate = makeGate(4, 40, "page views")
 export const serveBlog = (handle: string, rest: string) => renderBlog(handle, rest)
 
-type BlogServices = Publishing | BlogAddress | Moderation | Mailer | MailStore | Subscribers
+type BlogServices = Publishing | BlogAddress | Moderation | Mailer | MailStore | Subscribers | ViewCounter
 const takeSignUp = (handle: string) => signUp(handle, (look) => cspOf(look))
 
 /** `POST /@handle/subscribe`, for blogs without their own subdomain. */

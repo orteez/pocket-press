@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { transition } from "./transition.ts"
 
 /**
- * `?post=<id>` opens that post in the editor; `?view=assistants` the assistants screen; `?view=blog` the blog settings; `?view=account` the account page;
+ * `?post=<id>` opens that post in the editor; `?view=assistants` the assistants screen; `?view=blog` the blog settings; `?view=readers` its reader counts; `?view=account` the account page;
  * `?view=inbox` the fragments inbox; `?view=capture` a new fragment (`&fragment=<id>` an existing
  * one); no param shows the posts list. `/share?title=&text=&url=` is where the phone's share
  * sheet sends things (see manifest.webmanifest): it captures them as a new fragment.
@@ -16,6 +16,7 @@ export type Route =
   | { readonly kind: "reports" }
   | { readonly kind: "users" }
   | { readonly kind: "blog" }
+  | { readonly kind: "readers" }
   | { readonly kind: "account" }
   | { readonly kind: "inbox" }
   | { readonly kind: "capture"; readonly fragmentId?: string; readonly shared?: string }
@@ -43,6 +44,7 @@ const current = (): Route => {
   if (view === "reports") return { kind: "reports" }
   if (view === "users") return { kind: "users" }
   if (view === "blog") return { kind: "blog" }
+  if (view === "readers") return { kind: "readers" }
   if (view === "account") return { kind: "account" }
   if (view === "inbox") return { kind: "inbox" }
   if (view === "capture") {
@@ -55,7 +57,7 @@ const current = (): Route => {
 const urlFor = (route: Route): URL => {
   const url = new URL("/", window.location.href)
   if (route.kind === "post") url.searchParams.set("post", route.postId)
-  if (route.kind === "assistants" || route.kind === "blog" || route.kind === "account" || route.kind === "settings" || route.kind === "invites" || route.kind === "reports" || route.kind === "users" || route.kind === "inbox" || route.kind === "capture") url.searchParams.set("view", route.kind)
+  if (route.kind === "assistants" || route.kind === "blog" || route.kind === "readers" || route.kind === "account" || route.kind === "settings" || route.kind === "invites" || route.kind === "reports" || route.kind === "users" || route.kind === "inbox" || route.kind === "capture") url.searchParams.set("view", route.kind)
   if (route.kind === "capture" && route.fragmentId) url.searchParams.set("fragment", route.fragmentId)
   return url
 }

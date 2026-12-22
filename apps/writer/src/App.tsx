@@ -137,6 +137,7 @@ const screen = <P extends object>(pick: (m: typeof import("./screens.ts")) => Co
   onDemand(() => import("./screens.ts").then(pick))
 const assistants = screen((m) => m.Assistants)
 const blog = screen((m) => m.BlogScreen)
+const readers = screen((m) => m.ReadersScreen)
 const account = screen((m) => m.AccountScreen)
 const settings = screen((m) => m.SettingsScreen)
 const invites = screen((m) => m.InvitesScreen)
@@ -149,6 +150,7 @@ const signIn = onDemand(() => import("./SignIn.tsx").then((m) => m.SignIn))
 registerScreen("post", editor.load)
 registerScreen("assistants", assistants.load)
 registerScreen("blog", blog.load)
+registerScreen("readers", readers.load)
 registerScreen("account", account.load)
 registerScreen("settings", settings.load)
 registerScreen("invites", invites.load)
@@ -159,6 +161,7 @@ registerScreen("capture", capture.load)
 const EditorScreen = editor.Screen
 const Assistants = assistants.Screen
 const BlogScreen = blog.Screen
+const ReadersScreen = readers.Screen
 const AccountScreen = account.Screen
 const SettingsScreen = settings.Screen
 const InvitesScreen = invites.Screen
@@ -170,7 +173,7 @@ const SignIn = signIn.Screen
 
 /** Fetch the other screens once the list is up and the phone is idle (and cache them for offline). */
 const prefetchScreens = () => {
-  const go = () => void Promise.all([editor, assistants, blog, account, settings, invites, reports, users, inbox, capture, signIn].map((x) => x.load().catch(() => {})))
+  const go = () => void Promise.all([editor, assistants, blog, readers, account, settings, invites, reports, users, inbox, capture, signIn].map((x) => x.load().catch(() => {})))
   // Not right at launch: parsing the editor would compete with the first taps. A couple of seconds in,
   // when the phone is idle, is soon enough for anyone who opens a post.
   setTimeout(() => ("requestIdleCallback" in window ? window.requestIdleCallback(go, { timeout: 4000 }) : go()), 2000)
@@ -282,7 +285,9 @@ export const App = () => {
       ) : route.kind === "assistants" ? (
         <Assistants onBack={toList} />
       ) : route.kind === "blog" ? (
-        <BlogScreen onBack={toList} />
+        <BlogScreen onBack={toList} onReaders={() => navigate({ kind: "readers" })} />
+      ) : route.kind === "readers" ? (
+        <ReadersScreen onBack={() => navigate({ kind: "blog" })} />
       ) : route.kind === "account" ? (
         <AccountScreen memberSinceIso={user.createdAt} ai={ai} onBack={toList}
           onSettings={() => navigate({ kind: "settings" })}
