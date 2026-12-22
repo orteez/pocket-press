@@ -2,8 +2,9 @@ import { lsGet, lsSet } from "./safeStorage.ts"
 import { DEV_EMAIL, type ServerStatus } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { api, AuthProblem } from "./api.ts"
+import { passkeysSupported } from "./passkeySupport.ts"
 
-type Phase = { kind: "form" } | { kind: "sending" } | { kind: "sent"; email: string; devLink?: string; created: boolean }
+type Phase = { kind: "form" } | { kind: "sending" } | { kind: "passkey" } | { kind: "sent"; email: string; devLink?: string; created: boolean }
 /** A link by email, email and password, or a new account (email and a new password, confirmed by link). */
 type Mode = "link" | "password" | "create"
 
@@ -22,7 +23,7 @@ const APPLE_LOGO = (
 )
 
 const STATUS_KEY = "pp.status"
-type Known = Pick<ServerStatus, "signIn" | "signUps">
+type Known = Pick<ServerStatus, "signIn" | "signUps" | "passkeys">
 const readStatus = (): Known | null => {
   try {
     return JSON.parse(lsGet(STATUS_KEY) ?? "null") as Known | null
@@ -32,7 +33,7 @@ const readStatus = (): Known | null => {
 }
 const saveStatus = (s: Known) => {
   try {
-    lsSet(STATUS_KEY, JSON.stringify({ signIn: s.signIn, signUps: s.signUps }))
+    lsSet(STATUS_KEY, JSON.stringify({ signIn: s.signIn, signUps: s.signUps, passkeys: s.passkeys }))
   } catch {}
 }
 
@@ -144,7 +145,7 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
   // Not remembered like `known`: the shortcuts show only while the server says they work.
   const [devTools, setDevTools] = useState(false)
   useEffect(() => {
-    api.status().then((s) => { saveStatus(s); setKnown({ signIn: s.signIn, signUps: s.signUps }); setDevTools(s.devTools === true) }, () => setKnown((k) => k ?? { signIn: [], signUps: "open" }))
+    api.status().then((s) => { saveStatus(s); setKnown(s); setDevTools(s.devTools === true) }, () => setKnown((k) => k ?? { signIn: [], signUps: "open" }))
   }, [])
   const providers = known?.signIn ?? []
   const signUps = known?.signUps ?? "open"
@@ -168,6 +169,17 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
       }
       const { devLink } = mode === "create" ? await api.register(address, password) : await api.requestLink(address)
       setPhase({ kind: "sent", email: address, created: mode === "create", ...(devLink ? { devLink } : {}) })
+    } catch (err) {
+      fail(err)
+    }
+  }
+
+  const withPasskey = async () => {
+    setError(null)
+    setPhase({ kind: "passkey" })
+    try {
+      await (await import("./passkeys.ts")).signInWithPasskey()
+      window.location.assign("/")
     } catch (err) {
       fail(err)
     }
@@ -251,9 +263,15 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
               </label>
             )}
             {error && <p className="form-error" role="alert">{error}</p>}
-            <button type="submit" className="primary-btn" disabled={phase.kind === "sending"}>
+            <button type="submit" className="primary-btn" disabled={phase.kind !== "form"}>
               {phase.kind === "sending" ? (mode === "password" ? "Signing in…" : "Sending…") : mode === "create" ? "Create account" : mode === "password" ? "Sign in" : "Send sign-in link"}
             </button>
+            {/* Shown until the server says it has no passkeys, so it doesn't push the links below it down when the answer comes. */}
+            {passkeysSupported() && known?.passkeys !== false && mode !== "create" && (
+              <button type="button" className="secondary-btn passkey-btn" disabled={phase.kind !== "form"} onClick={() => void withPasskey()}>
+                {phase.kind === "passkey" ? "Waiting for your passkey…" : "Sign in with a passkey"}
+              </button>
+            )}
             <div className="sign-in-mode">
               {mode !== "link" && <button type="button" className="link-btn" onClick={() => switchTo("link")}>{mode === "password" ? "Forgot password? Email me a link" : "Email me a sign-in link instead"}</button>}
               {mode !== "password" && <button type="button" className="link-btn" onClick={() => switchTo("password")}>Sign in with a password</button>}

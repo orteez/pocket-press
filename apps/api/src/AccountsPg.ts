@@ -1,10 +1,10 @@
 import {
-  ACCESS_TOKEN_PREFIX, AlreadyMember, GHOST_MINUTES, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
-  type AccessToken, type AuditEntry, type Invite, type User
+  ACCESS_TOKEN_PREFIX, AlreadyMember, GHOST_MINUTES, INVITE_DAYS, InvalidCredentials, InvalidSignInLink, MAX_ACCESS_TOKENS, MAX_PASSKEYS, PASSKEY_CHALLENGE_MINUTES, PasskeyRefused, PasswordNeeded, RateLimited, SIGN_IN_LINK_MINUTES, TooManyAccessTokens,
+  type AccessToken, type AuditEntry, type Invite, type Passkey, type User
 } from "@pocketpress/schema"
 import { Effect, Layer, Option, Schedule } from "effect"
 import { createHash, randomBytes } from "node:crypto"
-import { Accounts, BUSY, checkPassword, hashing, hashPassword, makeGuard, MAX_SESSIONS_PER_USER, normalizeEmail, forget, rateLimited, record, SESSION_MAX_AGE_SECONDS, SWEEP_EVERY_MS, DUMMY_HASH, PASSWORD_NEEDED } from "./Accounts.ts"
+import { Accounts, BUSY, checkPassword, hashing, hashPassword, makeGuard, MAX_SESSIONS_PER_USER, normalizeEmail, forget, rateLimited, record, SESSION_MAX_AGE_SECONDS, SWEEP_EVERY_MS, DUMMY_HASH, PASSKEY_EXISTS, PASSWORD_NEEDED, TOO_MANY_PASSKEYS } from "./Accounts.ts"
 import { Db, type Query } from "./Db.ts"
 
 const MINUTE = 60_000
@@ -19,9 +19,12 @@ const inviteOf = (r: Record<string, any>): Invite => ({
 const tokenOf = (r: Record<string, any>): AccessToken => ({
   tokenId: r.token_id, name: r.name, createdAt: r.created_at, ...(r.last_used_at ? { lastUsedAt: r.last_used_at as string } : {})
 })
+const passkeyOf = (r: Record<string, any>): Passkey => ({
+  passkeyId: r.passkey_id, name: r.name, createdAt: r.created_at, ...(r.last_used_at ? { lastUsedAt: r.last_used_at as string } : {})
+})
 
 /**
- * Users, sessions, sign-in links, passwords and access tokens in Postgres. Tokens are stored hashed.
+ * Users, sessions, sign-in links, passwords, passkeys and access tokens in Postgres. Tokens are stored hashed.
  * Rate limits stay in this process's memory: they only need to slow guessing down, and a restart
  * clearing them is harmless.
  */
@@ -33,6 +36,7 @@ export const accountsPg = Layer.effect(
     /** Expired sign-in links and sessions would otherwise sit in the tables for good: sweep on a timer, not per request. */
     const sweepExpired = db.query("delete from sign_in_links where expires_at <= $1", [Date.now()]).pipe(
       Effect.andThen(Effect.suspend(() => db.query("delete from sessions where expires_at <= $1", [Date.now()]))),
+      Effect.andThen(Effect.suspend(() => db.query("delete from passkey_challenges where expires_at <= $1", [Date.now()]))),
       Effect.catchCause((cause) => Effect.logWarning("Sweeping expired sign-in links failed", cause))
     )
     yield* sweepExpired.pipe(Effect.repeat(Schedule.spaced(SWEEP_EVERY_MS * 10)), Effect.forkScoped)
@@ -51,6 +55,9 @@ export const accountsPg = Layer.effect(
           yield* q("update users set password_hash = $2 where email = $1", [email, passwordHash])
           // A new password ends every other session: whoever had the old one is out.
           yield* q("delete from sessions where user_id = $1", [user.userId])
+          // Passkeys too: one added by someone who got in would otherwise let them straight back.
+          yield* q("delete from passkeys where user_id = $1", [user.userId])
+          yield* q("delete from passkey_challenges where user_id = $1", [user.userId])
         }
         const session = newToken()
         // Keep the newest sessions only: sign-ins in a loop can't pile up sessions for one account.
@@ -226,10 +233,73 @@ export const accountsPg = Layer.effect(
         Effect.map(db.query("select token_id, name, created_at, last_used_at from access_tokens where user_id = $1 order by created_at desc", [user.userId]), (rows) => rows.map(tokenOf)),
       revokeAccessToken: (user, tokenId) =>
         Effect.asVoid(db.query("delete from access_tokens where token_id = $1 and user_id = $2", [tokenId, user.userId])),
+      createPasskeyChallenge: (user) =>
+        Effect.gen(function* () {
+          const challenge = newToken()
+          yield* db.query(
+            "insert into passkey_challenges (challenge_hash, user_id, expires_at) values ($1, $2, $3)",
+            [hash(challenge), user?.userId ?? null, Date.now() + PASSKEY_CHALLENGE_MINUTES * MINUTE]
+          )
+          return challenge
+        }),
+      takePasskeyChallenge: (challenge, user) =>
+        Effect.map(
+          db.query("delete from passkey_challenges where challenge_hash = $1 returning user_id, expires_at", [hash(challenge)]),
+          ([c]) => c !== undefined && Number(c.expires_at) > Date.now() && c.user_id === (user?.userId ?? null)
+        ),
+      addPasskey: (user, { name, credentialId, publicKey, signCount }) =>
+        db.tx((q) =>
+          Effect.gen(function* () {
+            // One writer at a time per user, so the limit can't be raced past.
+            yield* q("select pg_advisory_xact_lock(hashtext($1))", [user.userId])
+            if ((yield* q("select 1 from passkeys where credential_id = $1", [credentialId]))[0]) return yield* new PasskeyRefused({ message: PASSKEY_EXISTS })
+            const count = Number((yield* q("select count(*) as n from passkeys where user_id = $1", [user.userId]))[0]!.n)
+            if (count >= MAX_PASSKEYS) return yield* new PasskeyRefused({ message: TOO_MANY_PASSKEYS })
+            const rows = yield* q(
+              `insert into passkeys (credential_id, passkey_id, user_id, name, public_key, sign_count, created_at)
+               values ($1,$2,$3,$4,$5,$6,$7) on conflict (credential_id) do nothing returning passkey_id, name, created_at`,
+              [credentialId, `pk_${newToken().slice(0, 12)}`, user.userId, name.trim(), publicKey, signCount, new Date().toISOString()]
+            )
+            if (!rows[0]) return yield* new PasskeyRefused({ message: PASSKEY_EXISTS })
+            return passkeyOf(rows[0])
+          })
+        ),
+      listPasskeys: (user) =>
+        Effect.map(
+          db.query("select credential_id, passkey_id, name, created_at, last_used_at from passkeys where user_id = $1 order by created_at desc", [user.userId]),
+          (rows) => rows.map((r) => ({ ...passkeyOf(r), credentialId: r.credential_id as string }))
+        ),
+      removePasskey: (user, passkeyId) =>
+        Effect.asVoid(db.query("delete from passkeys where passkey_id = $1 and user_id = $2", [passkeyId, user.userId])),
+      findPasskey: (credentialId) =>
+        Effect.map(
+          db.query(
+            "select p.public_key, p.sign_count, u.user_id, u.email, u.created_at from passkeys p join users u using (user_id) where p.credential_id = $1",
+            [credentialId]
+          ),
+          ([r]) => (r ? Option.some({ credentialId, publicKey: r.public_key as string, signCount: Number(r.sign_count), user: userOf(r) }) : Option.none())
+        ),
+      signInWithPasskey: (credentialId, signCount) =>
+        db.tx((q) =>
+          Effect.gen(function* () {
+            const now = Date.now()
+            // Hold the user row, so an account being deleted at this moment can't be made anew by the session.
+            const owner = (yield* q("select u.email from passkeys p join users u using (user_id) where p.credential_id = $1 for share of u", [credentialId]))[0]
+            if (!owner) return Option.none<{ user: User; session: string }>()
+            // The counter rule (`countsUp`) in the update itself, so two uses of one signature can't both pass.
+            const used = yield* q(
+              `update passkeys set sign_count = $2::bigint, last_used_at = $3
+               where credential_id = $1 and (sign_count < $2::bigint or (sign_count = 0 and $2::bigint = 0)) returning 1`,
+              [credentialId, signCount, new Date(now).toISOString()]
+            )
+            if (!used[0]) return Option.none<{ user: User; session: string }>()
+            return Option.some(yield* startSession(q, owner.email as string, now))
+          })
+        ),
       deleteAccount: (user) =>
         Effect.asVoid(db.tx((q) =>
           Effect.gen(function* () {
-            // Sessions and access tokens go with the user row (on delete cascade).
+            // Sessions, access tokens and passkeys go with the user row (on delete cascade).
             yield* q("delete from sign_in_links where email = $1", [user.email])
             yield* q("delete from invites where email = $1", [user.email])
             yield* q("delete from sessions where ghost_by = $1", [user.userId])
