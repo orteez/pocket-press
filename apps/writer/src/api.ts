@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type AccessToken, type AccountExport, type AdminAccess, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type InviteMade, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SeedResult, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type AccountExport, type AdminAccess, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type InviteMade, type Publication, type PublishRequest, type ReaderCounts, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SeedResult, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User, type AiAccount, type ReadRequest, type ReadResponse, type SuggestRequest, type SuggestResponse
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -249,6 +249,8 @@ export const api = {
       )
     ),
   unpublish: (postId: string): Promise<void> => run((c) => c.publishing.unpublish({ params: { postId } })),
+
+  readerCounts: (): Promise<ReaderCounts> => run((c) => c.stats.read()),
 
   listSeries: (): Promise<ReadonlyArray<Series>> => run((c) => c.publishing.listSeries()),
   createSeries: (payload: SeriesSettings): Promise<Series> =>

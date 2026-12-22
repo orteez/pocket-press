@@ -11,6 +11,7 @@ import { hostName, isInternalHost, requestHost } from "./hosts.ts"
 import { Moderation } from "./Moderation.ts"
 import { BlogCache, blogCacheOptions } from "./BlogCache.ts"
 import { Publishing, type Published, type SeriesRecord } from "./Publishing.ts"
+import { looksLikeBot, sourceOf, ViewCounter } from "./Views.ts"
 
 /**
  * Where blogs live. With BLOG_DOMAIN (e.g. `pocketpress.blog`, or `http://lvh.me:8787` to try it
@@ -116,6 +117,8 @@ interface Rendered {
   readonly body: Buffer
   readonly headers: Readonly<Record<string, string>>
   readonly etag: string
+  /** Set on a post's page: the post a view of it counts for. */
+  readonly postId?: string
 }
 
 const cspFor = new Map<ThemeId, string>()
@@ -245,6 +248,17 @@ const pageOf = (rest: ReadonlyArray<string>): { page: number; head: ReadonlyArra
   if (!/^[2-9]$|^[1-9][0-9]{1,5}$/.test(n)) return undefined
   return { page: Number(n), head: rest.slice(0, -2) }
 }
+
+/**
+ * Count a reader opening a post, here on the server: pages carry no script, pixel or cookie. A 304
+ * counts, being a returning browser. Views an edge cache answers never reach us, so aren't counted.
+ */
+const countView = Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest, userId: string, postId: string, blogUrl: string) {
+  const headers = request.headers
+  if (request.method !== "GET" || looksLikeBot(headers["user-agent"]) || (headers["sec-purpose"] ?? headers["purpose"])?.includes("prefetch")) return
+  const counter = yield* ViewCounter
+  yield* counter.record(userId, postId, sourceOf(headers["referer"], URL.parse(blogUrl)?.hostname))
+})
 
 /** Render one blog request: `rest` is the path inside the blog ("/", "/slug", "/tags/x", "/feed.xml"). */
 const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
@@ -395,9 +409,11 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
         post: { title: pub.title, slug: pub.slug, tags: pub.tags, blocks: revision.blocks, publishedAt: pub.publishedAt, updatedAt: pub.updatedAt },
         ...(place ? { series: place } : {})
       })
-      return render(html, { contentType: HTML, themeId })
+      return { ...render(html, { contentType: HTML, themeId }), postId: pub.postId }
     }))
-    return rendered ? respond(request, rendered) : yield* page404()
+    if (!rendered) return yield* page404()
+    if (rendered.postId) yield* countView(request, userId, rendered.postId, origin.url)
+    return respond(request, rendered)
   }
 
   return yield* page404()
@@ -432,7 +448,7 @@ const PathRoute = Effect.gen(function* () {
 const HostMiddleware = HttpRouter.middleware(
   Effect.gen(function* () {
     const address = yield* BlogAddress
-    const context = yield* Effect.context<Publishing | BlogAddress | Moderation>()
+    const context = yield* Effect.context<Publishing | BlogAddress | Moderation | ViewCounter>()
     return (httpEffect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
@@ -449,11 +465,11 @@ const HostMiddleware = HttpRouter.middleware(
   { global: true }
 )
 
-/** Public blog pages. Needs Publishing and BlogAddress. */
+/** Public blog pages. Needs Publishing, BlogAddress, Moderation and a ViewCounter. */
 export const BlogRoutes = Layer.mergeAll(
   HttpRouter.use(Effect.fnUntraced(function* (router) {
     // Route handlers run per request; give them the services as they are now.
-    const context = yield* Effect.context<Publishing | BlogAddress | Moderation>()
+    const context = yield* Effect.context<Publishing | BlogAddress | Moderation | ViewCounter>()
     const handler = PathRoute.pipe(Effect.provideContext(context))
     yield* router.add("GET", "/@:handle", handler)
     yield* router.add("GET", "/@:handle/*", handler)

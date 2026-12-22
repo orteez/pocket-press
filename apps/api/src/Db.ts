@@ -137,6 +137,14 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   );
   create index oauth_connections_user on oauth_connections (user_id);
   create index oauth_connections_expires on oauth_connections (expires_at);
+  `,
+  // Reader counts: totals only, nothing about a reader.
+  `
+  create table post_views (
+    owner_id text not null, post_id text not null, day text not null, source text not null, views bigint not null,
+    primary key (owner_id, post_id, day, source)
+  );
+  create index post_views_day on post_views (day);
   `
 ]
 

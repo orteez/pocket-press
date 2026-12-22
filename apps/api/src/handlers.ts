@@ -1,5 +1,5 @@
 import { enabledProviders } from "./oauth.ts"
-import { CurrentUser, type AccessToken, type User, GHOST_MINUTES, GhostRefused, HandleReserved, SlowDown, isValidHandle, NEW_ACCOUNT_POSTS_PER_DAY, NoSuchBlog, NotAdmin, NotOwner, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
+import { CurrentUser, type AccessToken, type User, GHOST_MINUTES, GhostRefused, HandleReserved, SlowDown, isValidHandle, NEW_ACCOUNT_POSTS_PER_DAY, NoSuchBlog, NotAdmin, NotOwner, PocketPressApi, VIEW_DAYS_KEPT, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
 import { Config, Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
@@ -23,6 +23,8 @@ import { exportLimiter, publishLimiter } from "./rateLimit.ts"
 import { isNewAccount, postProblem, textProblem } from "./spam.ts"
 import { Publishing, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
 import { DevHandlers, DevTools } from "./dev.ts"
+import { firstDay, ViewCounter } from "./Views.ts"
+import { StatsHandlers } from "./statsHandlers.ts"
 
 const startedAt = new Date().toISOString()
 
@@ -51,11 +53,14 @@ const PostsHandlers = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const store = yield* PostStore
     const publishing = yield* Publishing
+    const views = yield* ViewCounter
     const owner = Effect.gen(function* () { return (yield* CurrentUser).userId })
     return handlers.handleAll({
       list: () => Effect.flatMap(owner, store.list),
-      // A deleted post also leaves the blog.
-      remove: ({ params }) => Effect.flatMap(owner, (o) => Effect.andThen(publishing.forget(o, params.postId), store.remove(o, params.postId))),
+      // A deleted post also leaves the blog, and its reader counts go with it.
+      remove: ({ params }) => Effect.flatMap(owner, (o) => publishing.forget(o, params.postId).pipe(
+        Effect.andThen(views.forgetPost(o, params.postId)), Effect.andThen(store.remove(o, params.postId))
+      )),
       get: ({ params }) =>
         Effect.flatMap(owner, (o) => store.get(o, params.postId)).pipe(
           Effect.flatMap(Option.match({
@@ -216,6 +221,7 @@ const AccountHandlers = HttpApiBuilder.group(
     const moderation = yield* Moderation
     const aiStore = yield* AiStore
     const mailStore = yield* MailStore
+    const views = yield* ViewCounter
     const exports = yield* exportLimiter
     const exporting = new Set<string>()
     const exportAccount = Effect.fnUntraced(function* (user: User) {
@@ -226,7 +232,10 @@ const AccountHandlers = HttpApiBuilder.group(
         fragments.list(user.userId), accounts.listAccessTokens(user), accounts.connections.list(user), accounts.listPasskeys(user)
       ])
       const [allowedAt, readsThisMonth, mailBlock] = yield* Effect.all([aiStore.allowedAt(user.userId), aiStore.used(user.userId, monthOf(new Date())), mailStore.blockOf(user.email)])
+      // Everything still kept, not just what the screen shows.
+      const readerCounts = (yield* views.read(user.userId, firstDay(VIEW_DAYS_KEPT))).map(({ userId: _, ...r }) => r)
       return {
+        readerCounts,
         exportedAt: new Date().toISOString(),
         account: { email: user.email, createdAt: user.createdAt },
         settings,
@@ -262,6 +271,7 @@ const AccountHandlers = HttpApiBuilder.group(
           }
           // Content first, the account last: a failure part way leaves an account that can try again.
           yield* publishing.purge(user.userId)
+          yield* views.purge(user.userId)
           yield* posts.purge(user.userId)
           yield* fragments.purge(user.userId)
           yield* moderation.forgetUser(user.userId)
@@ -384,12 +394,12 @@ const PublishingHandlers = HttpApiBuilder.group(
 export const apiRoutesWith = <E, R>(ai: Layer.Layer<Ai, E, R>) =>
   Layer.mergeAll(
     HttpApiBuilder.layer(PocketPressApi).pipe(
-      Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, PasskeysHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, AiHandlers, DevHandlers]),
+      Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, PasskeysHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, StatsHandlers, AiHandlers, DevHandlers]),
       Layer.provide([AuthenticationLive, DevTools.layerFromEnv, ai])
     ),
     SecurityMiddleware
   )
 
-/** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts, AiStore and a Mailer. */
+/** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts, AiStore, ViewCounter and a Mailer. */
 export const ApiRoutes = apiRoutesWith(Ai.layerFromEnv)
 

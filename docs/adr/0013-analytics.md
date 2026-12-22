@@ -1,6 +1,6 @@
 # 0013: Reader counts without cookies
 
-- **Status:** Proposed, 2026-12-22
+- **Status:** Accepted and built, 2026-12-22 ([`../decisions.md`](../decisions.md), "Reader counts"). Where building differed, that entry wins.
 - **Builds on:** README step 8, and the Privacy page's promise: no trackers.
 
 ## Questions for the owner
