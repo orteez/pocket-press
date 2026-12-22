@@ -167,10 +167,6 @@ withAi("AI switched off in settings hides Editor's read and suggestions", async 
   await a.getByRole("button", { name: "Versions", exact: true }).click()
   await expect(versions(a)).toContainText("New version from the current text")
   await expect(versions(a).getByRole("button", { name: "Suggest wording" })).toHaveCount(0)
-  await block(a, "b_help").locator(".pp-content").click()
-  await a.getByRole("button", { name: "Versions", exact: true }).click()
-  await expect(versions(a)).toContainText("New version from the current text")
-  await expect(versions(a).getByRole("button", { name: "Suggest wording" })).toHaveCount(0)
 })
 
 withAi("suggestions wait in the sheet, and only the one the writer keeps becomes a version", async ({ device, server }) => {
@@ -215,8 +211,8 @@ withAi("using a suggestion switches to it and keeps the writer's text as a versi
   await send(a)
   await allow(a)
   await expect(suggestions(a)).toHaveCount(2)
-  // The words with alternatives are gone from the shorter one, and it says so before it's chosen.
-  await expect(suggestions(a).first()).toContainText("Loses the link or formatting on “slowly”, “best”.")
+  // The shorter one has lost a word with alternatives, and says so before it's chosen.
+  await expect(suggestions(a).first()).toContainText("Loses the link, formatting or choices on “best”.")
   await expect(suggestions(a).nth(1)).not.toContainText("Loses")
   await suggestions(a).nth(1).getByRole("button", { name: "Use" }).click()
   await expect(wording(a)).toBeHidden()

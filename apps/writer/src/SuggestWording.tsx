@@ -121,9 +121,9 @@ export const SuggestWording = ({ editor, postId, title, blockId, onDone }: {
                     <span className="read-note-kind">{s.what}</span>
                     <span className="variant-text">{showDiff ? <Changes from={text} to={s.text} /> : s.text}</span>
                     {block.type === "list" && items !== had && <span className="field-hint">Items: {items} instead of {had}.</span>}
-                    {lost.length > 0 && <span className="field-hint">Loses the link or formatting on {lost.map((w) => `“${w}”`).join(", ")}.</span>}
+                    {lost.length > 0 && <span className="field-hint">Loses the link, formatting or choices on {lost.map((w) => `“${w}”`).join(", ")}.</span>}
                     <div className="variant-head">
-                      <button type="button" className="variant-diff-toggle" disabled={versionOf(s) !== undefined} onClick={() => add(s, false)}>{versionOf(s) ? "Kept" : "Keep"}</button>
+                      <button type="button" className="variant-diff-toggle" aria-pressed={versionOf(s) !== undefined} disabled={versionOf(s) !== undefined} onClick={() => add(s, false)}>{versionOf(s) ? "Kept" : "Keep"}</button>
                       <button type="button" className="variant-diff-toggle" onClick={() => add(s, true)}>Use</button>
                     </div>
                   </div>
@@ -136,7 +136,7 @@ export const SuggestWording = ({ editor, postId, title, blockId, onDone }: {
       {(!ai.problem || ai.problem.retry) && (
         <form className="add-row" onSubmit={(e) => { e.preventDefault(); ai.start(readableBlocks(docToBlocks(editor.state.doc)), title) }}>
           <input value={ask} onChange={(e) => setAsk(e.target.value)} maxLength={MAX_AI_ASK} placeholder="Less formal, keep the ending…" aria-label="What you want, in a few words (optional)" enterKeyHint="go" />
-          <button type="submit" disabled={ai.left === 0}>{ai.problem ? "Try again" : answer ? "Suggest more" : "Suggest"}</button>
+          <button type="submit" disabled={ai.left === 0}>{ai.problem ? "Try again" : answer ? "Again" : "Suggest"}</button>
         </form>
       )}
       <AiLeft left={ai.left} />
