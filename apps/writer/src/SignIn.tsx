@@ -1,5 +1,5 @@
 import { lsGet, lsSet } from "./safeStorage.ts"
-import type { ServerStatus } from "@pocketpress/schema"
+import { DEV_EMAIL, type ServerStatus } from "@pocketpress/schema"
 import { useEffect, useState } from "react"
 import { api, AuthProblem } from "./api.ts"
 
@@ -103,6 +103,34 @@ const FinishPassword = ({ token, notice }: { token: string; notice?: string | un
   )
 }
 
+/** Local testing only (server started with DEV_TOOLS=1): sign in with one tap, no link. */
+const DevSignIn = () => {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const go = async (seed: boolean) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.devSignIn({ seed })
+      window.location.assign("/")
+    } catch (err) {
+      setError(err instanceof AuthProblem ? err.message : "Can't reach the server.")
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="dev-tools" aria-labelledby="dev-tools-title">
+      <h2 id="dev-tools-title">Local testing</h2>
+      <p>Dev tools are on (<code>DEV_TOOLS=1</code>). Skip the email link and sign in as <code>{DEV_EMAIL}</code>.</p>
+      <div className="dev-tools-actions">
+        <button type="button" className="primary-btn" disabled={busy} onClick={() => void go(true)}>Test sign-in with sample posts</button>
+        <button type="button" className="secondary-btn" disabled={busy} onClick={() => void go(false)}>Test sign-in, empty account</button>
+      </div>
+      {error && <p className="form-error">{error}</p>}
+    </section>
+  )
+}
+
 /** Google or Apple, a link by email, or email and password. */
 export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; passwordLink?: string | undefined }) => {
   const [email, setEmail] = useState("")
@@ -113,8 +141,10 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
   // What the server offered last time, so a returning visitor sees the buttons at once; the
   // first visit reserves their space (see `.social.is-pending`) rather than pushing the form down.
   const [known, setKnown] = useState(() => readStatus())
+  // Not remembered like `known`: the shortcuts show only while the server says they work.
+  const [devTools, setDevTools] = useState(false)
   useEffect(() => {
-    api.status().then((s) => { saveStatus(s); setKnown({ signIn: s.signIn, signUps: s.signUps }) }, () => setKnown((k) => k ?? { signIn: [], signUps: "open" }))
+    api.status().then((s) => { saveStatus(s); setKnown({ signIn: s.signIn, signUps: s.signUps }); setDevTools(s.devTools === true) }, () => setKnown((k) => k ?? { signIn: [], signUps: "open" }))
   }, [])
   const providers = known?.signIn ?? []
   const signUps = known?.signUps ?? "open"
@@ -160,6 +190,7 @@ export const SignIn = ({ notice, passwordLink }: { notice?: string | undefined; 
         {passwordLink ? <FinishPassword token={passwordLink} notice={notice} /> : <>
         {notice && <p className="notice" role="status">{notice}</p>}
         {phase.kind !== "sent" && <Hero />}
+        {phase.kind !== "sent" && devTools && <DevSignIn />}
         {phase.kind === "sent" ? (
           <>
             {phase.devLink ? (

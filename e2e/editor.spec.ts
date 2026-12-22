@@ -152,9 +152,9 @@ test("the versions sheet updates as soon as a version is deleted", async ({ devi
   const before = await picks.count()
   // Twice: after the first edit nothing else re-renders the screen (undo is already on), and
   // the check comes before the autosave would.
-  await sheet.getByRole("button", { name: "Delete this version" }).first().tap()
+  await sheet.getByRole("button", { name: /^Delete version:/ }).first().tap()
   await expect(picks).toHaveCount(before - 1, { timeout: 300 })
-  await sheet.getByRole("button", { name: "Delete this version" }).first().tap()
+  await sheet.getByRole("button", { name: /^Delete version:/ }).first().tap()
   await expect(picks).toHaveCount(before - 2, { timeout: 300 })
 })
 
@@ -359,4 +359,33 @@ test("ArrowUp from the first block moves focus to the title", async ({ device })
   await page.keyboard.press("Home")
   await page.keyboard.press("ArrowUp")
   await expect(page.locator(".title-input")).toBeFocused()
+})
+
+test("deleting a version offers Undo, which puts it back in place", async ({ device }) => {
+  const page = await openDemo(device)
+  await block(page, "b_intro").locator(".pp-pager").tap()
+  const sheet = page.locator(".sheet-root.is-open")
+  const tags = sheet.locator(".variant-tag")
+  await expect(tags).toHaveText(["Original", "Mine 2", "AI · tighten"])
+
+  await sheet.getByRole("button", { name: "Delete version: Mine 2" }).tap()
+  await expect(tags).toHaveText(["Original", "AI · tighten"])
+  await expect(page.locator(".undo-bar")).toContainText("Deleted “Mine 2” version")
+
+  await page.locator(".undo-bar").getByRole("button", { name: "Undo" }).tap()
+  await expect(tags).toHaveText(["Original", "Mine 2", "AI · tighten"])
+  await expect(page.locator(".undo-bar")).toHaveCount(0)
+})
+
+test("Undo of the version in use brings its text back, even after the sheet closed", async ({ device }) => {
+  const page = await openDemo(device)
+  await block(page, "b_intro").locator(".pp-pager").tap()
+  const sheet = page.locator(".sheet-root.is-open")
+  await sheet.getByRole("button", { name: "Delete version: Original" }).tap()
+  await expect.poll(() => blockText(page, "b_intro")).toMatch(/^For years my mornings/)
+  await page.keyboard.press("Escape")
+  await expect(sheet).toHaveCount(0)
+  await page.locator(".undo-bar").getByRole("button", { name: "Undo" }).tap()
+  await expect.poll(() => blockText(page, "b_intro")).toMatch(/^I used to treat mornings/)
+  await expect(block(page, "b_intro").locator(".pp-label-text")).toHaveText("Original")
 })

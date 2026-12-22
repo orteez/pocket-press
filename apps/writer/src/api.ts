@@ -1,5 +1,5 @@
 import {
-  PocketPressApi, type AccessToken, type AccountExport, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SignInLinkSent, type SyncRequest,
+  PocketPressApi, type AccessToken, type AccountExport, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SeedResult, type SignInLinkSent, type SyncRequest,
   type SyncResponse, type User
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
@@ -163,6 +163,19 @@ export const api = {
       )
     ),
   revokeToken: (tokenId: string): Promise<void> => run((c) => c.tokens.revoke({ params: { tokenId } })),
+
+  /** Local testing only (server started with DEV_TOOLS=1): sign in without a link. */
+  devSignIn: (opts: { email?: string; seed?: boolean } = {}): Promise<User> =>
+    run((c) =>
+      c.dev.signIn({ payload: { ...(opts.email ? { email: opts.email } : {}), ...(opts.seed ? { seed: true } : {}) } }).pipe(
+        Effect.catchTags({
+          DevToolsOff: (e) => Effect.fail(new AuthProblem(e.message)),
+          SchemaError: () => Effect.fail(new AuthProblem("That doesn't look like an email address."))
+        })
+      )
+    ),
+  /** Local testing only: add the sample posts to this account. */
+  seedSamplePosts: (): Promise<SeedResult> => run((c) => c.dev.seed()),
 
   listPosts: (): Promise<ReadonlyArray<PostSummary>> => run((c) => c.posts.list()),
   removePost: (postId: string): Promise<void> => run((c) => c.posts.remove({ params: { postId } })),

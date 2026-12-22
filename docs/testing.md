@@ -7,6 +7,15 @@
 | `pnpm typecheck` | `tsc` for every package and the end-to-end tests | |
 | `pnpm test:all` | All three | |
 
+## Local testing
+
+`pnpm dev` starts the API with `DEV_TOOLS=1`, which turns on two shortcuts:
+
+- **Test sign-in.** The sign-in page shows a "Local testing" box: sign in as `dev@pocketpress.test` with one tap, no link, either with the sample posts or with an empty account. `POST /api/dev/sign-in` with `{ "email": "...", "seed": true }` (both optional) does the same from a script.
+- **Sample posts.** "Add sample posts" at the bottom of the posts list, or `POST /api/dev/seed` with a session cookie, adds five posts covering headings, quotes, lists, dividers, bold and italic, human and AI versions, alt phrases, a conflict to resolve, a long post and an untitled fragment (`apps/api/src/samplePosts.ts`). Posts you already have are left alone, so it's safe to repeat after a server restart wipes the in-memory store.
+
+Dev tools skip invites and sign-in rate limits, so they stay off unless `DEV_TOOLS=1` is set, and stay off even then if an email service or Postgres is configured. When off, `/api/dev/*` answers 404 and the writer hides both shortcuts (`GET /api/status` reports `devTools`). Never set it on a server other people can reach.
+
 ## End-to-end tests
 
 First time on a machine: `pnpm exec playwright install chromium` (add `--with-deps` on Linux without browser libraries).

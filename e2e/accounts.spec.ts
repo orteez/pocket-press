@@ -1,4 +1,5 @@
 import { apiAs, expect, openList, openPost, signIn, test, confirmSheet } from "./fixtures.ts"
+import { TestServer } from "./server.ts"
 
 test("signing in shows the test-mode link and lands on the posts list", async ({ device }) => {
   const a = await device(null)
@@ -101,4 +102,23 @@ test("a signed-in phone opens offline", async ({ device }) => {
   await a.reload()
   await expect(a.locator(".account-email")).toHaveText("Signed in as writer@example.com")
   await expect(a.locator(".post-title")).toHaveText(["Welcome to PocketPress"])
+})
+
+test("dev tools: one-tap test sign-in with sample posts, only when the server allows it", async ({ device }) => {
+  const a = await device(null)
+  await a.goto("/")
+  await expect(a.locator(".sign-in")).toBeVisible()
+  await expect(a.getByRole("button", { name: "Test sign-in with sample posts" })).toHaveCount(0)
+
+  const dev = await TestServer.start({ DEV_TOOLS: "1" })
+  try {
+    await a.goto(dev.url)
+    await a.getByRole("button", { name: "Test sign-in with sample posts" }).click()
+    await expect(a.locator(".account-email")).toHaveText("Signed in as dev@pocketpress.test")
+    await expect(a.locator(".post-open", { hasText: "Notes from the 7:42" })).toBeVisible()
+    await a.getByRole("button", { name: "Add sample posts" }).click()
+    await expect(a.getByText("You already have every sample post.")).toBeVisible()
+  } finally {
+    await dev.stop()
+  }
 })

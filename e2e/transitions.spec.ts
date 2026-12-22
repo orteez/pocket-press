@@ -50,8 +50,9 @@ test("siblings cross-fade, deeper screens push", async ({ device }) => {
   await settled(page)
   await page.getByRole("button", { name: "Blog" }).click()
   await page.waitForURL(/view=blog/)
+  // The address changes first; the transition starts once the screen's code has loaded.
+  await expect.poll(() => navs(page)).toEqual(["forward", "fade"])
   await settled(page)
-  expect(await navs(page)).toEqual(["forward", "fade"])
 })
 
 test("without the API the screen changes at once", async ({ device }) => {

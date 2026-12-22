@@ -74,6 +74,29 @@ describe("variant blocks", () => {
     expect(editor.state.doc.nodeAt(posOf(editor, "b2"))!.attrs.variants).toHaveLength(5)
   })
 
+  it("restoreVariant undoes dropVariant: same version, same place, active again if it was", () => {
+    const e = make()
+    const block = () => docToBlocks(e.state.doc).find((x) => x.id === "b2")!
+    const before = block()
+    const p2 = before.variants[1]!
+    e.commands.dropVariant("p2", posOf(e, "b2"))
+    expect(block().variants.map((x) => x.id)).toEqual(["p1", "p3"])
+    expect(e.commands.restoreVariant(p2, 1, false, posOf(e, "b2"))).toBe(true)
+    expect(block().variants).toEqual(before.variants)
+    expect(block().activeId).toBe("p1")
+
+    // The active one: its text comes back on screen.
+    const p1 = block().variants[0]!
+    e.commands.dropVariant("p1", posOf(e, "b2"))
+    expect(e.state.doc.nodeAt(posOf(e, "b2"))!.textContent).toBe("Second")
+    e.commands.restoreVariant(p1, 0, true, posOf(e, "b2"))
+    expect(block().activeId).toBe("p1")
+    expect(e.state.doc.nodeAt(posOf(e, "b2"))!.textContent).toBe("First")
+    expect(block().variants.map((x) => x.id)).toEqual(["p1", "p2", "p3"])
+    // Already there: refused.
+    expect(e.commands.restoreVariant(p1, 0, true, posOf(e, "b2"))).toBe(false)
+  })
+
   it("Enter makes a fresh block instead of cloning variants", () => {
     const e = make()
     e.commands.setTextSelection(posOf(e, "b2") + 6)

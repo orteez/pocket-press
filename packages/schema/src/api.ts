@@ -3,6 +3,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/ht
 import { AccountApi } from "./account.ts"
 import { AdminApi, AuthApi, Authentication, SettingsApi, SignUpMode, TokensApi } from "./auth.ts"
 import { Block } from "./content.ts"
+import { DevApi } from "./dev.ts"
 import { PostNotFound } from "./posts.ts"
 import { FragmentsApi } from "./fragments.ts"
 import { MAX_BLOCK_BYTES, QuotaExceeded } from "./limits.ts"
@@ -22,7 +23,9 @@ export const ServerStatus = Schema.Struct({
   /** Social sign-in providers this server has set up. */
   signIn: Schema.Array(Schema.Literals(["google", "apple"])),
   /** Who may create an account here. */
-  signUps: SignUpMode
+  signUps: SignUpMode,
+  /** Local-testing shortcuts (one-tap sign-in, sample posts) are on. Never on a real server. */
+  devTools: Schema.optional(Schema.Boolean)
 })
 export type ServerStatus = typeof ServerStatus.Type
 
@@ -151,4 +154,4 @@ export class PostsApi extends HttpApiGroup.make("posts")
 {}
 
 /** The writer <-> API contract, shared by server handlers and the typed client. */
-export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(AccountApi).add(AdminApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).prefix("/api") {}
+export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(AccountApi).add(AdminApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).add(DevApi).prefix("/api") {}
