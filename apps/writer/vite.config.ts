@@ -4,7 +4,7 @@ import { defineConfig } from "vite"
 export default defineConfig({
   plugins: [react()],
   // The service worker reads this to cache the on-demand screens too, so they work offline.
-  build: { manifest: "asset-manifest.json" },
+  build: { manifest: "asset-manifest.json", modulePreload: { polyfill: false } },
   server: {
     // `--host` exposes the dev server on the LAN so it can be opened on a real phone.
     port: 5173,

@@ -23,6 +23,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
+| Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | CSS still over budget |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI sidecar, images, custom domains, email, billing, native apps | Not decided or built: README §12 and §13 | Open |
 
@@ -279,6 +280,13 @@ Written down on 2026-12-22 from the code; it was built without an entry.
 - `create_draft` can write lists (one item per line, `ordered` for numbers) and level 3 headings, and `read_post` reports both plus tags and whether the post is archived, so a draft can use every text block the editor has.
 - Unchanged: assistants only add. No publishing, deleting, choosing or editing.
 - **Not done:** OAuth for `/mcp`. Clients that only accept OAuth can't connect yet; personal access tokens cover the rest.
+
+## 2026-12-22: Writer bytes back within the JS budget
+
+- **Sign-in loads on demand.** A phone that's already signed in never shows it. With nobody signed in it's fetched alongside the server's "who am I" answer.
+- **The other on-demand screens are one chunk** (`apps/writer/src/screens.ts`; add a new screen there). They were already fetched together when the phone goes idle, and ten small files compress worse than one. The editor stays on its own.
+- `@tiptap/extensions` is imported by subpath, which drops the drop and gap cursors we never registered. Vite's module-preload polyfill is off: the app preloads nothing from `index.html`, and browsers without `modulepreload` still load every script.
+- **Left alone:** CSS is still over (8,040 B gzip against a budget of 6,752). No rules are dead; the growth is styling for features (mostly the 2026-12-17 editor menus, then god mode and dev tools). The baseline was not rewritten.
 
 ## 2026-12-22: Full export as a zip
 
