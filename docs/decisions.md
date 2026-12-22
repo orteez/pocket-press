@@ -13,7 +13,8 @@ Short records of choices made while building, newest last. Open questions for th
 | Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes | Current |
 | Versions UI | Quieter versions; Editor UX pass; Undo for deleted versions (2026-12-22) | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
-| Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22) | Current; images themselves aren't built |
+| Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22); Images (2026-12-22) | Current |
+| Images: storage, upload, limits | Images (2026-12-22) | Built; no R2 account yet, and no export or cleanup |
 | Posts list, titles, slugs, tags | Posts list and titles; Tags; Publishing (slugs freeze) | Current |
 | Sync and offline | Offline store and background sync, then The writer as a good client (retry timing, parking) | Current |
 | Export | Full export as a zip (2026-12-22) | Current |
@@ -32,7 +33,7 @@ Short records of choices made while building, newest last. Open questions for th
 | AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions; Fix mistakes (all 2026-12-22) | Editor's read, suggestions and fixes built; quota and ceiling are placeholders |
 | Account email | AI writing help and account email (2026-12-22), then Postmark mailer, then Invitations, account notices and bounces (all 2026-12-22) | Built; sending domain open |
 | Email subscribers | Email subscribers, step 1 (2026-12-22) | Sign-up, confirmation, list, export and unsubscribe built; sending, its postal address and provider stream are not |
-| AI quota and price, images, custom domains, billing, native apps | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
+| AI quota and price, custom domains, billing, native apps | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
 - **pnpm workspaces**, no Turborepo/Nx yet. Packages export TypeScript source directly (`"exports": "./src/index.ts"`); no build step for internal packages until a server app needs one.
@@ -352,7 +353,7 @@ The editor turned an `image` block into a paragraph and dropped its `attrs`, so 
 - **Removing one takes two presses.** Backspace or Delete beside it selects it; the second removes it, and Undo brings it back. Selecting text across it and deleting removes it, like a divider. Typing, pasting or Enter while it is selected writes next to it instead of replacing it.
 - **Cut and paste moves it**, carried on the clipboard as data. Clipboard data without a block's shape is ignored.
 - A post that is only an image is no longer deleted as empty on leaving it, and Markdown export writes `![alt](src)` before the caption.
-- **Left out:** showing the picture, editing captions, picking between caption versions (a conflict on one stays flagged), and any way to add an image. A caret can't be put after an image that ends a post by tapping; select it and type. The HTML export and public pages are unchanged: they draw an image only from `attrs.src`.
+- **Left out:** showing the picture, editing captions, picking between caption versions (a conflict on one stays flagged), and any way to add an image. _Superseded: all built, see Images._ A caret can't be put after an image that ends a post by tapping; select it and type. The HTML export and public pages are unchanged: they draw an image only from `attrs.src`. _Superseded for public pages: see Images._
 - **Before images ship**, phones must have this version (ADR 0004, "Order matters").
 
 ## 2026-12-22: Postmark mailer (email step 1)
@@ -527,3 +528,26 @@ Choices made while building, where the ADR left room or building differed:
 - **Edge caching:** we took the ADR's first option, count what reaches the server. There's no edge yet. Reading the edge's logs comes with [ADR 0005](adr/0005-custom-domains.md).
 - **Left out:** visitors, places, devices, time on page, charts, an off switch.
 - **Still to confirm:** that nothing here needs a reader's consent, when the Privacy page is reviewed ([legal.md](legal.md)).
+
+## 2026-12-22: Images
+
+Steps 2 and 3 of [`adr/0004`](adr/0004-images.md). **The owner accepted its recommendations:** Cloudflare R2, and 1 GB per free account, 10 GB paid. There is no paid plan yet, so everyone gets 1 GB. There is no R2 account yet either: nothing has run against real R2. Settings are in [`deploying.md`](deploying.md#pictures).
+
+Choices made while building:
+
+- **Without R2 settings:** test mode keeps files in memory; with a database pictures are off and the app says so. Settings are all or none.
+- **The phone makes both sizes** (2,000 px and 1,000 px), not the server, which would need an image library. Re-encoding drops EXIF, location included.
+- **Resizing is on the main thread, one picture at a time**, not in a worker as the ADR suggests. A worker is the thing to add if real phones stutter or crash.
+- **The image id is the object's name**, so a page's addresses need no database lookup. Uploads are signed for one type and length, for 10 minutes. Within that time the same address can be used again for a different file of the same type and size.
+- **Upload queue:** its own IndexedDB (`pocketpress-images:<account>`), one upload at a time, apart from the sync engine so text never waits. A refused picture is offered again after 30 minutes.
+- **The editor still holds an image as a kept block.** Its description and caption, with caption versions, are edited in a sheet.
+- **Publishing is refused** while an image is still uploading, is over 50 in a post, or isn't the writer's own. A post that is only a picture can be published.
+- **Limits:** 5 MB a file, 50 a post, 1 GB and 10,000 images an account. A reserved upload counts before it arrives. Accounts under 14 days get 100 MB and a quarter of the upload rate (the ADR said "less" without numbers).
+- **Blog CSP:** `img-src` is this server and the image host. Any `https:` only on a post that has an outside image.
+- **Deleting an account** deletes its files, then the records.
+
+**Left out (ADR step 4), so for now:**
+
+- Nothing cleans up. Removed, unpublished and deleted-post pictures, and uploads that never finished, stay in storage and keep counting against the quota. A phone keeps its local records too.
+- The export zip, the account download and Markdown/HTML export don't contain uploaded pictures, only their captions.
+- No paste or drag of pictures on desktop.

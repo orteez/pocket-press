@@ -11,6 +11,8 @@ import { AiStore } from "../src/AiStore.ts"
 import { MailStore } from "../src/MailStore.ts"
 import { FragmentStore } from "../src/FragmentStore.ts"
 import { PostStore } from "../src/PostStore.ts"
+import { ImageFiles } from "../src/ImageFiles.ts"
+import { ImageStore } from "../src/ImageStore.ts"
 import { Publishing } from "../src/Publishing.ts"
 import { Subscribers } from "../src/Subscribers.ts"
 import { BlogAddress } from "../src/blog.ts"
@@ -31,7 +33,7 @@ const storeWith = (beforeUpdate: (s: Store, ownerId: string, postId: string) => 
 const makeApp = (posts: Layer.Layer<PostStore> = postStoreLayer) => {
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, McpRoutes).pipe(Layer.provide([
-      posts, FragmentStore.layerMemory, Publishing.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory, Subscribers.layerMemory, viewsLayer, BlogAddress.layer, accountsWithPolicy, Mailer.layerLog, HttpServer.layerServices,
+      posts, FragmentStore.layerMemory, Publishing.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory, Subscribers.layerMemory, viewsLayer, ImageStore.layerMemory, ImageFiles.layerMemory, BlogAddress.layer, accountsWithPolicy, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))
     ])),
     { disableLogger: true }

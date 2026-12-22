@@ -215,7 +215,7 @@ export const NEW_ACCOUNT_MAX_LINKS = 5
 export class PublishRefused extends Schema.TaggedError<PublishRefused>()(
   "PublishRefused",
   {
-    reason: Schema.Literals(["too-many-posts", "too-many-links", "link-density", "blocked-domain", "shortener"]),
+    reason: Schema.Literals(["too-many-posts", "too-many-links", "link-density", "blocked-domain", "shortener", "images-uploading", "too-many-images"]),
     message: Schema.String
   },
   { httpApiStatus: 422 }

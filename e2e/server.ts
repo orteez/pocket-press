@@ -38,7 +38,7 @@ export class TestServer {
     const own = Object.fromEntries(Object.entries(this.env).map(([k, v]) => [k, v.replaceAll("$URL", this.url)]))
     // Never inherit a database, an email service or an AI key from the shell: tests only touch one when
     // they ask for it, and never make a paid call.
-    const secret = /^(DATABASE_URL|MAIL_FROM)$|^(ANTHROPIC|AI|POSTMARK)_/
+    const secret = /^(DATABASE_URL|MAIL_FROM|IMAGES_URL)$|^(ANTHROPIC|AI|POSTMARK|R2)_/
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => !secret.test(k)))
     const env: Record<string, string | undefined> = { ...inherited, ...own, PORT: String(this.port), WRITER_DIST: `${root}apps/writer/dist` }
     const proc = spawn(process.execPath, ["apps/api/src/main.ts"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] })

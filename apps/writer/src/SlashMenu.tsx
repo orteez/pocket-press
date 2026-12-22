@@ -5,7 +5,7 @@ import { applyBlockOption, type BlockKind } from "./BlockPicker.tsx"
 import { tick } from "./haptics.ts"
 
 interface SlashCommand {
-  readonly id: BlockKind | "divider" | "version"
+  readonly id: BlockKind | "divider" | "version" | "picture"
   readonly glyph: string
   readonly label: string
   readonly keywords: string
@@ -18,6 +18,7 @@ const COMMANDS: ReadonlyArray<SlashCommand> = [
   { id: "bullets", glyph: "•", label: "Bulleted list", keywords: "bullet list ul unordered" },
   { id: "numbers", glyph: "1.", label: "Numbered list", keywords: "number ordered list ol" },
   { id: "divider", glyph: "—", label: "Divider", keywords: "divider hr line rule break" },
+  { id: "picture", glyph: "▣", label: "Picture", keywords: "picture image photo" },
   { id: "version", glyph: "+", label: "New version", keywords: "version variant copy draft" }
 ]
 
@@ -32,10 +33,11 @@ interface SlashMatch {
  * Slash command menu triggered by typing `/` at the start of an empty paragraph.
  * Filters live, supports ArrowUp/ArrowDown/Enter/Tab/Escape, and works by touch too.
  */
-export const SlashMenu = ({ editor, frameRef, disabled }: {
+export const SlashMenu = ({ editor, frameRef, disabled, onImage }: {
   editor: Editor
   frameRef: RefObject<HTMLDivElement | null>
   disabled: boolean
+  onImage?: (() => void) | undefined
 }) => {
   const [selected, setSelected] = useState(0)
   const [dismissedBlock, setDismissedBlock] = useState<string | null>(null)
@@ -72,9 +74,10 @@ export const SlashMenu = ({ editor, frameRef, disabled }: {
   const items = useMemo(() => {
     if (!match) return []
     const q = match.query
-    if (!q) return COMMANDS
-    return COMMANDS.filter((c) => c.label.toLowerCase().includes(q) || c.keywords.includes(q))
-  }, [match])
+    const offered = onImage ? COMMANDS : COMMANDS.filter((c) => c.id !== "picture")
+    if (!q) return offered
+    return offered.filter((c) => c.label.toLowerCase().includes(q) || c.keywords.includes(q))
+  }, [match, onImage !== undefined])
 
   const open = match !== null && match.blockId !== dismissedBlock && items.length > 0
 
@@ -86,6 +89,7 @@ export const SlashMenu = ({ editor, frameRef, disabled }: {
     if (!match) return
     editor.chain().focus().deleteRange({ from: match.from, to: match.to }).run()
     if (cmd.id === "version") editor.chain().focus().addVariant().run()
+    else if (cmd.id === "picture") onImage?.()
     else applyBlockOption(editor, cmd.id)
     tick()
   }

@@ -2,11 +2,12 @@ import {
   escapeHtml, links, renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, renderSeriesPage, themeCss, excerpt, type BlogInfo, type SeriesPlace
 } from "@pocketpress/renderer"
 import { makeGate } from "./overload.ts"
-import { isServableHandle, tagSlug, type BlogSettings, type ThemeId } from "@pocketpress/schema"
+import { imageIdOf, isServableHandle, tagSlug, type BlogSettings, type ResolvedBlock, type ThemeId } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createHash } from "node:crypto"
 import { originOf } from "./auth.ts"
+import { ImageFiles } from "./ImageFiles.ts"
 import { hostName, isInternalHost, requestHost } from "./hosts.ts"
 import { Moderation } from "./Moderation.ts"
 import { BlogCache, blogCacheOptions } from "./BlogCache.ts"
@@ -131,13 +132,27 @@ interface Look {
   readonly tweaks: BlogSettings["tweaks"]
 }
 
-// No scripts at all; only this page's own stylesheet. Hashed from the stylesheet itself, so one
-// blog's colours can never put another's hash on a page.
+// No scripts at all; only this page's own stylesheet, and pictures from the places named. Hashed
+// from the stylesheet itself, so one blog's colours can never put another's hash on a page.
 // `form`: the page has the sign-up form, which may post only to the blog it's on.
-const cspOf = ({ themeId, tweaks }: Look, form = false) =>
-  `default-src 'none'; style-src 'sha256-${sha256(themeCss(themeId, tweaks))}'; img-src 'self' https: data:; base-uri 'none'; form-action ${form ? "'self'" : "'none'"}; frame-ancestors 'none'`
+const cspOf = ({ themeId, tweaks }: Look, form = false, images: ReadonlyArray<string> = []) =>
+  `default-src 'none'; style-src 'sha256-${sha256(themeCss(themeId, tweaks))}'; img-src ${["'self'", ...images, "data:"].join(" ")}; base-uri 'none'; form-action ${form ? "'self'" : "'none'"}; frame-ancestors 'none'`
 
-const render = (body: string, o: { contentType: string; status?: number; look?: Look; form?: boolean }): Rendered => {
+/**
+ * Where a post's pictures may come from: our image host, and any https address only when the post
+ * has a picture that lives elsewhere (an imported one).
+ */
+const imageSources = (blocks: ReadonlyArray<ResolvedBlock>, base: string | undefined): Array<string> => {
+  const pictures = blocks.filter((b) => b.type === "image")
+  if (pictures.length === 0) return []
+  const origin = base === undefined ? undefined : URL.parse(base)?.origin
+  return [
+    ...(origin && pictures.some((b) => imageIdOf(b.attrs) !== undefined) ? [origin] : []),
+    ...(pictures.some((b) => imageIdOf(b.attrs) === undefined) ? ["https:"] : [])
+  ]
+}
+
+const render = (body: string, o: { contentType: string; status?: number; look?: Look; form?: boolean; images?: ReadonlyArray<string> }): Rendered => {
   const buf = Buffer.from(body, "utf8")
   const etag = `W/"${createHash("sha1").update(buf).digest("base64url")}"`
   const headers: Record<string, string> = {
@@ -146,7 +161,7 @@ const render = (body: string, o: { contentType: string; status?: number; look?: 
     "x-content-type-options": "nosniff",
     "referrer-policy": "strict-origin-when-cross-origin"
   }
-  if (o.look) headers["content-security-policy"] = cspOf(o.look, o.form)
+  if (o.look) headers["content-security-policy"] = cspOf(o.look, o.form, o.images)
   return { status: o.status ?? 200, contentType: o.contentType, body: buf, headers, etag }
 }
 
@@ -271,6 +286,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const publishing = yield* Publishing
   const address = yield* BlogAddress
   const moderation = yield* Moderation
+  const imageFiles = yield* ImageFiles
   const cache = cacheFor(publishing)
   /** Readers can only join a list when the confirmation can be emailed to them. */
   const listOpen = (yield* Mailer).kind === "email"
@@ -291,6 +307,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const stamp = handleStamp + publishing.stamp(`u:${userId}`)
   const origin = { url: address.urlFor(handle, request), app: address.appUrl(request) }
   const theme = settings.themeId
+  const imageBase = imageFiles.enabled ? imageFiles.publicBase ?? `${origin.app}/i` : undefined
   const look = (themeId: ThemeId): Look => ({ themeId, tweaks: settings.tweaks })
   const blogFor = (canonical: string): BlogInfo => ({
     title: settings.title, description: settings.description, url: origin.url, tweaks: settings.tweaks,
@@ -333,7 +350,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
       const live = yield* publishing.listLive(userId, FEED_SIZE)
       const posts = live.map((p) => ({ ...p.publication, blocks: p.revision.blocks }))
       const updatedAt = d.posts.map((p) => p.updatedAt).sort().at(-1)
-      return render(renderFeed({ blog: blogFor("/feed.xml"), posts, ...(updatedAt ? { updatedAt } : {}) }), { contentType: "application/rss+xml; charset=utf-8" })
+      return render(renderFeed({ blog: blogFor("/feed.xml"), posts, ...(imageBase ? { images: imageBase } : {}), ...(updatedAt ? { updatedAt } : {}) }), { contentType: "application/rss+xml; charset=utf-8" })
     })))
   }
 
@@ -416,10 +433,11 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
         themeId, blog: blogFor(canonical),
         post: { title: pub.title, slug: pub.slug, tags: pub.tags, blocks: revision.blocks, publishedAt: pub.publishedAt, updatedAt: pub.updatedAt },
         ...(place ? { series: place } : {}),
+        ...(imageBase ? { images: imageBase } : {}),
         // A path, not an address: it stays on whichever host and scheme the reader came in on.
         ...(listOpen ? { subscribe: { action: address.subdomains ? "/subscribe" : `/@${handle}/subscribe`, privacyUrl: `${origin.app}/privacy` } } : {})
       })
-      return { ...render(html, { contentType: HTML, look: look(themeId), form: listOpen }), postId: pub.postId }
+      return { ...render(html, { contentType: HTML, look: look(themeId), form: listOpen, images: imageSources(revision.blocks, imageBase) }), postId: pub.postId }
     }))
     if (!rendered) return yield* page404()
     if (rendered.postId) yield* countView(request, userId, rendered.postId, origin.url)
@@ -433,7 +451,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
 const renderGate = makeGate(4, 40, "page views")
 export const serveBlog = (handle: string, rest: string) => renderBlog(handle, rest)
 
-type BlogServices = Publishing | BlogAddress | Moderation | Mailer | MailStore | Subscribers | ViewCounter
+type BlogServices = Publishing | BlogAddress | Moderation | Mailer | MailStore | Subscribers | ViewCounter | ImageFiles
 const takeSignUp = (handle: string) => signUp(handle, (look) => cspOf(look))
 
 /** `POST /@handle/subscribe`, for blogs without their own subdomain. */

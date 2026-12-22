@@ -1,5 +1,5 @@
 import { enabledProviders } from "./oauth.ts"
-import { CurrentUser, type AccessToken, type User, GHOST_MINUTES, GhostRefused, HandleReserved, SlowDown, isValidHandle, NEW_ACCOUNT_POSTS_PER_DAY, NoSuchBlog, NotAdmin, NotOwner, PocketPressApi, VIEW_DAYS_KEPT, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
+import { CurrentUser, type AccessToken, type User, GHOST_MINUTES, GhostRefused, HandleReserved, SlowDown, isValidHandle, NEW_ACCOUNT_POSTS_PER_DAY, NoSuchBlog, NotAdmin, NotOwner, PocketPressApi, VIEW_DAYS_KEPT, PostNotFound, PublishRefused, imageIdOf, MAX_IMAGES_PER_POST, WrongConfirmation, type BlogSettings, type PostDraft } from "@pocketpress/schema"
 import { Config, Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
@@ -16,6 +16,9 @@ import { CONNECTION_ID, type Connection } from "./Connections.ts"
 import { Mailer } from "./Mailer.ts"
 import { MailStore } from "./MailStore.ts"
 import { FragmentStore } from "./FragmentStore.ts"
+import { ImageFiles } from "./ImageFiles.ts"
+import { ImagesHandlers, purgeImages } from "./imageHandlers.ts"
+import { ImageStore } from "./ImageStore.ts"
 import { Moderation } from "./Moderation.ts"
 import { makeRelyingParty, PasskeysHandlers } from "./passkeys.ts"
 import { PostStore } from "./PostStore.ts"
@@ -39,10 +42,12 @@ const SystemHandlers = HttpApiBuilder.group(
     const { enabled: ai } = yield* Ai
     const relyingParty = yield* makeRelyingParty
     const mailer = yield* Mailer
+    const imageFiles = yield* ImageFiles
+    const images = imageFiles.enabled ? imageFiles.publicBase ?? "/i" : undefined
     return handlers.handleAll({
       status: () =>
         Effect.all([enabledProviders, relyingParty, mailer.failing]).pipe(
-          Effect.map(([signIn, rp, emailFailing]) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, passkeys: rp !== undefined, devTools, ai, ...(emailFailing ? { emailFailing } : {}) }))
+          Effect.map(([signIn, rp, emailFailing]) => ({ storage: store.kind, startedAt, signIn, signUps: signUps.mode, passkeys: rp !== undefined, devTools, ai, ...(images ? { images } : {}), ...(emailFailing ? { emailFailing } : {}) }))
         )
     })
   })
@@ -237,6 +242,8 @@ const AccountHandlers = HttpApiBuilder.group(
     const mailStore = yield* MailStore
     const subscribers = yield* Subscribers
     const views = yield* ViewCounter
+    const imageStore = yield* ImageStore
+    const imageFiles = yield* ImageFiles
     const exports = yield* exportLimiter
     const exporting = new Set<string>()
     const exportAccount = Effect.fnUntraced(function* (user: User) {
@@ -295,6 +302,7 @@ const AccountHandlers = HttpApiBuilder.group(
           yield* subscribers.purge(user.userId)
           yield* subscribers.forgetEmail(user.email)
           yield* views.purge(user.userId)
+          yield* purgeImages(user.userId).pipe(Effect.provideService(ImageStore, imageStore), Effect.provideService(ImageFiles, imageFiles))
           yield* posts.purge(user.userId)
           yield* fragments.purge(user.userId)
           yield* moderation.forgetUser(user.userId)
@@ -315,6 +323,7 @@ const PublishingHandlers = HttpApiBuilder.group(
     const address = yield* BlogAddress
     const signUps = yield* SignUps
     const publishes = yield* publishLimiter
+    const imageStore = yield* ImageStore
     const owner = Effect.gen(function* () { return (yield* CurrentUser).userId })
     /** Refuse public blog or series text that names a listed domain. Admins are never asked. */
     const checkText = Effect.fnUntraced(function* (handle: string, texts: ReadonlyArray<string>) {
@@ -327,6 +336,17 @@ const PublishingHandlers = HttpApiBuilder.group(
     const checkSeries = Effect.fnUntraced(function* (userId: string, texts: ReadonlyArray<string>) {
       const blog = yield* publishing.getBlog(userId)
       yield* checkText(Option.match(blog, { onNone: () => "", onSome: (b) => b.handle }), texts)
+    })
+    const imageProblem = Effect.fnUntraced(function* (userId: string, draft: PostDraft) {
+      const ids = draft.blocks.flatMap((b) => (b.type === "image" ? imageIdOf(b.attrs) ?? [] : []))
+      if (ids.length === 0) return undefined
+      if (ids.length > MAX_IMAGES_PER_POST) {
+        return new PublishRefused({ reason: "too-many-images", message: `A post can hold up to ${MAX_IMAGES_PER_POST} pictures, and this one has ${ids.length}.` })
+      }
+      const ready = yield* imageStore.readyAmong(userId, ids)
+      const waiting = ids.filter((id) => !ready.has(id)).length
+      if (waiting === 0) return undefined
+      return new PublishRefused({ reason: "images-uploading", message: waiting === 1 ? "1 image is still uploading." : `${waiting} images are still uploading.` })
     })
     const withUrl = Effect.fnUntraced(function* (blog: BlogSettings) {
       const request = yield* HttpServerRequest.HttpServerRequest
@@ -387,6 +407,11 @@ const PublishingHandlers = HttpApiBuilder.group(
             const problem = postProblem(draft.value, { newAccount, ownHost })
             if (problem) return yield* problem
           }
+          // Readers must never get a post with a hole in it, and nobody may show another account's picture.
+          if (draft.value.version === payload.expectedVersion) {
+            const problem = yield* imageProblem(o, draft.value)
+            if (problem) return yield* problem
+          }
           const published = yield* publishing.publish(o, draft.value, payload, newAccount ? NEW_ACCOUNT_POSTS_PER_DAY : undefined)
           return yield* publicationUrl(o, published)
         }),
@@ -417,7 +442,7 @@ const PublishingHandlers = HttpApiBuilder.group(
 export const apiRoutesWith = <E, R>(ai: Layer.Layer<Ai, E, R>) =>
   Layer.mergeAll(
     HttpApiBuilder.layer(PocketPressApi).pipe(
-      Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, PasskeysHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, SubscribersHandlers, StatsHandlers, AiHandlers, DevHandlers]),
+      Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, PasskeysHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, SubscribersHandlers, StatsHandlers, AiHandlers, ImagesHandlers, DevHandlers]),
       Layer.provide([AuthenticationLive, DevTools.layerFromEnv, ai])
     ),
     SecurityMiddleware

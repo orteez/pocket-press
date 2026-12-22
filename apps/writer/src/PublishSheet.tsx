@@ -11,6 +11,7 @@ type State =
   | { kind: "offline" }
   | { kind: "missing" }
   | { kind: "setup" }
+  | { kind: "uploading"; count: number; problem?: string | undefined }
   | { kind: "ready"; blog: Blog; publication: Publication | null; version: number; series: ReadonlyArray<Series> }
 
 /**
@@ -18,11 +19,13 @@ type State =
  * first makes sure this device's edits are there (`prepare`), then publishes exactly the version
  * it looked at: if another device changed the post meanwhile, the server says so instead.
  */
-export const PublishSheet = ({ postId, email, prepare, onPublished }: {
+export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: {
   postId: string
   email: string
   /** Save and sync this post. False when it couldn't reach the server. */
   prepare: () => Promise<boolean>
+  /** Pictures of this post still to upload, and a way to hear when that changes. */
+  pictures: { waiting: () => Promise<{ count: number; problem?: string | undefined }>; subscribe: (f: () => void) => Promise<() => void> }
   onPublished: (p: Publication | null, blog: Blog) => void
 }) => {
   const [state, setState] = useState<State>({ kind: "loading" })
@@ -36,6 +39,8 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
     setState({ kind: "loading" })
     setError(null)
     if (!(await prepare())) return setState({ kind: "offline" })
+    const uploading = await pictures.waiting()
+    if (uploading.count > 0) return setState({ kind: "uploading", ...uploading })
     try {
       const [blog, published, draft] = await Promise.all([api.getBlog(), api.listPublished(), api.getPost(postId)])
       if (!draft) return setState({ kind: "missing" })
@@ -54,6 +59,29 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
     void load()
   }, [postId])
 
+  // Waiting for pictures: carry on by itself once they're up.
+  const uploadingNow = state.kind === "uploading"
+  useEffect(() => {
+    if (!uploadingNow) return
+    let stop = () => {}
+    let gone = false
+    const check = async () => {
+      const now = await pictures.waiting()
+      if (gone) return
+      if (now.count === 0) void load()
+      else setState({ kind: "uploading", ...now })
+    }
+    void pictures.subscribe(() => void check()).then((s) => {
+      if (gone) return s()
+      stop = s
+      void check()
+    })
+    return () => {
+      gone = true
+      stop()
+    }
+  }, [uploadingNow])
+
   if (state.kind === "loading") return <p className="sheet-note">Syncing…</p>
   if (state.kind === "offline") {
     return (
@@ -64,6 +92,14 @@ export const PublishSheet = ({ postId, email, prepare, onPublished }: {
     )
   }
   if (state.kind === "missing") return <p className="sheet-note">This post hasn't reached the server yet. Give it a moment, then try again.</p>
+  if (state.kind === "uploading") {
+    return (
+      <>
+        <p className="sheet-note" role="status">{state.count === 1 ? "1 image is" : `${state.count} images are`} still uploading.</p>
+        {state.problem && <p className="form-error" role="alert">{state.problem} Remove that picture to publish without it.</p>}
+      </>
+    )
+  }
   if (state.kind === "setup") {
     return (
       <>

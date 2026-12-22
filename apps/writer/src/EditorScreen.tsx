@@ -1,9 +1,11 @@
-import { docToBlocks, blocksToDoc, isKeptType, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
-import { DEFAULT_THEME, excerptOf, MAX_TITLE_LENGTH, sameTags, type Block, type ThemeId, type Tweaks } from "@pocketpress/schema"
+import { docToBlocks, blocksToDoc, insertKept, isKeptType, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
+import { DEFAULT_THEME, excerptOf, imageIdOf, MAX_IMAGES_PER_POST, MAX_TITLE_LENGTH, sameTags, type Block, type ThemeId, type Tweaks } from "@pocketpress/schema"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { ErrorBoundary } from "./ErrorBoundary.tsx"
+import { ImageSheet } from "./ImageSheet.tsx"
+import { lsGet } from "./safeStorage.ts"
 import { AltPopover } from "./AltPopover.tsx"
 import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
 import { api } from "./api.ts"
@@ -33,6 +35,7 @@ type SheetState =
   | { kind: "suggest"; blockId: string }
   | { kind: "fix"; blockId: string }
   | { kind: "link" }
+  | { kind: "image"; blockId: string }
 
 const kindGlyph: Record<BlockKind, string> = { paragraph: "¶", h2: "H2", h3: "H3", quote: "❝", bullets: "•", numbers: "1." }
 const kindOf = (type: TextBlockType, level: number, ordered: boolean): BlockKind =>
@@ -108,7 +111,7 @@ const MAX_PASTE_CHARS = 200_000
 
 const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; onBack: () => void }) => {
   const { postId } = record
-  const { store, engine, email, ghost } = useAccount()
+  const { store, engine, email, ghost, images } = useAccount()
   const sync = useEngineStatus()
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" })
   const [altId, setAltId] = useState<string | null>(null)
@@ -152,6 +155,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
 
   // Callbacks from inside ProseMirror plugins are wired once; route them through a ref.
   const openRef = useRef<{ variants: (pos: number, limit: boolean) => void }>({ variants: () => {} })
+  const fileEl = useRef<HTMLInputElement>(null)
 
   const extensions = useMemo(() => pocketPressExtensions({
     onOpen: (info) => {
@@ -168,7 +172,19 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
       const end = el.value.length
       el.setSelectionRange(end, end)
     },
-    placeholder: "Write something, or type / for blocks…"
+    placeholder: "Write something, or type / for blocks…",
+    image: {
+      open: (blockId) => openSheet({ kind: "image", blockId }),
+      show: (imageId, use) => {
+        let stop: (() => void) | undefined
+        let gone = false
+        images().then((i) => { if (!gone) stop = i.show(imageId, use) }, () => use(null))
+        return () => {
+          gone = true
+          stop?.()
+        }
+      }
+    }
   }), [])
 
   const editor = useEditor({
@@ -402,6 +418,47 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
     window.setTimeout(() => editor.view.dom.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`)?.scrollIntoView({ block: "center" }), 0)
   }
 
+  // Known from the server, or (with no connection yet) from last time.
+  const canAddPictures = !ghost && (sync.images !== undefined || (sync.connection !== "online" && lsGet(`pp.${email}.imageBase`) !== null))
+  const pickPicture = canAddPictures ? () => fileEl.current?.click() : undefined
+
+  const addPicture = async (file: File) => {
+    let count = 0
+    editor.state.doc.forEach((n) => { if (n.type.name === "keptBlock" && imageIdOf((n.attrs.block as Block).attrs)) count++ })
+    if (count >= MAX_IMAGES_PER_POST) return setNotice(`A post can hold up to ${MAX_IMAGES_PER_POST} pictures.`)
+    setNotice("Adding the picture…")
+    try {
+      const block = await (await images()).add(file)
+      // The writer may have left while it was being resized: put it at the end of the post instead.
+      if (editor.isDestroyed) {
+        await store.update(postId, (r) => (!r || r.deleted ? undefined : { ...r, blocks: [...r.blocks, block], updatedAt: new Date().toISOString() }))
+        engine.kick(0, postId)
+      } else insertKept(editor, block)
+      setNotice(null)
+    } catch (error) {
+      setNotice(isQuotaError(error) ? "This device is out of storage, so the picture couldn't be added."
+        : error instanceof Error && error.name !== "TypeError" && error.message ? error.message : "Couldn't add that picture.")
+    }
+  }
+
+  /** Addresses the preview frame can load this draft's pictures from. */
+  const [pictures, setPictures] = useState<ReadonlyMap<string, string>>()
+  useEffect(() => {
+    if (!preview || !saved.some((b) => b.type === "image" && imageIdOf(b.attrs))) return
+    void images().then((i) => i.previewSources(saved)).then(setPictures).catch(() => {})
+  }, [preview, saved])
+
+  const pictureQueue = {
+    waiting: async () => {
+      const blocks = docToBlocks(editor.state.doc)
+      if (!blocks.some((b) => b.type === "image" && imageIdOf(b.attrs))) return { count: 0 }
+      const i = await images()
+      i.kick()
+      return i.waiting(blocks)
+    },
+    subscribe: async (f: () => void) => (await images()).subscribe(f)
+  }
+
   const aiHelp = sync.ai && ai && !ghost
   const overlayOpen = sheet.kind !== "none" || altId !== null || blockPickerOpen
 
@@ -424,7 +481,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
       <main className="page editor-scroll">
         {preview ? (
           <Preview title={title} tags={tags} blocks={saved} themeId={theme.id} blogTitle={blogTitle} tweaks={tweaks}
-            onTheme={(id) => setTheme({ id, chosen: true })} />
+            onTheme={(id) => setTheme({ id, chosen: true })} pictures={pictures} />
         ) : (
           <>
             <textarea ref={titleEl} className="title-input" rows={1} readOnly={ghost} maxLength={MAX_TITLE_LENGTH} placeholder="Title" value={title}
@@ -454,10 +511,10 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
 
       {!preview && !ghost && (
         <>
-          <SlashMenu editor={editor} frameRef={frameRef} disabled={sheet.kind !== "none" || altId !== null} />
+          <SlashMenu editor={editor} frameRef={frameRef} disabled={sheet.kind !== "none" || altId !== null} onImage={pickPicture} />
           <SelectionMenu editor={editor} frameRef={frameRef} suppressed={overlayOpen} onOpenLink={() => openSheet({ kind: "link" })} />
           {altId && <AltPopover editor={editor} altId={altId} frameRef={frameRef} onDone={closeAlt} />}
-          <BlockPicker open={blockPickerOpen} active={ui.kind} editor={editor} onClose={closeBlockPicker} />
+          <BlockPicker open={blockPickerOpen} active={ui.kind} editor={editor} onClose={closeBlockPicker} onImage={pickPicture} />
         </>
       )}
 
@@ -509,12 +566,22 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
         </nav>
       )}
 
+      <input ref={fileEl} type="file" accept="image/*" hidden aria-label="Add a picture"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          // Cleared so the same picture can be picked again.
+          e.target.value = ""
+          if (file) void addPicture(file)
+        }} />
+      <Sheet open={sheet.kind === "image"} onClose={close} title="Picture">
+        {sheet.kind === "image" && <ImageSheet editor={editor} blockId={sheet.blockId} />}
+      </Sheet>
       <Sheet open={sheet.kind === "link"} onClose={close} title="Link">
         {sheet.kind === "link" && <LinkSheet editor={editor} onDone={close} />}
       </Sheet>
       <Sheet open={sheet.kind === "publish"} onClose={close} title="Publish">
         {sheet.kind === "publish" && (
-          <PublishSheet postId={postId} email={email} prepare={prepare}
+          <PublishSheet postId={postId} email={email} prepare={prepare} pictures={pictureQueue}
             onPublished={(p, blog) => {
               if (p) success()
               setBlogTitle(blog.title)

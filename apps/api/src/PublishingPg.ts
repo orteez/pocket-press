@@ -1,12 +1,12 @@
 import {
-  BlogNotSetUp, DraftChanged, HandleTaken, MAX_REVISIONS_PER_POST, MAX_SERIES, NothingToPublish, normalizeTags, plainText, resolveBlock, SeriesNotFound,
+  BlogNotSetUp, DraftChanged, HandleTaken, MAX_REVISIONS_PER_POST, MAX_SERIES, NothingToPublish, normalizeTags, resolveBlock, SeriesNotFound,
   slugify, TooManySeries, uniqueSlug,
   type BlogSettings, type Publication, type Revision
 } from "@pocketpress/schema"
 import { Effect, Layer, Option } from "effect"
 import { randomBytes } from "node:crypto"
 import { Db } from "./Db.ts"
-import { dayAgo, makeStamps, Publishing, tooManyPosts, type Published, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
+import { hasSomethingToRead, dayAgo, makeStamps, Publishing, tooManyPosts, type Published, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
 
 const newId = (prefix: string) => `${prefix}${randomBytes(9).toString("base64url")}`
 
@@ -74,7 +74,7 @@ export const publishingPg = Layer.effect(
             const title = draft.title.trim()
             if (!title) return yield* new NothingToPublish({ message: "Give the post a title before publishing." })
             const blocks = draft.blocks.map(resolveBlock)
-            if (!blocks.some((b) => b.type !== "divider" && plainText(b.content).trim())) {
+            if (!hasSomethingToRead(blocks)) {
               return yield* new NothingToPublish({ message: "Write something before publishing." })
             }
             const now = new Date().toISOString()

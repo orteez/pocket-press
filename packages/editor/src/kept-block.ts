@@ -1,8 +1,9 @@
-import { Node } from "@tiptap/core"
-import type { Node as PMNode } from "@tiptap/pm/model"
+import { Node, type Editor } from "@tiptap/core"
+import { DOMSerializer, type DOMOutputSpec, type Node as PMNode } from "@tiptap/pm/model"
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from "@tiptap/pm/state"
 import type { EditorView } from "@tiptap/pm/view"
-import { activeVariant, MAX_VARIANTS, plainText, type Block } from "@pocketpress/schema"
+import { activeVariant, imageIdOf, MAX_VARIANTS, plainText, type Block } from "@pocketpress/schema"
+import { imageView, type ImageViewOptions } from "./image-view.ts"
 import { isKeptType } from "./convert.ts"
 
 /**
@@ -10,13 +11,17 @@ import { isKeptType } from "./convert.ts"
  * block rides along in the node, so what goes back to the store is what came out of it: variants,
  * attrs, rev and all. It shows as a placeholder, and only deliberate deleting removes it.
  */
-export const KeptBlock = Node.create({
+export const KeptBlock = Node.create<{ image: ImageViewOptions | undefined }>({
   name: "keptBlock",
   group: "block",
   atom: true,
   draggable: false,
   // Above the core keymap, so Backspace and Delete next to a kept block are seen here first.
   priority: 200,
+
+  addOptions() {
+    return { image: undefined }
+  },
 
   addAttributes() {
     return {
@@ -37,6 +42,25 @@ export const KeptBlock = Node.create({
   },
 
   renderHTML({ node }) {
+    return keptSpec(node)
+  },
+
+  // An uploaded picture is shown; everything else kept is the plain placeholder above.
+  addNodeView() {
+    return ({ node }) => {
+      const block = node.attrs.block as Block
+      const { image } = this.options
+      if (image && block.type === "image" && imageIdOf(block.attrs)) return imageView(node, image)
+      return { dom: DOMSerializer.renderSpec(document, keptSpec(node)).dom as HTMLElement }
+    }
+  },
+
+  addProseMirrorPlugins() {
+    return [keptGuardPlugin()]
+  }
+})
+
+const keptSpec = (node: PMNode): DOMOutputSpec => {
     const block = node.attrs.block as Block
     const alt = block.attrs?.["alt"]
     const text = plainText(activeVariant(block).content) || (typeof alt === "string" ? alt : "")
@@ -46,12 +70,7 @@ export const KeptBlock = Node.create({
       ["div", { class: "pp-kept-label" }, block.type === "image" ? "Image" : "Can't be edited in this version"],
       ...(text ? [["div", { class: "pp-kept-text" }, text] as const] : [])
     ]
-  },
-
-  addProseMirrorPlugins() {
-    return [keptGuardPlugin()]
-  }
-})
+}
 
 /** Clipboard data may come from anywhere: take it only when it has a block's shape. */
 const parseKept = (json: string | null): Block | null => {
@@ -120,3 +139,45 @@ const keptGuardPlugin = () =>
       }
     }
   })
+
+/** The kept block with this id, and where it is. */
+export const findKept = (doc: PMNode, blockId: string): { pos: number; block: Block } | undefined => {
+  let found: { pos: number; block: Block } | undefined
+  doc.forEach((node, pos) => {
+    if (!found && node.type.name === "keptBlock" && node.attrs.blockId === blockId) found = { pos, block: node.attrs.block as Block }
+  })
+  return found
+}
+
+/** The writer changed a kept block (a picture's caption or description). One undoable step; the block's rev goes up. */
+export const updateKept = (editor: Editor, blockId: string, change: (block: Block) => Block): void => {
+  const found = findKept(editor.state.doc, blockId)
+  if (!found) return
+  const next = change(found.block)
+  if (next === found.block) return
+  const node = editor.state.doc.nodeAt(found.pos)!
+  editor.view.dispatch(editor.state.tr.setNodeMarkup(found.pos, undefined, { ...node.attrs, block: { ...next, rev: found.block.rev + 1 } }))
+}
+
+/** Put a new block of a kept type (a picture) where the writer is, with somewhere to keep typing below it. */
+export const insertKept = (editor: Editor, block: Block): void => {
+  const { state } = editor
+  const { selection, schema } = state
+  const kept = schema.nodes["keptBlock"]!.create({ blockId: block.id, block })
+  const $from = selection.$from
+  const tr = state.tr
+  let at: number
+  if (selection instanceof NodeSelection || $from.depth < 1) {
+    at = selection.to
+    tr.insert(at, kept)
+  } else {
+    const current = $from.node(1)
+    const empty = current.type.name === "variantBlock" && current.attrs.blockType === "paragraph" && isBlank(current)
+    at = empty ? $from.before(1) : $from.after(1)
+    if (empty) tr.replaceWith(at, $from.after(1), kept)
+    else tr.insert(at, kept)
+  }
+  const after = at + kept.nodeSize
+  if (tr.doc.nodeAt(after)?.type.name !== "variantBlock") tr.insert(after, schema.nodes["variantBlock"]!.createAndFill()!)
+  editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView())
+}

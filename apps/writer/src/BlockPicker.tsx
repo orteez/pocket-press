@@ -34,11 +34,13 @@ export const applyBlockOption = (editor: Editor, id: BlockKind | "divider"): voi
 }
 
 /** Explicit block-type and divider picker popover anchored above the editor toolbar. */
-export const BlockPicker = ({ open, active, editor, onClose }: {
+export const BlockPicker = ({ open, active, editor, onClose, onImage }: {
   open: boolean
   active: BlockKind
   editor: Editor
   onClose: () => void
+  /** Ask for a picture. Absent when pictures can't be added. */
+  onImage?: (() => void) | undefined
 }) => {
   const ref = useRef<HTMLDivElement>(null)
 
@@ -97,6 +99,12 @@ export const BlockPicker = ({ open, active, editor, onClose }: {
           </button>
         )
       })}
+      {onImage && (
+        <button type="button" role="menuitem" className="block-picker-item" onClick={() => { onImage(); onClose() }}>
+          <span className="block-picker-glyph" aria-hidden="true">▣</span>
+          <span className="block-picker-label">Picture</span>
+        </button>
+      )}
     </div>
   )
 }

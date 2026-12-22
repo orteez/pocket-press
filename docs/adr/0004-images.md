@@ -1,6 +1,6 @@
 # 0004: Images
 
-- **Status:** Proposed, 2026-12-22
+- **Status:** Accepted, 2026-12-22 (Images, in [`../decisions.md`](../decisions.md)). Steps 1 to 3 are built; step 4 isn't.
 - **Builds on:** README §4 and §11, Publishing and Limits on one account in [`../decisions.md`](../decisions.md).
 
 ## Questions for the owner

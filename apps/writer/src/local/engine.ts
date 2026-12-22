@@ -44,6 +44,8 @@ export interface EngineStatus {
   readonly devTools: boolean
   /** This server can give AI writing help. */
   readonly ai: boolean
+  /** Where this server keeps pictures. Undefined: not known yet, or it keeps none. */
+  readonly images?: string | undefined
   /** A sync is under way. */
   readonly syncing: boolean
   /** How many items the server refuses for good (or sent back unreadable): they stay here, the rest syncs. */
@@ -233,7 +235,7 @@ export class SyncEngine {
 
   private async cycle() {
     const status = await this.api.status()
-    this.set({ storage: status.storage, devTools: status.devTools === true, ai: status.ai === true })
+    this.set({ storage: status.storage, devTools: status.devTools === true, ai: status.ai === true, images: status.images })
     const epoch = status.startedAt
     // Pull first: local edits get merged with the server's before they're sent, and posts the
     // server lost or deleted are sorted out before anything is pushed to them.

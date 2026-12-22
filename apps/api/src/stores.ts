@@ -6,6 +6,9 @@ import { aiStorePg } from "./AiStorePg.ts"
 import { databaseUrl, layerFromUrl } from "./Db.ts"
 import { FragmentStore } from "./FragmentStore.ts"
 import { fragmentStorePg } from "./FragmentStorePg.ts"
+import { ImageFiles } from "./ImageFiles.ts"
+import { ImageStore } from "./ImageStore.ts"
+import { imageStorePg } from "./ImageStorePg.ts"
 import { MailStore } from "./MailStore.ts"
 import { mailStorePg } from "./MailStorePg.ts"
 import { Moderation, moderationPg } from "./Moderation.ts"
@@ -25,12 +28,12 @@ const Stores = Layer.unwrap(
     const url = yield* databaseUrl
     if (url !== undefined) {
       yield* Effect.logInfo("DATABASE_URL set: using Postgres")
-      return Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg, aiStorePg, mailStorePg, subscribersPg, viewStorePg).pipe(Layer.provideMerge(layerFromUrl(url)))
+      return Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg, aiStorePg, mailStorePg, subscribersPg, viewStorePg, imageStorePg).pipe(Layer.provideMerge(layerFromUrl(url)))
     }
     yield* Effect.logWarning("No DATABASE_URL: using the in-memory store. For testing only: every draft, account and blog is lost when this process restarts.")
-    return Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory, Subscribers.layerMemory, ViewStore.layerMemory)
+    return Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory, Subscribers.layerMemory, ViewStore.layerMemory, ImageStore.layerMemory)
   })
 )
 
 /** The stores, plus what reads them: the sign-up policy and the view counter. */
-export const StoresFromEnv = Layer.mergeAll(SignUps.layer, ViewCounter.layer).pipe(Layer.provideMerge(Stores))
+export const StoresFromEnv = Layer.merge(Layer.mergeAll(SignUps.layer, ViewCounter.layer).pipe(Layer.provideMerge(Stores)), ImageFiles.layerFromEnv)

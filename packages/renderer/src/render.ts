@@ -1,4 +1,4 @@
-import { tagSlug, type ResolvedBlock, type TextRun, type ThemeId, type Tweaks } from "@pocketpress/schema"
+import { IMAGE_SMALL_SIDE, imageIdOf, imageUrl, tagSlug, type ResolvedBlock, type TextRun, type ThemeId, type Tweaks } from "@pocketpress/schema"
 import { themeCss } from "./themes.ts"
 
 /**
@@ -50,7 +50,37 @@ const linesOf = (runs: ReadonlyArray<TextRun>): Array<Array<TextRun>> => {
 
 const attr = (b: ResolvedBlock, key: string): unknown => b.attrs?.[key]
 
-export const blockHtml = (b: ResolvedBlock): string => {
+/** Where an uploaded picture is: a base address (both sizes), or the writer's own lookup for its preview. */
+export type ImageSource = string | ((imageId: string) => string | undefined)
+
+/** A side in pixels worth writing into a page, so nothing moves when the picture arrives. */
+const side = (v: unknown): number | undefined => (typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 10_000 ? v : undefined)
+
+const imageHtml = (b: ResolvedBlock, inner: string, images: ImageSource | undefined): string => {
+  const caption = inner ? `<figcaption>${inner}</figcaption>` : ""
+  const id = imageIdOf(b.attrs)
+  const outside = typeof attr(b, "src") === "string" ? safeHref(attr(b, "src") as string) : null
+  const w = side(attr(b, "width"))
+  const h = side(attr(b, "height"))
+  let src: string | undefined
+  let srcset = ""
+  if (id === undefined) src = outside && /^https?:|^\//.test(outside) ? outside : undefined
+  else if (typeof images === "function") src = images(id)
+  else if (images !== undefined) {
+    src = imageUrl(images, id)
+    const long = Math.max(w ?? 0, h ?? 0)
+    if (w && long > IMAGE_SMALL_SIDE) {
+      srcset = ` srcset="${escapeHtml(`${imageUrl(images, id, true)} ${Math.round((w * IMAGE_SMALL_SIDE) / long)}w, ${src} ${w}w`)}" sizes="(max-width: 700px) 100vw, 700px"`
+    }
+  }
+  // Nowhere to show it from (an export): the writer's caption still goes out.
+  if (!src) return id !== undefined && caption ? `<figure>${caption}</figure>` : ""
+  const alt = typeof attr(b, "alt") === "string" ? (attr(b, "alt") as string) : ""
+  const size = w && h ? ` width="${w}" height="${h}"` : ""
+  return `<figure><img src="${escapeHtml(src)}"${srcset} alt="${escapeHtml(alt)}"${size} loading="lazy">${caption}</figure>`
+}
+
+export const blockHtml = (b: ResolvedBlock, images?: ImageSource): string => {
   const inner = runsHtml(b.content)
   switch (b.type) {
     case "heading":
@@ -64,18 +94,14 @@ export const blockHtml = (b: ResolvedBlock): string => {
       const tag = attr(b, "ordered") === true ? "ol" : "ul"
       return items.length ? `<${tag}>${items.map((i) => `<li>${i}</li>`).join("")}</${tag}>` : ""
     }
-    case "image": {
-      const src = typeof attr(b, "src") === "string" ? safeHref(attr(b, "src") as string) : null
-      if (!src || !/^https?:|^\//.test(src)) return ""
-      const alt = typeof attr(b, "alt") === "string" ? (attr(b, "alt") as string) : ""
-      return `<figure><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy">${inner ? `<figcaption>${inner}</figcaption>` : ""}</figure>`
-    }
+    case "image":
+      return imageHtml(b, inner, images)
     default:
       return inner ? `<p>${inner.replace(/\n/g, "<br>")}</p>` : ""
   }
 }
 
-export const blocksHtml = (blocks: ReadonlyArray<ResolvedBlock>): string => blocks.map(blockHtml).join("\n")
+export const blocksHtml = (blocks: ReadonlyArray<ResolvedBlock>, images?: ImageSource): string => blocks.map((b) => blockHtml(b, images)).join("\n")
 
 /** Plain text of the first words, for the index, feeds and meta descriptions. */
 export const excerpt = (blocks: ReadonlyArray<ResolvedBlock>, max = 180): string => {
@@ -243,7 +269,7 @@ const subscribeHtml = (f: SubscribeForm): string => `<form class="subscribe" met
 </form>
 `
 
-export const renderPostPage = (o: { themeId: ThemeId; blog: BlogInfo; post: PostInfo; series?: SeriesPlace; subscribe?: SubscribeForm }): string => {
+export const renderPostPage = (o: { themeId: ThemeId; blog: BlogInfo; post: PostInfo; series?: SeriesPlace; images?: ImageSource; subscribe?: SubscribeForm }): string => {
   const { blog, post, series } = o
   const l = links(blog)
   const url = l.post(post.slug)
@@ -272,7 +298,7 @@ export const renderPostPage = (o: { themeId: ThemeId; blog: BlogInfo; post: Post
 <article>
 ${seriesNote}<h1>${escapeHtml(post.title)}</h1>
 <p class="meta"><time datetime="${escapeHtml(post.publishedAt)}">${formatDate(post.publishedAt)}</time>${updated}</p>
-${blocksHtml(post.blocks)}
+${blocksHtml(post.blocks, o.images)}
 ${tagList(blog, post.tags)}
 ${seriesNav}</article>
 ${o.subscribe ? subscribeHtml(o.subscribe) : ""}</main>`
@@ -386,7 +412,7 @@ const xml = (s: string) =>
 export const MAX_FEED_ITEM_CHARS = 250_000
 
 /** RSS 2.0 with the full post in content:encoded. Entries newest first. */
-export const renderFeed = (o: { blog: BlogInfo; posts: ReadonlyArray<PostInfo & { readonly postId: string }>; updatedAt?: string }): string => {
+export const renderFeed = (o: { blog: BlogInfo; posts: ReadonlyArray<PostInfo & { readonly postId: string }>; updatedAt?: string; images?: ImageSource }): string => {
   const { blog } = o
   const l = links(blog)
   const items = o.posts.map((p) => {
@@ -398,7 +424,7 @@ export const renderFeed = (o: { blog: BlogInfo; posts: ReadonlyArray<PostInfo & 
 <pubDate>${new Date(p.publishedAt).toUTCString()}</pubDate>
 ${p.tags.map((t) => `<category>${xml(t)}</category>`).join("")}
 <description>${xml(excerpt(p.blocks, 280))}</description>
-${(() => { const html = blocksHtml(p.blocks); return html.length > MAX_FEED_ITEM_CHARS ? "" : `<content:encoded>${xml(html)}</content:encoded>` })()}
+${(() => { const html = blocksHtml(p.blocks, o.images); return html.length > MAX_FEED_ITEM_CHARS ? "" : `<content:encoded>${xml(html)}</content:encoded>` })()}
 </item>`
   })
   return `<?xml version="1.0" encoding="UTF-8"?>

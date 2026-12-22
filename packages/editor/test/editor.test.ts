@@ -2,7 +2,7 @@
 import { Editor } from "@tiptap/core"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Block, Variant } from "@pocketpress/schema"
-import { blocksToDoc, classify, commitStep, docToBlocks, findAlt, normalizeHref, pocketPressExtensions } from "../src/index.ts"
+import { blocksToDoc, classify, commitStep, docToBlocks, findAlt, insertKept, normalizeHref, pocketPressExtensions, updateKept } from "../src/index.ts"
 
 const t = "2026-01-01T00:00:00.000Z"
 const v = (id: string, text: string, source: "human" | "ai" = "human"): Variant => ({ id, content: [{ text }], source, createdAt: t })
@@ -563,5 +563,41 @@ describe("attrs this editor doesn't know", () => {
     e.commands.setTextSelection(posOf(e, "h") + 1)
     e.commands.setBlockType("paragraph")
     expect(docToBlocks(e.state.doc)[0]!.attrs).toEqual({ anchor: "intro" })
+  })
+})
+
+const picture = (id: string, attrs: Record<string, unknown> = {}): Block => ({
+  id, type: "image", attrs: { imageId: "img_abcdefghij0123456789", width: 800, height: 600, alt: "", ...attrs },
+  variants: [v(`${id}_v`, "")], activeId: `${id}_v`, rev: 0
+})
+const shape = (e: Editor) => docToBlocks(e.state.doc).map((b) => b.type)
+
+describe("pictures", () => {
+  it("go where the writer is, with somewhere to keep typing below", () => {
+    const e = withImage([para("a", "Before")])
+    e.commands.setTextSelection(3)
+    insertKept(e, picture("new"))
+    expect(shape(e)).toEqual(["paragraph", "image", "paragraph"])
+    e.commands.insertContent("After")
+    expect(e.state.doc.child(2).textContent).toBe("After")
+    e.commands.undo()
+    e.commands.undo()
+    expect(shape(e)).toEqual(["paragraph"])
+  })
+
+  it("take the place of an empty paragraph", () => {
+    const e = withImage([para("a", "Before"), para("b", ""), para("z", "After")])
+    e.commands.setTextSelection(posOf(e, "b") + 1)
+    insertKept(e, picture("new"))
+    expect(docToBlocks(e.state.doc).map((b) => b.id)).toEqual(["a", "new", "z"])
+  })
+
+  it("take a caption and description as one undoable change that bumps rev", () => {
+    const e = withImage([picture("p"), para("z", "")])
+    updateKept(e, "p", (b) => ({ ...b, attrs: { ...b.attrs, alt: "A boat" } }))
+    expect(images(e)[0]!.attrs!.alt).toBe("A boat")
+    expect(images(e)[0]!.rev).toBe(1)
+    e.commands.undo()
+    expect(images(e)[0]).toEqual(picture("p"))
   })
 })
