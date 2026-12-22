@@ -1,6 +1,6 @@
 import {
   PocketPressApi, type AccessToken, type AccountExport, type AdminAccess, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type InviteMade, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SeedResult, type SignInLinkSent, type SyncRequest,
-  type SyncResponse, type User, type AiAccount, type ReadRequest, type ReadResponse, type SuggestRequest, type SuggestResponse
+  type SyncResponse, type User, type AiAccount, type FixRequest, type FixResponse, type ReadRequest, type ReadResponse, type SuggestRequest, type SuggestResponse
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
@@ -210,6 +210,7 @@ export const api = {
   aiAllow: (): Promise<void> => run((c) => c.ai.allow()),
   aiRead: (payload: ReadRequest, signal: AbortSignal): Promise<ReadResponse> => runAi((c) => c.ai.read({ payload }).pipe(Effect.catchIf(isAiError, inWords)), signal),
   aiSuggest: (payload: SuggestRequest, signal: AbortSignal): Promise<SuggestResponse> => runAi((c) => c.ai.suggest({ payload }).pipe(Effect.catchIf(isAiError, inWords)), signal),
+  aiFix: (payload: FixRequest, signal: AbortSignal): Promise<FixResponse> => runAi((c) => c.ai.fix({ payload }).pipe(Effect.catchIf(isAiError, inWords)), signal),
 
   listPosts: (): Promise<ReadonlyArray<PostSummary>> => run((c) => c.posts.list()),
   removePost: (postId: string): Promise<void> => run((c) => c.posts.remove({ params: { postId } })),

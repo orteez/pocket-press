@@ -28,7 +28,7 @@ export const Changes = ({ from, to }: { from: string; to: string }) => diffWords
  * All versions of one block. Also the "you hit the cap, drop one" prompt (README §2.2)
  * and the conflict picker (README §6): all three are the same list.
  */
-export const VariantSheet = ({ editor, blockId, limit, onRoom, onSuggest, onDone }: {
+export const VariantSheet = ({ editor, blockId, limit, onRoom, onSuggest, onFix, onDone }: {
   editor: Editor
   blockId: string
   limit: boolean
@@ -36,6 +36,8 @@ export const VariantSheet = ({ editor, blockId, limit, onRoom, onSuggest, onDone
   onRoom?: () => void
   /** The writer wants wording suggestions. Absent when there is no AI. */
   onSuggest?: (() => void) | undefined
+  /** The writer wants mistakes found. Absent when there is no AI. */
+  onFix?: (() => void) | undefined
   onDone: () => void
 }) => {
   const [showDiff, setShowDiff] = useState(true)
@@ -143,6 +145,9 @@ export const VariantSheet = ({ editor, blockId, limit, onRoom, onSuggest, onDone
       )}
       {!limit && onSuggest && (block.type === "paragraph" || block.type === "list") && activeText.trim() && (
         <button type="button" className="link-btn" onClick={onSuggest}>Suggest wording</button>
+      )}
+      {!limit && onFix && block.type !== "quote" && activeText.trim() && (
+        <button type="button" className="link-btn" onClick={onFix}>Fix mistakes</button>
       )}
     </div>
   )

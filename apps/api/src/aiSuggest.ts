@@ -1,4 +1,4 @@
-import { MAX_SUGGESTIONS, type ReadBlock, type Suggestion, type SuggestRequest } from "@pocketpress/schema"
+import { MAX_SUGGESTIONS, numbersIn, type ReadBlock, type Suggestion, type SuggestRequest } from "@pocketpress/schema"
 import { Option, Schema } from "effect"
 import { AnthropicStructuredOutput } from "effect/ai"
 import type { AiPrompt } from "./Ai.ts"
@@ -52,21 +52,6 @@ export const suggestPrompt = (request: SuggestRequest, target: ReadBlock): AiPro
 
 /** Curly and straight quotes and apostrophes as one, so only the words are compared. */
 const plainQuotes = (s: string) => s.replace(/[“”„«»]/g, "\"").replace(/[‘’‚]/g, "'")
-
-const NUMBER_WORDS = [
-  ["2", "two"], ["3", "three"], ["4", "four"], ["5", "five"], ["6", "six"], ["7", "seven"], ["8", "eight"], ["9", "nine"], ["10", "ten"],
-  ["11", "eleven"], ["12", "twelve"], ["13", "thirteen"], ["14", "fourteen"], ["15", "fifteen"], ["16", "sixteen"], ["17", "seventeen"], ["18", "eighteen"], ["19", "nineteen"],
-  ["20", "twenty"], ["30", "thirty"], ["40", "forty"], ["50", "fifty"], ["60", "sixty"], ["70", "seventy"], ["80", "eighty"], ["90", "ninety"],
-  ["100", "hundred"], ["1000", "thousand"], ["1000000", "million"], ["1000000000", "billion"], ["dozen", "dozen"]
-] as const
-const WORD_TO_DIGITS = new Map<string, string>(NUMBER_WORDS.map(([digits, word]) => [word, digits]))
-
-/** Numbers as digits, with "five" and "5" the same. "One" isn't counted: it is mostly a pronoun. */
-const numbersIn = (s: string): Array<string> => [
-  // Any script's digits; separators only between digits, so "1,000" is one number and "in 2019," is 2019.
-  ...[...s.matchAll(/\p{Nd}+(?:[.,:/]\p{Nd}+)*/gu)].map((m) => m[0]),
-  ...[...s.toLowerCase().matchAll(/[a-z]+/g)].flatMap((m) => WORD_TO_DIGITS.get(m[0]) ?? [])
-]
 
 const linksIn = (s: string): Array<string> =>
   [...s.matchAll(/\bhttps?:\/\/\S+|\bwww\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi)]
