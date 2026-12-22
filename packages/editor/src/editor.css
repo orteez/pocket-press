@@ -104,6 +104,9 @@
 
 .pp-editor hr { border: 0; border-top: 1px solid var(--pp-rule, #d6d3d1); margin: 1.25em 0; }
 .pp-editor hr.ProseMirror-selectednode { border-top: 2px solid var(--pp-accent, #c2410c); }
+.pp-kept { border: 1px dashed var(--pp-rule, #d6d3d1); border-radius: 10px; padding: 14px; text-align: center; color: var(--pp-muted, #57534e); overflow-wrap: anywhere; }
+.pp-kept-label { font: 600 0.8rem/1.4 system-ui, -apple-system, sans-serif; }
+.pp-kept.ProseMirror-selectednode { border: 2px solid var(--pp-accent, #c2410c); padding: 13px; }
 /* Placeholder decorations land on the node view's outer element. */
 .pp-editor .pp-block.is-empty::before {
   content: attr(data-placeholder); position: absolute; left: 10px; top: 5px;

@@ -1,6 +1,6 @@
 # 0003: Sending account email
 
-- **Status:** Accepted in part, 2026-12-22: Postmark (question 1). See "AI writing help and account email (2026-12-22)" in [`../decisions.md`](../decisions.md). The sending domain (question 2) is open. Not built.
+- **Status:** Accepted in part, 2026-12-22: Postmark (question 1). See "AI writing help and account email (2026-12-22)" in [`../decisions.md`](../decisions.md). The sending domain (question 2) is open. Step 1 is built.
 - **Builds on:** Accounts, Controlling sign-ups and God mode in [`../decisions.md`](../decisions.md).
 
 ## Questions for the owner
@@ -8,9 +8,9 @@
 1. **Provider: Postmark or Amazon SES?** (Recommended: Postmark.)
 2. **Which domain sends it?** This needs the final product name (README §13).
 
-## What's there now
+## What was there before step 1
 
-`Mailer` has one method, `sendSignInLink`, and one implementation, which logs the link and shows it in the browser. **While that's the only one, anyone who can reach the server can sign in as any email.** The code already changes behaviour when `kind` is `"email"`: `PUBLIC_URL` becomes required, dev tools go off, and refusals stop revealing who has an account.
+`Mailer` had one method, `sendSignInLink`, and one implementation, which logged the link and showed it in the browser. **Without email configured that's still so, and then anyone who can reach the server can sign in as any email.** The code already changes behaviour when `kind` is `"email"`: `PUBLIC_URL` becomes required, dev tools go off, and refusals stop revealing who has an account.
 
 ## Proposal
 

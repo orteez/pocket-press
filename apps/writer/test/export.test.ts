@@ -145,3 +145,16 @@ describe("a full export", () => {
     expect(JSON.parse(read(files, "posts/broken.json")).blocks).toEqual([{ id: "b", type: "paragraph" }])
   })
 })
+
+describe("an image block in an export", () => {
+  const image = block("image", "My cat", { src: "https://example.com/a (cat).jpg", alt: "A [cat]" })
+
+  it("keeps the picture, its description and its caption in Markdown", () => {
+    expect(body(image)).toBe("![A \\[cat\\]](https://example.com/a%20%28cat%29.jpg)\n\nMy cat")
+  })
+
+  it("keeps only the caption when there is no address a page would show", () => {
+    expect(body(block("image", "Caption", { imageId: "i1" }))).toBe("Caption")
+    expect(body(block("image", "Caption", { src: "javascript:alert(1)" }))).toBe("Caption")
+  })
+})

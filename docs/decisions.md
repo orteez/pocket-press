@@ -13,6 +13,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes | Current |
 | Versions UI | Quieter versions; Editor UX pass; Undo for deleted versions (2026-12-22) | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
+| Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22) | Current; images themselves aren't built |
 | Posts list, titles, slugs, tags | Posts list and titles; Tags; Publishing (slugs freeze) | Current |
 | Sync and offline | Offline store and background sync, then The writer as a good client (retry timing, parking) | Current |
 | Export | Full export as a zip (2026-12-22) | Current |
@@ -26,7 +27,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | CSS still over budget |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read (both 2026-12-22) | Editor's read built; quota and ceiling are placeholders |
-| Account email | AI writing help and account email (2026-12-22) | Decided in part, not built |
+| Account email | AI writing help and account email (2026-12-22), then Postmark mailer (2026-12-22) | Links are sent; invitations, notices, bounces not built |
 | AI quota and price, images, custom domains, email, subscribers, billing, native apps, MCP OAuth, Markdown import | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
@@ -337,6 +338,28 @@ Owner took the recommendations in [`adr/0001`](adr/0001-ai-writing-help.md) to [
 - **Claude**, behind our own `Ai` service, with the models in ADR 0002. 30 days of provider-side retention is accepted, and the Privacy page must say so before this ships.
 - **Postmark** sends account email.
 - **Still open:** free AI quota, monthly spending ceiling, the new env vars, price, and the sending domain.
+
+## 2026-12-22: Keeping blocks the editor can't edit
+
+The editor turned an `image` block into a paragraph and dropped its `attrs`, so opening a post with one destroyed it. This is step 1 of [`adr/0004`](adr/0004-images.md) only; the rest of that ADR is still a proposal.
+
+- **A kept block** (`keptBlock`, `packages/editor/src/kept-block.ts`) holds the whole block and writes it back as it came. It is used for `image` and for any type the editor doesn't know. It shows as a plain placeholder with the caption or description; the picture isn't loaded and nothing on it can be edited.
+- **Unknown attrs** on text blocks and dividers go back unchanged too. Changing a block's type drops only `level` and `ordered`.
+- **Removing one takes two presses.** Backspace or Delete beside it selects it; the second removes it, and Undo brings it back. Selecting text across it and deleting removes it, like a divider. Typing, pasting or Enter while it is selected writes next to it instead of replacing it.
+- **Cut and paste moves it**, carried on the clipboard as data. Clipboard data without a block's shape is ignored.
+- A post that is only an image is no longer deleted as empty on leaving it, and Markdown export writes `![alt](src)` before the caption.
+- **Left out:** showing the picture, editing captions, picking between caption versions (a conflict on one stays flagged), and any way to add an image. A caret can't be put after an image that ends a post by tapping; select it and type. The HTML export and public pages are unchanged: they draw an image only from `attrs.src`.
+- **Before images ship**, phones must have this version (ADR 0004, "Order matters").
+
+## 2026-12-22: Postmark mailer (email step 1)
+
+[`adr/0003`](adr/0003-email.md) step 1: sign-in and set/reset-password links go through Postmark when `POSTMARK_TOKEN` and `MAIL_FROM` are set. Settings and behaviour are in [`deploying.md`](deploying.md). The env var names are the ADR's and need the owner's approval.
+
+- **`fetch`, no library.** Plain text plus simple HTML, no images, link and open tracking off.
+- **Sends aren't awaited.** Only addresses that may sign in are mailed, so waiting for Postmark would give them away by response time, and a failure can't change the answer. The cost: no retry, and a send in flight when the server stops is lost.
+- **Startup test-send** to Postmark's discard address, which checks the token and the sender without mailing a person. A refused token or sender stops the server; an outage, rate limit or pending account only logs, so a Postmark outage can't stop the app (passkeys, passwords and Google/Apple still work).
+- **Failures are counted in memory** and reported in the log line only. Showing admins, and telling people on the sign-in page that email is failing, are left for later, as are invitations, account notices and the bounce webhook.
+- Failure logs carry Postmark's status and error code, never its message, the link or the recipient.
 
 ## 2026-12-22: AI gateway and Editor's read
 
