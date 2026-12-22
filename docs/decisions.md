@@ -21,13 +21,14 @@ Short records of choices made while building, newest last. Open questions for th
 | Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups, Passkeys (2026-12-22) | "No passwords" superseded |
 | Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22); OAuth for assistants (2026-12-22) | Current; OAuth not yet tried with a real assistant |
 | Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching) | Current |
+| Which hosts answer, feed ids | Unknown hosts and feed ids (2026-12-22); Publishing (subdomains) | Current; custom domains themselves aren't built |
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read (both 2026-12-22) | Editor's read built; quota and ceiling are placeholders |
-| Account email | AI writing help and account email (2026-12-22), then Postmark mailer (2026-12-22) | Links are sent; invitations, notices, bounces not built |
+| Account email | AI writing help and account email (2026-12-22), then Postmark mailer, then Invitations, account notices and bounces (all 2026-12-22) | Built; sending domain open |
 | AI quota and price, images, custom domains, email, subscribers, billing, native apps, Markdown import | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
@@ -123,7 +124,7 @@ Short records of choices made while building, newest last. Open questions for th
 - Three built-in themes, `paper` (classic: centered, serif), `plain` (minimal: sans-serif, dates beside titles) and `night` (magazine: dark, large type, cards). A theme is tokens (CSS custom properties) plus a layout; every layout shares one markup and differs only in CSS. Fonts are system stacks, so no web fonts are loaded. The stylesheet is inlined in each page and allowed by hash in a strict CSP (`default-src 'none'`), so a page is one request and nothing else can run.
 - **Revisions.** Publish snapshots the server's draft (chosen versions, alt phrases collapsed, title and tags) into an immutable revision; public pages render only from the latest revision. The writer sends the draft version they reviewed and the server refuses (`DraftChanged`) if another device or an assistant changed it since, so unseen text never goes out. Before that, the app saves and syncs the post and won't publish from an unsynced device.
 - **Addresses.** One blog per writer, with a handle (3–30 lowercase letters, digits, single dashes; two reserved tiers: infrastructure names like `www`, `api`, `ns1` nobody can take, and official names like `docs`, `blog`, `status` only admins can; the app's own subdomain label is refused too). A post's slug is fixed at first publish and survives renames and unpublishing, so links don't break; the draft slug keeps following the title. Changing the handle moves the blog and old links stop working (the form says so).
-- **Subdomains.** With `BLOG_DOMAIN` set, blogs are `handle.<domain>`, resolved from the `Host` header by global router middleware, and nothing else (the app, `/api`, `/mcp`) answers on those hosts. Without it, blogs are at `/@handle` on the main server, which needs no DNS and is what tests use. The writer's service worker leaves `/@…` alone.
+- **Subdomains.** With `BLOG_DOMAIN` set, blogs are `handle.<domain>`, resolved from the `Host` header by global router middleware, and nothing else (the app, `/api`, `/mcp`) answers on those hosts. Without it, blogs are at `/@handle` on the main server, which needs no DNS and is what tests use. _Since Unknown hosts and feed ids, a host that is neither gets a 404 instead of the app when `PUBLIC_URL` is set._ The writer's service worker leaves `/@…` alone.
 - **Caching.** `s-maxage=60, stale-while-revalidate=600` plus an `ETag` (and `304`s): an edge can cache pages for a minute and republishing needs no purge API. A purge-on-publish hook can come with a real CDN.
 - Per-post theme override (README §2.3) is set in the publish sheet and stored on the revision. The preview in the editor uses the post's theme, else the blog's, and can switch between themes on the spot.
 - Unpublishing keeps the revisions (_the latest 10 since Limits on one account_) and slug; deleting a post forgets them. Unchosen AI versions are **kept** in the draft after publishing for now (README §13 open question).
@@ -251,7 +252,7 @@ Not done: moving big JSON parsing off the event loop (a worker thread). One 8 Mi
 - **Not impersonation by password or link:** nothing about the target's own sign-ins changes, their real sessions are untouched, and ending the owner's own account ends their ghost sessions.
 - **On the device:** the view uses its own throwaway IndexedDB (`ghost~<email>`), a pull-only sync engine (never pushes, never seeds the welcome post), no cached "who's signed in" entry, and a banner that is always visible with an Exit button (outside the screen error boundary). Exit (or the hour running out) deletes that copy and the view's preferences from the device.
 - **Audit:** every start and exit is written to the `audit` table with who and whose, shown newest first on the God mode screen. The Privacy page says the owner can look, read-only, in those cases.
-- **Not done:** the target isn't told (there's no mailer; when there is, email them after a view), per-page audit of what was opened, and a reason field.
+- **Not done:** the target isn't told (there's no mailer; when there is, email them after a view) (_superseded: they're emailed when it starts, see Invitations, account notices and bounces_), per-page audit of what was opened, and a reason field.
 
 ## 2026-12-17: Editor UX pass
 
@@ -358,7 +359,7 @@ The editor turned an `image` block into a paragraph and dropped its `attrs`, so 
 - **`fetch`, no library.** Plain text plus simple HTML, no images, link and open tracking off.
 - **Sends aren't awaited.** Only addresses that may sign in are mailed, so waiting for Postmark would give them away by response time, and a failure can't change the answer. The cost: no retry, and a send in flight when the server stops is lost.
 - **Startup test-send** to Postmark's discard address, which checks the token and the sender without mailing a person. A refused token or sender stops the server; an outage, rate limit or pending account only logs, so a Postmark outage can't stop the app (passkeys, passwords and Google/Apple still work).
-- **Failures are counted in memory** and reported in the log line only. Showing admins, and telling people on the sign-in page that email is failing, are left for later, as are invitations, account notices and the bounce webhook.
+- **Failures are counted in memory** and reported in the log line only. Showing admins, and telling people on the sign-in page that email is failing, are left for later, as are invitations, account notices and the bounce webhook. _Superseded: all built, see Invitations, account notices and bounces._
 - Failure logs carry Postmark's status and error code, never its message, the link or the recipient.
 
 ## 2026-12-22: AI gateway and Editor's read
@@ -374,6 +375,33 @@ Step 1 of [`adr/0002`](adr/0002-ai-gateway.md) and the first feature of [`adr/00
 - **Time:** this path alone gets 170 s on the server and 180 s in the app, with two attempts of at most 75 s at the provider. The app's AI call doesn't take one of its four request slots. A client that disconnects now cancels the call (the security middleware had to be made interruptible for this path).
 - **Device:** notes are in `localStorage` under the account's prefix, removed with the post or at sign-out. They aren't synced or exported.
 - **Left out:** streaming; our own answer cache and prompt caching (step 2); a server-side refusal fallback to another model (a refusal says the AI wouldn't help, as the ADR has it); measuring real posts, since no paid call was made, so ADR 0002's cost tables are still estimates.
+
+## 2026-12-22: Unknown hosts and feed ids
+
+Step 1 of [`adr/0005`](adr/0005-custom-domains.md) only: the owner asked for it to be built now. No custom domains: the rest of that ADR is still a proposal. The rules people running a server need are in [`deploying.md`](deploying.md#which-addresses-answer).
+
+- **A host that isn't ours gets a plain 404** (`no-store`), for every path and method: not the app, the API, `/mcp` or `/@handle`. Ours are `PUBLIC_URL`'s host and blog subdomains. Before, anyone's domain pointed at the server showed the writer app. `BLOG_DOMAIN` itself and names under it that can't be blogs (`www`) are now 404s too, unless `PUBLIC_URL` names them.
+- **Only when `PUBLIC_URL` is set.** Without it the server can't know its own address, so nothing changes, `BLOG_DOMAIN` or not. No new setting.
+- **Hosts only a private network can use still get the app** (loopback, private, link-local and carrier-grade NAT addresses, single-label names, `.local`, `.localhost`, `.internal`, `.home.arpa`). Phones on a LAN, container health checks and proxies that send their upstream's name depend on them, and no public domain can arrive under one. A public IP address is a 404.
+- **`/healthz` answers on any host** but a blog's, because hosting providers probe with a name of their own.
+- **Forwarded host:** `X-Forwarded-Host` already chose the blog, whoever sent it. It is read the same way for this, and trusted for nothing new. Forging it only shows someone the app they could open anyway. An empty one now counts as missing.
+- **The cost:** a second public address for the app (the host's own `*.up.railway.app`, `www.`) stops working once `PUBLIC_URL` names another, and a wrong `PUBLIC_URL` turns everyone away. The server logs the host it expects at startup.
+- **Feed ids are `pocketpress:post:<post id>`**, marked `isPermaLink="false"`, instead of the post's address. They survive a new handle, slug or domain, and unpublishing and publishing again. `<link>` is still the current address. Post ids become public this way; knowing one gives no access, since every store call checks the owner.
+- **Feed readers show the posts in each feed (up to 20) once more** after this ships. The ADR accepts one repeat now rather than one per writer when domains arrive.
+
+## 2026-12-22: Invitations, account notices and bounces (email steps 2 and 3)
+
+The rest of [`adr/0003`](adr/0003-email.md). Setup and behaviour are in [`deploying.md`](deploying.md). `POSTMARK_WEBHOOK_SECRET` is a new env var and needs the owner's approval.
+
+- **Only a new invite is mailed.** Renewing one isn't, so invites from before email existed are never sent. Nor is one that wouldn't let the person in (sign-ups closed, not on the allowlist). The email has the app's address and no token, and doesn't name the admin who sent it. The Invites screen says whether it was mailed.
+- **Notices:** a passkey was added, a new password on an existing account, and the owner opened the account (sent when the view starts, not after, so closing the tab can't skip it). They name no passkey, since whoever added it chose the name.
+- **The sign-in page's "email is failing" comes from test messages only**, to Postmark's discard address. Using real sends would leak: during an outage, asking for a link and seeing the notice appear would mean that address has an account. The check is triggered by any link request, whoever it is for, at most every 15 minutes (2 while failing). The cost is some allowance, and up to 15 minutes before an outage shows.
+- **Admins see the real count** for the last hour, in `GET /api/admin/access`. Refusals about one address (Postmark 300 and 406) are left out of it.
+- **Webhook** at `POST /api/webhooks/postmark`, outside the typed contract like `/report`, since the writer never calls it. Postmark signs nothing, so it is Basic auth with a secret of at least 32 characters, compared as hashes in constant time. Refused calls (20 a minute per client) are counted apart from real ones (600 a minute), so a flood can't turn Postmark away. 32 KB body limit.
+- **What stops mail:** `HardBounce`, `BadEmailAddress`, any other bounce Postmark deactivated the address for (except by hand in its own screens), and complaints; `outbound` stream only. Kept in `mail_blocks` by address, because invited people have no account yet. It is in the account's download and goes with the account.
+- **Asking for a link clears a bounce**, here and at Postmark, which would otherwise drop the message. Anyone can type an address, so this can send to a dead one again; the link limits bound it. A complaint is never cleared.
+- **Privacy page** names Postmark, its 45-day retention and the bounce note. Still a draft.
+- **Left out:** retrying failed sends, listing stopped addresses for admins, and clearing the note for an invited address that never joins.
 
 ## 2026-12-22: OAuth for assistants
 

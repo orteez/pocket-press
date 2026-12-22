@@ -1,6 +1,6 @@
 # 0003: Sending account email
 
-- **Status:** Accepted in part, 2026-12-22: Postmark (question 1). See "AI writing help and account email (2026-12-22)" in [`../decisions.md`](../decisions.md). The sending domain (question 2) is open. Step 1 is built.
+- **Status:** Accepted in part, 2026-12-22: Postmark (question 1). See "AI writing help and account email (2026-12-22)" in [`../decisions.md`](../decisions.md). The sending domain (question 2) is open. Steps 1 to 3 are built; see also "Postmark mailer" and "Invitations, account notices and bounces" there.
 - **Builds on:** Accounts, Controlling sign-ups and God mode in [`../decisions.md`](../decisions.md).
 
 ## Questions for the owner

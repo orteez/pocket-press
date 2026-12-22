@@ -68,7 +68,7 @@ export const accountsPg = Layer.effect(
           [user.userId, MAX_SESSIONS_PER_USER - 1]
         )
         yield* q("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)", [hash(session), user.userId, now + SESSION_MAX_AGE_SECONDS * 1000])
-        return { user, session }
+        return { user, session, passwordChanged: passwordHash !== undefined && created[0] === undefined }
       })
 
     return Accounts.of({
@@ -193,12 +193,12 @@ export const accountsPg = Layer.effect(
               "update invites set expires_at = $2 where email = $1 and used_at is null returning *",
               [email, expires]
             )
-            if (rows[0]) return inviteOf(rows[0])
+            if (rows[0]) return { ...inviteOf(rows[0]), isNew: false }
             const id = `inv_${newToken().slice(0, 12)}`
-            return inviteOf((yield* q(
+            return { isNew: true, ...inviteOf((yield* q(
               "insert into invites (invite_id, email, created_at, created_by, expires_at) values ($1,$2,$3,$4,$5) returning *",
               [id, email, new Date(now).toISOString(), by.email, expires]
-            ))[0]!)
+            ))[0]!) }
           })
         ),
       listInvites: Effect.map(db.query("select * from invites order by created_at desc"), (rows) => rows.map(inviteOf)),

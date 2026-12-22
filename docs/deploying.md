@@ -33,8 +33,9 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 | `PORT` | `8080` in the image (`8787` in dev) | Port the server listens on |
 | `DATABASE_URL` | unset | Postgres connection string (Neon's works as is). Set: everything is stored in Postgres and the tables are created on startup. Unset: test mode, in memory. See "Postgres" below. |
 | `WRITER_DIST` | `apps/writer/dist` | Where the built writer app is. Without it, only the API is served. |
-| `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment. With an email service configured it is required: the server refuses to start without it, because a link built from a forged `Host` header could send someone's sign-in token to another site. Passkeys belong to its host name: with a database they are off until it is set, they need `https`, and changing the host later makes existing passkeys stop working (people can still sign in by link and add new ones). |
+| `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment. With an email service configured it is required: the server refuses to start without it, because a link built from a forged `Host` header could send someone's sign-in token to another site. Passkeys belong to its host name: with a database they are off until it is set, they need `https`, and changing the host later makes existing passkeys stop working (people can still sign in by link and add new ones). Once it is set, **the app answers at this host only**: see "Which addresses answer" below. |
 | `POSTMARK_TOKEN`, `MAIL_FROM` | unset | Turns on real email: the Postmark server's API token and the sender, e.g. `hello@mail.example.com` or `Name <hello@mail.example.com>`. Set both or neither; one alone stops the server at startup. Also needs `PUBLIC_URL`. See "Accounts and email". |
+| `POSTMARK_WEBHOOK_SECRET` | unset | Lets Postmark report bounces and spam complaints to `/api/webhooks/postmark`. At least 32 characters; make one with `openssl rand -hex 32`. Shorter stops the server at startup. Unset, or without email configured: the address answers 404. See "Bounces and complaints". **The name needs the owner's approval.** |
 | `BLOG_DOMAIN` | unset | Gives every blog its own subdomain: `amy.<BLOG_DOMAIN>`. Needs a wildcard DNS record (`*.<BLOG_DOMAIN>`) and a wildcard certificate pointing at this server. Include a scheme and port to try it locally, e.g. `http://lvh.me:8787`. Unset: blogs are served from this server at `/@<handle>`. See "Blogs" below. |
 | `BLOG_CACHE_MB` | `64` | Memory the public-page render cache may use (a budget, estimated). `0` turns the cache off. |
 | `BLOG_CACHE_SECONDS` | `5` | Longest a cached public page may be served after a change made on another instance sharing the database (changes made on the same instance show at once). With several instances behind a balancer, set `PUBLIC_URL` too, so odd `Host` headers can't fill the cache with variants. |
@@ -52,6 +53,23 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 | `AI_FAKE` | unset | `1` answers with made-up notes and calls nobody, for local work and tests. Ignored when a database or email service is configured. |
 | `LEGAL_NAME` | `[company name]` | The legal name shown on the Terms and Privacy pages (`/terms`, `/privacy`). Set it once the company exists. |
 | `CONTACT_EMAIL` | `[contact email]` | The address those pages and the copyright-complaint text tell people to write to. Needs to be a real, watched inbox (abuse and privacy requests go here). |
+
+## Which addresses answer
+
+With `PUBLIC_URL` set, a request is answered by the host name it was made to. Letter case, the port and a trailing dot don't matter.
+
+| Host | Gets |
+|---|---|
+| The one in `PUBLIC_URL` | The app |
+| `<handle>.<BLOG_DOMAIN>` | That blog |
+| `localhost`, private and loopback IP addresses, names without a dot (a container's name), names ending in `.local`, `.localhost`, `.internal` or `.home.arpa` | The app: nobody can point a public domain at the server under these |
+| Anything else, `www.` and the bare domain included | A plain 404 |
+
+`GET /healthz` answers on any host that isn't a blog's, so a host's prober may use whatever name it likes. A health check on any other path must use `PUBLIC_URL`'s host or a private address. A request with no `Host` at all (an HTTP/1.0 probe) is answered as before.
+
+- **Your host's own address stops working** once `PUBLIC_URL` is something else: with `PUBLIC_URL=https://write.example.com`, people must not be using `something.up.railway.app`. Redirect `www.` or the bare domain at your DNS or proxy. If the app itself answers "Nothing is served at this address.", check `PUBLIC_URL`: the server logs the host it expects when it starts.
+- **A proxy in front** must pass on the original `Host`, or put it in `X-Forwarded-Host`, which wins when present. One that sends its upstream's private name or address instead still gets the app, but blog subdomains can't work through it.
+- **Without `PUBLIC_URL`** the server can't tell its own address from a stranger's, so every host that isn't a blog's gets the app. That is what local development uses.
 
 ## AI help
 
@@ -81,9 +99,9 @@ Set `DATABASE_URL` and the server keeps posts, the inbox, blogs and revisions, a
 With a database configured, PocketPress is **invite only** unless you say otherwise (`SIGNUPS=open` to change that).
 
 1. Set `ADMIN_EMAILS` to your own email and sign in. You're an admin: Account, then **Invites**.
-2. Enter someone's email and tap Invite. They can then sign up with that email (link, password or Google/Apple) within 14 days; the invite is used up when they do. Send them the address yourself: PocketPress doesn't email invitations yet.
+2. Enter someone's email and tap Invite. They can then sign up with that email (link, password or Google/Apple) within 14 days; the invite is used up when they do. With email configured they get an invitation by mail, once, when the invite is new; the screen says so. Otherwise send them the address yourself.
 3. Anyone else is turned away, on every way in: the emailed link, creating a password account, and Google/Apple. With email configured it says nothing either way (and sends nothing) so it can't be used to find out who has an account; in test mode it says so plainly.
-4. Cancel an invite any time before it's used. Re-inviting an email renews its invite.
+4. Cancel an invite any time before it's used. Re-inviting an email renews its invite and mails nobody, so invites from before email was set up are never sent; to mail one of those, cancel it and invite again.
 
 `SIGNUPS=closed` stops new accounts altogether (invites don't help); existing accounts and admins still sign in. `SIGN_IN_ALLOWLIST` still applies on top of all of this, for tests that need to lock a deployment to a few emails.
 
@@ -119,8 +137,19 @@ With `POSTMARK_TOKEN` and `MAIL_FROM` unset:
 With them set, sign-in and set/reset-password links are only emailed, never shown or logged, and dev tools stay off. Link and open tracking are turned off on every message. Mail goes to the server's `outbound` stream.
 
 - **At startup** the server sends one message to Postmark's discard address (`test@blackhole.postmarkapp.com`; it counts towards the monthly allowance). If Postmark refuses the token or the sender, the server doesn't start. If Postmark can't be reached, is rate limiting, or the account is still pending, it logs an error and starts.
-- **If a send fails**, the person sees the same "Check your email" screen, so failures don't reveal who has an account. The server logs `Sending a sign-in email failed` with Postmark's status and error code and how many failed in the last hour. Watch for it: nothing else reports it yet. It isn't retried; the person asks for another link.
-- Invitations, account notices and bounce handling aren't built yet.
+- **If a send fails**, the person sees the same "Check your email" screen, so failures don't reveal who has an account. The server logs `Sending … failed` with Postmark's status and error code and how many failed in the last hour, and admins see that number on Account and Invites. It isn't retried; the person asks for another link. A message Postmark refuses because of its address (error 300 or 406) is logged but not counted.
+- **The sign-in page says when email is failing**, and that passkeys, passwords and Google/Apple still work. That comes only from test messages to the discard address, never from mail to a person, so it can't show who has an account. A check runs when someone asks for a link and the last one is 15 minutes old (2 minutes while failing): at most about 2,900 messages a month if someone keeps asking, usually far fewer. So an outage can take 15 minutes and one request to show.
+- **Also emailed:** a new invitation, "a passkey was added", "your password changed" (not for the first password of a new account), and "the owner viewed your account".
+- These counts and checks are in each server's memory.
+
+### Bounces and complaints
+
+1. Set `POSTMARK_WEBHOOK_SECRET` to the output of `openssl rand -hex 32`.
+2. In Postmark, open the server's `outbound` stream, Webhooks, and add `https://postmark:<the secret>@<your host>/api/webhooks/postmark` for the **Bounce** and **Spam complaint** events. The name before the colon can be anything. Postmark doesn't sign webhooks; the password in the address is its way to authenticate them. "Include content" isn't needed.
+
+An address with a permanent bounce gets no more invitations or notices until someone asks for a sign-in link for it. Then the server tells Postmark to accept the address again (Postmark stops mail to it too) and sends the link. An address that reported us as spam gets no invitations or notices again; links it asks for are still tried, but Postmark refuses them until its support lifts the block. Passkeys, passwords and Google/Apple still work for both.
+
+Without the secret everything else works, but an address that bounced once stays blocked at Postmark until you reactivate it there. To rotate the secret, change both places; reports refused in between (401) are not sent again.
 
 ## Sign in with Google or Apple
 
@@ -138,7 +167,7 @@ Keep the client secrets and the key in the host's secret store, never in the rep
 
 Published posts are server-rendered HTML with an inline stylesheet and no JavaScript, about 10 KB a page.
 
-- **Without `BLOG_DOMAIN`**, a blog lives at `https://<your server>/@<handle>`, with posts at `/@<handle>/<slug>`, tag pages at `/@<handle>/tags/<tag>` and an RSS feed at `/@<handle>/feed.xml`. Nothing to set up.
+- **Without `BLOG_DOMAIN`**, a blog lives at `https://<your server>/@<handle>`, with posts at `/@<handle>/<slug>`, tag pages at `/@<handle>/tags/<tag>` and an RSS feed at `/@<handle>/feed.xml`. Nothing to set up. A post's id in the feed is fixed, so feed readers don't show it again when the handle or domain changes.
 - **With `BLOG_DOMAIN`**, the same pages are at `https://<handle>.<BLOG_DOMAIN>/`, `/<slug>`, `/tags/<tag>` and `/feed.xml`, and the `/@<handle>` addresses redirect there (301). Requests to a blog subdomain only ever get blog pages: the writer app and `/api` aren't reachable there, and the session cookie (set without a `Domain`) is never sent to blogs. Use a domain separate from the writer's, or at least don't set cookies on the parent domain.
 - **Reserved addresses.** Two tiers. *Infrastructure* names (`www`, `api`, `app`, `mail`, `ns1`, `vpn`, `auth`, `oauth`, `settings`, `postmaster`, …) can't be claimed by anyone and never route to a blog. *Official* names (`docs`, `blog`, `help`, `status`, `changelog`, `releases`, `privacy`, `legal`, `info`, …) can only be taken by a writer listed in `ADMIN_EMAILS`. The server also refuses the label the app itself is served on (e.g. `app` when `PUBLIC_URL` is `https://app.<BLOG_DOMAIN>`), so a blog can't shadow the app. The lists are `INFRASTRUCTURE_HANDLES` and `OFFICIAL_HANDLES` in `packages/schema/src/publishing.ts`. A blog that already holds a name keeps it if the list later grows.
 - **A `docs` blog for release notes.** Sign in as an admin, open Blog, and set the address to `docs`. It serves at `docs.<BLOG_DOMAIN>`. Each writer has one blog, so use an admin account that doesn't also need a personal one (or invite a second account). With wildcard DNS and TLS for `*.<BLOG_DOMAIN>` nothing else is needed; otherwise add `docs.<BLOG_DOMAIN>` as a custom domain on the service.
@@ -154,7 +183,7 @@ Assistants connect at `/mcp`, through OAuth or with an access token made in the 
 
 ## Secrets
 
-Keep host credentials and deploy tokens in your host or CI secret store, never in the repo. Runtime secrets (`DATABASE_URL`, `POSTMARK_TOKEN`, later AI provider keys) go in as host secrets or environment variables, not into the image.
+Keep host credentials and deploy tokens in your host or CI secret store, never in the repo. Runtime secrets (`DATABASE_URL`, `POSTMARK_TOKEN`, `POSTMARK_WEBHOOK_SECRET`, later AI provider keys) go in as host secrets or environment variables, not into the image.
 
 ## Running a public instance
 

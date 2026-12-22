@@ -12,9 +12,9 @@ PocketPress has the pieces a service needs so it doesn't get its operator in tro
 ## To do before inviting anyone
 
 1. **Form the company** (California LLC: Secretary of State filing, then the Statement of Information; check current fees and the $800 minimum franchise tax). Set `LEGAL_NAME`.
-2. **Have a lawyer review the Terms and Privacy text.** Fill the bracketed gaps: company, county, retention periods, email provider. Then bump `LEGAL_UPDATED`.
+2. **Have a lawyer review the Terms and Privacy text.** Fill the bracketed gaps: company, county, retention periods. Then bump `LEGAL_UPDATED`.
 3. **Make `CONTACT_EMAIL` a real inbox** and also create `abuse@` and `privacy@` on the domain. Check it daily.
-4. **Pick a mailer** and list it on the Privacy page. Proposal: [`adr/0003-email.md`](adr/0003-email.md).
+4. **Check what the Privacy page says about Postmark** (chosen and listed; [`adr/0003-email.md`](adr/0003-email.md)). The company name, server locations and 45-day retention come from Postmark's EU privacy page and ActiveCampaign's privacy policy, read 2026-12-22. Accept Postmark's data processing agreement when you open the account.
 
 ## To do before blogs are public
 

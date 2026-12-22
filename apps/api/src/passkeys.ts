@@ -4,6 +4,7 @@ import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts, rateLimited, record, forget } from "./Accounts.ts"
 import { originOf, parseAllowlist, setSessionCookie } from "./auth.ts"
+import { makeAccountMail } from "./accountMail.ts"
 import { makeClientIp, SlidingWindow } from "./limits.ts"
 import { Mailer } from "./Mailer.ts"
 import { PostStore } from "./PostStore.ts"
@@ -39,6 +40,7 @@ export const PasskeysHandlers = HttpApiBuilder.group(
   "passkeys",
   Effect.fn(function* (handlers) {
     const accounts = yield* Accounts
+    const mail = yield* makeAccountMail
     const relyingParty = yield* makeRelyingParty
     const allowed = parseAllowlist(yield* Config.String("SIGN_IN_ALLOWLIST").pipe(Config.withDefault("")))
     const clientIp = yield* makeClientIp
@@ -80,7 +82,9 @@ export const PasskeysHandlers = HttpApiBuilder.group(
             yield* Effect.logDebug(`Passkey not added: ${checked.ok ? "stale challenge" : checked.reason}`)
             return yield* new PasskeyRefused({ message: "That passkey couldn't be added. Try again." })
           }
-          return yield* accounts.addPasskey(user, { name: payload.name, credentialId: checked.id, publicKey: checked.publicKey, signCount: checked.signCount })
+          const added = yield* accounts.addPasskey(user, { name: payload.name, credentialId: checked.id, publicKey: checked.publicKey, signCount: checked.signCount })
+          yield* mail.notice(user.email, "passkey_added")
+          return added
         }),
       remove: ({ params }) => Effect.gen(function* () { yield* accounts.removePasskey(yield* CurrentUser, params.passkeyId) }),
 

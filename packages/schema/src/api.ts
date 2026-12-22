@@ -30,6 +30,8 @@ export const ServerStatus = Schema.Struct({
   passkeys: Schema.optional(Schema.Boolean),
   /** This server can give AI writing help. Without it the app shows nothing about it. */
   ai: Schema.optional(Schema.Boolean),
+  /** Present (and true) while this server can't send email. About the service, never about an address. */
+  emailFailing: Schema.optional(Schema.Boolean),
   /** Local-testing shortcuts (one-tap sign-in, sample posts) are on. Never on a real server. */
   devTools: Schema.optional(Schema.Boolean)
 })

@@ -1,6 +1,6 @@
 # 0005: Custom domains
 
-- **Status:** Proposed, 2026-12-22
+- **Status:** Accepted in part, 2026-12-22. **Step 1 is accepted and built**: see "Unknown hosts and feed ids" in [`../decisions.md`](../decisions.md). Everything else is still Proposed and waits on the questions below.
 - **Builds on:** README §8, Publishing in [`../decisions.md`](../decisions.md).
 
 ## Questions for the owner
@@ -11,7 +11,7 @@
 
 ## What's there now
 
-`BlogAddress` turns a host into a handle, for `BLOG_DOMAIN` subdomains only. **A host it doesn't recognise falls through to the writer app.** Pages, feeds and canonical links get their address from `urlFor(handle)`.
+`BlogAddress` turns a host into a handle, for `BLOG_DOMAIN` subdomains only. **A host it doesn't recognise falls through to the writer app.** _(Until step 1. Now it gets a 404 when `PUBLIC_URL` is set.)_ Pages, feeds and canonical links get their address from `urlFor(handle)`.
 
 ## Proposal
 
@@ -33,7 +33,7 @@
 
 - **Domain takeover.** If a writer removes a domain here but leaves the DNS, the next person to claim it gets their site. Require the TXT proof every time, including for a domain seen before.
 - **`301` is remembered by browsers.** Redirect only once the certificate is live, and use `302` for the first week.
-- **RSS readers see every post again**, because the feed's `guid` is the post's address. Switch it to a fixed id before the first domain goes live, and accept one repeat then.
+- **RSS readers see every post again**, because the feed's `guid` is the post's address. _(Done in step 1: it is the post's id.)_ Switch it to a fixed id before the first domain goes live, and accept one repeat then.
 - **The spam check's "own links"** come from `ownHost`, which must learn about domains, or a writer's own links count against them.
 - **Takedowns** go by user, so they cover the domain. Add a test.
 - **Caching:** changing a domain must bump the blog's stamp, as a handle change does.
@@ -42,7 +42,7 @@
 
 ## Steps
 
-1. Unknown hosts get a 404. Fixed feed ids. Both are worth doing now.
+1. Unknown hosts get a 404. Fixed feed ids. Both are worth doing now. **Built.**
 2. Store, provider interface with a fake, serving by domain.
 3. The setup screen, checks, email on failure.
 4. Tie it to the paid plan ([0007](0007-billing.md)).

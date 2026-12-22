@@ -116,6 +116,10 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   );
   create index ai_calls_month on ai_calls (month, user_id);
   `,
+  // Addresses that bounced or complained, which account mail no longer goes to.
+  `
+  create table mail_blocks (email text primary key, reason text not null, at text not null);
+  `,
   // Assistants connected through OAuth. Secrets only as hashes. `used_for` is the connection a code made, so using the code again can end it.
   `
   create table oauth_codes (
