@@ -395,4 +395,4 @@ Step 1 of [`adr/0011`](adr/0011-markdown-import.md): `.md` files, a zip of them,
 
 **Left out:** the JSON export, an undo for a whole import, opening a post from the report, and lifting the new-account publishing limit for someone who moves a blog (the ADR's last trap; it needs an admin control).
 
-**Size:** see the pull request. It goes past the JS budget in `perf/baseline.json`, which was not changed.
+**Size:** about 11.4 kB of gzipped JS, 10.6 kB of it in a file fetched on demand. That goes past the total-JS budget in `perf/baseline.json`, which was not changed: accepting it is the owner's call.
