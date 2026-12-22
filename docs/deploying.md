@@ -33,7 +33,7 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 | `PORT` | `8080` in the image (`8787` in dev) | Port the server listens on |
 | `DATABASE_URL` | unset | Postgres connection string (Neon's works as is). Set: everything is stored in Postgres and the tables are created on startup. Unset: test mode, in memory. See "Postgres" below. |
 | `WRITER_DIST` | `apps/writer/dist` | Where the built writer app is. Without it, only the API is served. |
-| `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment. With an email service configured it is required: the server refuses to start without it, because a link built from a forged `Host` header could send someone's sign-in token to another site. Passkeys belong to its host name: with a database they are off until it is set, they need `https`, and changing the host later makes existing passkeys stop working (people can still sign in by link and add new ones). |
+| `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment. With an email service configured it is required: the server refuses to start without it, because a link built from a forged `Host` header could send someone's sign-in token to another site. Passkeys belong to its host name: with a database they are off until it is set, they need `https`, and changing the host later makes existing passkeys stop working (people can still sign in by link and add new ones). Once it is set, **the app answers at this host only**: see "Which addresses answer" below. |
 | `POSTMARK_TOKEN`, `MAIL_FROM` | unset | Turns on real email: the Postmark server's API token and the sender, e.g. `hello@mail.example.com` or `Name <hello@mail.example.com>`. Set both or neither; one alone stops the server at startup. Also needs `PUBLIC_URL`. See "Accounts and email". |
 | `BLOG_DOMAIN` | unset | Gives every blog its own subdomain: `amy.<BLOG_DOMAIN>`. Needs a wildcard DNS record (`*.<BLOG_DOMAIN>`) and a wildcard certificate pointing at this server. Include a scheme and port to try it locally, e.g. `http://lvh.me:8787`. Unset: blogs are served from this server at `/@<handle>`. See "Blogs" below. |
 | `BLOG_CACHE_MB` | `64` | Memory the public-page render cache may use (a budget, estimated). `0` turns the cache off. |
@@ -52,6 +52,23 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 | `AI_FAKE` | unset | `1` answers with made-up notes and calls nobody, for local work and tests. Ignored when a database or email service is configured. |
 | `LEGAL_NAME` | `[company name]` | The legal name shown on the Terms and Privacy pages (`/terms`, `/privacy`). Set it once the company exists. |
 | `CONTACT_EMAIL` | `[contact email]` | The address those pages and the copyright-complaint text tell people to write to. Needs to be a real, watched inbox (abuse and privacy requests go here). |
+
+## Which addresses answer
+
+With `PUBLIC_URL` set, a request is answered by the host name it was made to. Letter case, the port and a trailing dot don't matter.
+
+| Host | Gets |
+|---|---|
+| The one in `PUBLIC_URL` | The app |
+| `<handle>.<BLOG_DOMAIN>` | That blog |
+| `localhost`, private and loopback IP addresses, names without a dot (a container's name), names ending in `.local`, `.localhost`, `.internal` or `.home.arpa` | The app: nobody can point a public domain at the server under these |
+| Anything else, `www.` and the bare domain included | A plain 404 |
+
+`GET /healthz` answers on any host that isn't a blog's, so a host's prober may use whatever name it likes. A health check on any other path must use `PUBLIC_URL`'s host or a private address. A request with no `Host` at all (an HTTP/1.0 probe) is answered as before.
+
+- **Your host's own address stops working** once `PUBLIC_URL` is something else: with `PUBLIC_URL=https://write.example.com`, people must not be using `something.up.railway.app`. Redirect `www.` or the bare domain at your DNS or proxy. If the app itself answers "Nothing is served at this address.", check `PUBLIC_URL`: the server logs the host it expects when it starts.
+- **A proxy in front** must pass on the original `Host`, or put it in `X-Forwarded-Host`, which wins when present. One that sends its upstream's private name or address instead still gets the app, but blog subdomains can't work through it.
+- **Without `PUBLIC_URL`** the server can't tell its own address from a stranger's, so every host that isn't a blog's gets the app. That is what local development uses.
 
 ## AI help
 
@@ -138,7 +155,7 @@ Keep the client secrets and the key in the host's secret store, never in the rep
 
 Published posts are server-rendered HTML with an inline stylesheet and no JavaScript, about 10 KB a page.
 
-- **Without `BLOG_DOMAIN`**, a blog lives at `https://<your server>/@<handle>`, with posts at `/@<handle>/<slug>`, tag pages at `/@<handle>/tags/<tag>` and an RSS feed at `/@<handle>/feed.xml`. Nothing to set up.
+- **Without `BLOG_DOMAIN`**, a blog lives at `https://<your server>/@<handle>`, with posts at `/@<handle>/<slug>`, tag pages at `/@<handle>/tags/<tag>` and an RSS feed at `/@<handle>/feed.xml`. Nothing to set up. A post's id in the feed is fixed, so feed readers don't show it again when the handle or domain changes.
 - **With `BLOG_DOMAIN`**, the same pages are at `https://<handle>.<BLOG_DOMAIN>/`, `/<slug>`, `/tags/<tag>` and `/feed.xml`, and the `/@<handle>` addresses redirect there (301). Requests to a blog subdomain only ever get blog pages: the writer app and `/api` aren't reachable there, and the session cookie (set without a `Domain`) is never sent to blogs. Use a domain separate from the writer's, or at least don't set cookies on the parent domain.
 - **Reserved addresses.** Two tiers. *Infrastructure* names (`www`, `api`, `app`, `mail`, `ns1`, `vpn`, `auth`, `oauth`, `settings`, `postmaster`, …) can't be claimed by anyone and never route to a blog. *Official* names (`docs`, `blog`, `help`, `status`, `changelog`, `releases`, `privacy`, `legal`, `info`, …) can only be taken by a writer listed in `ADMIN_EMAILS`. The server also refuses the label the app itself is served on (e.g. `app` when `PUBLIC_URL` is `https://app.<BLOG_DOMAIN>`), so a blog can't shadow the app. The lists are `INFRASTRUCTURE_HANDLES` and `OFFICIAL_HANDLES` in `packages/schema/src/publishing.ts`. A blog that already holds a name keeps it if the list later grows.
 - **A `docs` blog for release notes.** Sign in as an admin, open Blog, and set the address to `docs`. It serves at `docs.<BLOG_DOMAIN>`. Each writer has one blog, so use an admin account that doesn't also need a personal one (or invite a second account). With wildcard DNS and TLS for `*.<BLOG_DOMAIN>` nothing else is needed; otherwise add `docs.<BLOG_DOMAIN>` as a custom domain on the service.
