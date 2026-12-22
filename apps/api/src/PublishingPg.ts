@@ -84,8 +84,10 @@ export const publishingPg = Layer.effect(
             if (found && found.user_id !== userId) return yield* new NothingToPublish({ message: "This post can't be published." })
             if (!found) {
               if (maxNewPerDay !== undefined) {
-                const recent = (yield* q("select count(*) as n from publications where user_id = $1 and published_at > $2", [userId, dayAgo(now)]))[0]!
+                yield* q("delete from first_publishes where user_id = $1 and at <= $2", [userId, dayAgo(now)])
+                const recent = (yield* q("select count(*) as n from first_publishes where user_id = $1", [userId]))[0]!
                 if (Number(recent.n) >= maxNewPerDay) return yield* tooManyPosts(maxNewPerDay)
+                yield* q("insert into first_publishes (user_id, at) values ($1, $2)", [userId, now])
               }
               const taken = new Set((yield* q("select slug from publications where user_id = $1", [userId])).map((r) => r.slug as string))
               yield* q(
@@ -158,6 +160,7 @@ export const publishingPg = Layer.effect(
             yield* lock(q, userId)
             const handle = (yield* q("select handle from blogs where user_id = $1", [userId]))[0]?.handle as string | undefined
             yield* q("delete from publications where user_id = $1", [userId])
+            yield* q("delete from first_publishes where user_id = $1", [userId])
             yield* q("delete from series where user_id = $1", [userId])
             yield* q("delete from blogs where user_id = $1", [userId])
             stamps.bump(`u:${userId}`, ...(handle ? [`h:${handle}`] : []))

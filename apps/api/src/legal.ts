@@ -16,7 +16,7 @@ import { Publishing } from "./Publishing.ts"
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
 /** When the draft text last changed. Update it with the text. */
-export const LEGAL_UPDATED = "2026-12-16"
+export const LEGAL_UPDATED = "2026-12-22"
 
 const CSS = `
 :root{color-scheme:light dark;--bg:#fbfaf8;--fg:#1c1917;--muted:#57534e;--line:#e7e5e4;--accent:#9a3412}
@@ -58,7 +58,7 @@ const terms = ({ company, contact }: Who) => `<h1>Terms of Service</h1><p class=
 const privacy = ({ company, contact }: Who) => `<h1>Privacy Policy</h1><p class="muted">Last updated ${LEGAL_UPDATED}</p>${draftNotice}
 <p>${esc(company)} runs PocketPress. This explains what we collect, why, who else handles it, and what you can do about it.</p>
 <h2>What we collect</h2>
-<p><strong>Your email address</strong>, to sign you in and to reach you about your account. <strong>Your password</strong>, if you set one, only as a salted scrypt hash: we can't read it. If you sign in with Google or Apple we receive your verified email address from them, and nothing else.</p>
+<p><strong>Your email address</strong>, to sign you in and to reach you about your account. <strong>Your password</strong>, if you set one, only as a salted scrypt hash: we can't read it. <strong>Your passkeys</strong>, if you add any: the name you give each one, its public key and when it was last used. Your fingerprint, face and the passkey's secret stay on your device. If you sign in with Google or Apple we receive your verified email address from them, and nothing else.</p>
 <p><strong>Your writing</strong>: posts (every block and its versions, including text written by an assistant), inbox notes, tags, and your blog's name, address, theme and series. <strong>Your settings</strong> (for example whether AI is on) and the <strong>names of assistant tokens</strong> you create (the tokens themselves are stored only as hashes).</p>
 <p><strong>Technical data</strong>: a session cookie that keeps you signed in, and our server's normal request logs (time, address requested, your IP address, device type), which we keep to run and secure the service.</p>
 <p>We don't use advertising or analytics trackers, we don't load third-party scripts, fonts or images, and we set no cookies other than the session cookie. We do not sell or share your personal information for advertising. We don't respond to "Do Not Track" signals differently, because we don't track you across sites.</p>

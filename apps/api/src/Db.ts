@@ -90,6 +90,24 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   create table audit (
     id bigserial primary key, at text not null, actor text not null, action text not null, target text, detail text
   );
+  `,
+  // Public keys only. A challenge with a user is for adding a passkey to that account; without one, for signing in.
+  `
+  create table passkeys (
+    credential_id text primary key, passkey_id text not null unique, user_id text not null references users on delete cascade,
+    name text not null, public_key text not null, sign_count bigint not null, created_at text not null, last_used_at text
+  );
+  create index passkeys_user on passkeys (user_id);
+  create table passkey_challenges (
+    challenge_hash text primary key, user_id text references users on delete cascade, expires_at bigint not null
+  );
+  create index passkey_challenges_expires on passkey_challenges (expires_at);
+  create index passkey_challenges_user on passkey_challenges (user_id);
+  `,
+  // First-time publishes by new accounts. Kept apart from publications, which go when a post is deleted.
+  `
+  create table first_publishes (user_id text not null, at text not null);
+  create index first_publishes_user on first_publishes (user_id, at);
   `
 ]
 

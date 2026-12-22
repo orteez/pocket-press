@@ -99,6 +99,8 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
     const posts = new Map<string, Entry>() // postId ->
     const seriesByUser = new Map<string, Array<SeriesRecord>>() // userId ->
     const postsOf = new Map<string, Set<string>>() // userId -> postIds, so one blog's pages never scan everyone's posts
+    /** When each writer's recent first-time publishes happened. Outlives the post, so deleting one frees no slot. */
+    const firstPublishes = new Map<string, Array<string>>()
     const stamps = makeStamps()
     const own = (userId: string) => [...(postsOf.get(userId) ?? [])].flatMap((id) => { const e = posts.get(id); return e ? [[id, e] as const] : [] })
     const seriesOf = (userId: string) => seriesByUser.get(userId) ?? []
@@ -155,9 +157,11 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           let e = posts.get(draft.postId)
           if (e && e.userId !== userId) return Effect.fail(new NothingToPublish({ message: "This post can't be published." }))
           if (!e) {
-            const since = dayAgo(now)
-            if (maxNewPerDay !== undefined && own(userId).filter(([, o]) => o.publishedAt > since).length >= maxNewPerDay) {
-              return Effect.fail(tooManyPosts(maxNewPerDay))
+            if (maxNewPerDay !== undefined) {
+              const since = dayAgo(now)
+              const recent = (firstPublishes.get(userId) ?? []).filter((at) => at > since)
+              if (recent.length >= maxNewPerDay) return Effect.fail(tooManyPosts(maxNewPerDay))
+              firstPublishes.set(userId, [...recent, now])
             }
             const taken = new Set(own(userId).map(([, o]) => o.slug))
             e = { userId, slug: uniqueSlug(slugify(title), taken), publishedAt: now, live: true, themeId: null, seriesId: null, revisions: [] }
@@ -230,6 +234,7 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           seriesByUser.delete(userId)
           for (const [id] of own(userId)) posts.delete(id)
           postsOf.delete(userId)
+          firstPublishes.delete(userId)
           stamps.bump(`u:${userId}`, ...(blog ? [`h:${blog.handle}`] : []))
         }),
       listLive: (userId, limit) => Effect.sync(() => live(userId, limit)),

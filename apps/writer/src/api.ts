@@ -27,7 +27,7 @@ const release = () => {
   else inFlight--
 }
 
-const run = async <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<A> => {
+export const run = async <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<A> => {
   await acquire()
   try {
     return await Effect.runPromise(

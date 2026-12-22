@@ -208,6 +208,22 @@ describe("a brand-new account used for spam", () => {
     expect(statuses.filter((s) => s === 422)).toHaveLength(12 - NEW_ACCOUNT_POSTS_PER_DAY)
   })
 
+  it("cannot free up the day's posts by deleting the ones already published", async () => {
+    const { call, signIn } = makeApp()
+    const cookie = await signIn("churn@x.test")
+    expect((await call("PUT", "/api/blog", { cookie, body: { handle: "churn", title: "S", description: "", themeId: "paper" } })).status).toBe(200)
+    const publish = async (i: number) => {
+      const res = await call("POST", `/api/posts/c${i}/sync`, { cookie, body: sync([block(`cb${i}`, "Buy now")], `Offer ${i}`) })
+      const { post } = (await res.json()) as { post: { version: number } }
+      return (await call("POST", `/api/posts/c${i}/publish`, { cookie, body: { expectedVersion: post.version, themeId: null } })).status
+    }
+    for (let i = 0; i < NEW_ACCOUNT_POSTS_PER_DAY; i++) {
+      expect(await publish(i)).toBe(200)
+      expect((await call("DELETE", `/api/posts/c${i}`, { cookie })).status).toBe(204)
+    }
+    expect(await publish(NEW_ACCOUNT_POSTS_PER_DAY)).toBe(422)
+  })
+
   it("cannot stall the server with a post built to be slow to scan", async () => {
     const { call, signIn } = makeApp()
     const cookie = await signIn("slow@x.test")

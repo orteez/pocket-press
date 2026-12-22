@@ -16,14 +16,14 @@ Short records of choices made while building, newest last. Open questions for th
 | Posts list, titles, slugs, tags | Posts list and titles; Tags; Publishing (slugs freeze) | Current |
 | Sync and offline | Offline store and background sync, then The writer as a good client (retry timing, parking) | Current |
 | Inbox | Fragment capture | Current |
-| Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups | "No passwords" superseded |
+| Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups, Passkeys (2026-12-22) | "No passwords" superseded |
 | Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22) | Current |
 | Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching) | Current |
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
-| AI sidecar, images, custom domains, email, billing, passkeys, native apps | Not decided or built: README §12 and §13 | Open |
+| AI sidecar, images, custom domains, email, billing, native apps | Not decided or built: README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
 - **pnpm workspaces**, no Turborepo/Nx yet. Packages export TypeScript source directly (`"exports": "./src/index.ts"`); no build step for internal packages until a server app needs one.
@@ -279,14 +279,26 @@ Written down on 2026-12-22 from the code; it was built without an entry.
 - Unchanged: assistants only add. No publishing, deleting, choosing or editing.
 - **Not done:** OAuth for `/mcp`. Clients that only accept OAuth can't connect yet; personal access tokens cover the rest.
 
+## 2026-12-22: Passkeys
+
+- **They only add a way in.** A signed-in writer adds, names and removes passkeys in Settings (at most 20). There is no passkey sign-up, so the sign-up policy and invites have nothing new to check, and the emailed link always works, so removing the last passkey locks nobody out.
+- **Signing in asks for no email.** Passkeys are made discoverable, so the browser shows the accounts it holds and the server learns who it is from the one picked. The challenge is the same for everyone, and every failure gives the same answer (an unknown passkey is checked against a dummy key), so nothing says who has an account. `SIGN_IN_ALLOWLIST` applies as for passwords.
+- **Checked on the server with `node:crypto`** (`apps/api/src/webauthn.ts`), no library: a single-use challenge valid for 5 minutes, bound to its purpose and, when adding, to the account; the exact origin; the RP ID hash; user present; not inside another site's frame; the signature (ES256 or RS256); and a use counter that must go up when the device keeps one. User verification is asked for (`preferred`) but not required, so a plain security key works.
+- **No attestation, and no CBOR.** The browser's `getPublicKey()` gives the key in a form Node reads. That is sound here: without attestation nothing is signed when a passkey is added, so even a full parse would only be taking the word of a browser that holds the writer's session. The server still checks that the id and the key's own numbers appear in the authenticator's data, so a passkey that could never sign in isn't stored.
+- **Which site:** the origin and RP ID come from `PUBLIC_URL`. Without it the request's Host is believed only in test mode (in-memory store, no email service); a real server without `PUBLIC_URL` has no passkeys. No new setting. A passkey belongs to that host name: **changing the host in `PUBLIC_URL` strands every passkey** (people sign in by link and add a new one). Browsers refuse passkeys at IP addresses, so a phone on the dev server's LAN address isn't offered them; `localhost` works.
+- **Limits** (per 15 min): 60 challenges per address (or per account, when adding), 3000 for the server, 40 failed sign-ins per address. They are separate from the link and password limits, so none can use up another.
+- **Stored:** the public key, credential id, name, counter and dates (migration 7), challenges hashed. Deleting the account erases them, the account download lists names only, and god mode can see the list but not change it.
+- **In the writer** only the sign-in button and the API contract are in the first download; the rest loads on demand.
+- **Not done:** suggesting passkeys in the email field (autofill), telling the device to forget a removed passkey, and removing passkeys on a password reset. A reset ends other sessions but leaves passkeys and assistant tokens, so someone who suspects a break-in should check both lists.
+
 ## 2026-12-22: Spam checks on publish
 
 README §9. The rules are pure functions in `apps/api/src/spam.ts`, run on the publish route (the only way a draft reaches the web; Undo goes through it too). A refusal is a typed `PublishRefused` (422) whose message the writer shows as it is. Nothing is changed or removed from the draft, and what's already live stays live.
 
 - **New account:** younger than `NEW_ACCOUNT_DAYS` = 14. Two weeks is longer than a spam run can usefully wait, and short enough that a real writer stops noticing. Admins (`ADMIN_EMAILS`, so owners too) skip every check.
-- **Volume:** 5 first-time publishes in any 24 hours (`NEW_ACCOUNT_POSTS_PER_DAY`). Updating or republishing a post doesn't count. It's counted from the publications themselves, inside the store's lock, so no new table and parallel requests can't slip past.
+- **Volume:** 5 first-time publishes in any 24 hours (`NEW_ACCOUNT_POSTS_PER_DAY`). Updating or republishing a post doesn't count. Each one is noted in its own log (migration 8), inside the store's lock, so parallel requests can't slip past, and deleting the post doesn't give the slot back. Entries older than a day are dropped at the writer's next publish; deleting the account erases them.
 - **Outbound links:** 5 per post (`NEW_ACCOUNT_MAX_LINKS`). Counted in the published versions only: link marks (alt phrases and list items included), outside image addresses, and `http(s)://` or `www.` addresses written as text, title included. Links to the writer's own blog and relative links don't count; which host that is comes from `BLOG_DOMAIN` / `PUBLIC_URL`, never from request headers.
 - **Link density (new accounts):** more than 2 links need 20 words each. Chinese, Japanese and Thai characters count as a word each.
 - **Listed domains:** `BLOCKED_DOMAINS` (IP-logging services) is refused for everyone but admins, in posts and in blog and series titles and descriptions, linked or written out. `SHORTENER_DOMAINS` is refused as a link for new accounts only. The lists are short on purpose: a wrong entry blocks honest writers, so grow them from real reports.
 - **Blog and series text** is rendered as plain text, never as a link, so only the domain lists apply to it.
-- **Left out:** deleting a post removes it from the day's count (the number live at once from one day stays bounded). No outside reputation service or downloaded blocklist (a dependency and a privacy question), no env vars to tune, no automatic flag to the admin queue, and nothing re-checks posts that were published before this.
+- **Left out:** the log goes with the account, so deleting it and joining again starts a fresh count (keeping anything about a deleted account is a privacy choice for the owner). No outside reputation service or downloaded blocklist (a dependency and a privacy question), no env vars to tune, no automatic flag to the admin queue, and nothing re-checks posts that were published before this.
