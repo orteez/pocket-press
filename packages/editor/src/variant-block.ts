@@ -68,7 +68,8 @@ const freshParagraphAttrs = (): VariantBlockAttrs => {
     variants: [{ id: vid, content: [], source: "human", createdAt: nowIso() }],
     activeId: vid,
     rev: 0,
-    conflict: false
+    conflict: false,
+    blockAttrs: null
   }
 }
 
@@ -113,7 +114,8 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
       variants: { default: [], rendered: false },
       activeId: { default: null, rendered: false },
       rev: { default: 0, rendered: false },
-      conflict: { default: false, rendered: false }
+      conflict: { default: false, rendered: false },
+      blockAttrs: { default: null, rendered: false }
     }
   },
 
@@ -328,7 +330,10 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
         if (p === null) return false
         if (dispatch) {
           const a = state.doc.nodeAt(p)!.attrs as VariantBlockAttrs
-          tr.setNodeMarkup(p, undefined, { ...a, blockType: type, level, ordered, rev: a.rev + 1 })
+          // `level` and `ordered` belonged to the old type; anything else stays with the block.
+          const { level: _level, ordered: _ordered, ...rest } = a.blockAttrs ?? {}
+          const blockAttrs = Object.keys(rest).length > 0 ? rest : null
+          tr.setNodeMarkup(p, undefined, { ...a, blockType: type, level, ordered, blockAttrs, rev: a.rev + 1 })
           tr.setMeta(INTERNAL, true)
         }
         return true
@@ -389,7 +394,7 @@ const blockIntegrityPlugin = () =>
       const seen = new Set<string>()
       newState.doc.forEach((node, pos) => {
         const isBlock = node.type.name === "variantBlock"
-        if (!isBlock && node.type.name !== "horizontalRule") return
+        if (!isBlock && node.type.name !== "horizontalRule" && node.type.name !== "keptBlock") return
         const id = node.attrs.blockId as string | null
         if (!isBlock) {
           if (!id || seen.has(id)) tr.setNodeMarkup(pos, undefined, { ...node.attrs, blockId: newId("b_") })
@@ -409,7 +414,8 @@ const blockIntegrityPlugin = () =>
             variants: [{ id: vid, content: [], source: "human", createdAt: nowIso() }],
             activeId: vid,
             rev: 0,
-            conflict: false
+            conflict: false,
+            blockAttrs: null
           } satisfies VariantBlockAttrs)
           return
         }

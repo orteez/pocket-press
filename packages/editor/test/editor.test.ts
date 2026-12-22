@@ -430,3 +430,138 @@ describe("editor UX upgrades", () => {
     expect(e.state.selection.from).toBe(nextPos + 4) // offset 3 in "Second"
   })
 })
+
+/** An image as a newer client would send it: versions of its caption, and attrs this editor doesn't know. */
+const image: Block = {
+  id: "img", type: "image", attrs: { src: "https://example.com/cat.jpg", alt: "A cat", width: 800, height: 600, focal: { x: 0.5 } },
+  variants: [v("c1", "My cat"), v("c2", "A very good cat", "ai")], activeId: "c1", rev: 7, conflict: true
+}
+const para = (id: string, text: string): Block => ({ id, type: "paragraph", variants: [v(`${id}_v`, text)], activeId: `${id}_v`, rev: 0 })
+const withImage = (list: Array<Block> = [para("a", "Before"), image, para("z", "After")]) =>
+  (editor = new Editor({ extensions: pocketPressExtensions(), content: blocksToDoc(list) }))
+const images = (e: Editor) => docToBlocks(e.state.doc).filter((b) => b.type === "image")
+const selected = (e: Editor) => (e.state.selection as { node?: { type: { name: string } } }).node?.type.name
+// Dispatched as a real key event: `commands.keyboardShortcut` would drop the selection a handler sets.
+const press = (e: Editor, key: "Backspace" | "Delete" | "Enter") =>
+  e.view.someProp("handleKeyDown", (f) => f(e.view, new KeyboardEvent("keydown", { key })))
+
+describe("blocks the editor can't edit", () => {
+  it("come back from the editor exactly as they went in", () => {
+    const e = withImage()
+    expect(docToBlocks(e.state.doc)).toEqual([para("a", "Before"), image, para("z", "After")])
+    expect(e.view.dom.querySelector(".pp-kept")!.textContent).toBe("ImageMy cat")
+  })
+
+  it("include types a newer version of the app made", () => {
+    const later = { ...image, id: "v1", type: "video" } as unknown as Block
+    const e = withImage([later])
+    expect(docToBlocks(e.state.doc)).toEqual([later])
+  })
+
+  it("stay as they are while the neighbours are edited, split, retyped and undone", () => {
+    const e = withImage()
+    e.commands.setTextSelection(3)
+    e.commands.insertContent("x")
+    e.commands.splitBlock()
+    e.commands.setTextSelection(e.state.doc.content.size - 2)
+    e.commands.setBlockType("heading", 3)
+    e.commands.insertDivider()
+    e.commands.undo()
+    expect(images(e)).toEqual([image])
+  })
+
+  it("are selected by the first Backspace after them and removed only by the second", () => {
+    const e = withImage()
+    e.commands.setTextSelection(posOf(e, "z") + 1)
+    press(e, "Backspace")
+    expect(selected(e)).toBe("keptBlock")
+    expect(images(e)).toEqual([image])
+    press(e, "Backspace")
+    expect(images(e)).toEqual([])
+    e.commands.undo()
+    expect(images(e)).toEqual([image])
+  })
+
+  it("are selected by the first Delete before them", () => {
+    const e = withImage()
+    e.commands.setTextSelection(posOf(e, "a") + 7)
+    press(e, "Delete")
+    expect(selected(e)).toBe("keptBlock")
+    expect(docToBlocks(e.state.doc).map((b) => b.id)).toEqual(["a", "img", "z"])
+  })
+
+  it("survive Backspace in an empty paragraph below, which goes away", () => {
+    const e = withImage([image, para("z", "")])
+    e.commands.setTextSelection(posOf(e, "z") + 1)
+    press(e, "Backspace")
+    expect(docToBlocks(e.state.doc)).toEqual([image])
+    expect(selected(e)).toBe("keptBlock")
+  })
+
+  it("are not replaced by typing, pasting or Enter while selected", () => {
+    const e = withImage([image])
+    const select = () => e.commands.setNodeSelection(posOf(e, "img"))
+    select()
+    typeText(e, "Hi")
+    select()
+    e.view.pasteText("Pasted")
+    select()
+    press(e, "Enter")
+    expect(images(e)).toEqual([image])
+    const text = docToBlocks(e.state.doc).filter((b) => b.type === "paragraph").map((b) => b.variants[0]!.content.map((r) => r.text).join(""))
+    expect(text).toContain("Hi")
+    expect(text).toContain("Pasted")
+  })
+
+  it("move whole when cut and pasted", () => {
+    const e = withImage()
+    e.commands.setNodeSelection(posOf(e, "img"))
+    const { dom } = e.view.serializeForClipboard(e.state.selection.content())
+    const html = dom.innerHTML
+    e.commands.deleteSelection()
+    expect(images(e)).toEqual([])
+    e.commands.setTextSelection(e.state.doc.content.size - 1)
+    e.view.pasteHTML(html)
+    expect(images(e)).toEqual([image])
+  })
+
+  it("that are pasted twice get their own block ids", () => {
+    const e = withImage()
+    e.commands.insertContentAt(e.state.doc.content.size, { type: "keptBlock", attrs: { blockId: "img", block: image } })
+    const [first, second] = images(e)
+    expect(first).toEqual(image)
+    expect(second!.id).not.toBe("img")
+    expect(second!.attrs).toEqual(image.attrs)
+  })
+
+  it("is not made from clipboard data of the wrong shape", () => {
+    const e = withImage([para("a", "Before")])
+    e.commands.focus("end")
+    e.view.pasteHTML(`<div data-pp-kept='{"id":"x","type":"image"}'>hello</div>`)
+    expect(images(e)).toEqual([])
+  })
+})
+
+describe("attrs this editor doesn't know", () => {
+  const odd: Array<Block> = [
+    { id: "h", type: "heading", attrs: { level: 3, anchor: "intro" }, variants: [v("hv", "Head")], activeId: "hv", rev: 0 },
+    { id: "l", type: "list", attrs: { ordered: false, start: 3 }, variants: [v("lv", "one")], activeId: "lv", rev: 0 },
+    { id: "p", type: "paragraph", attrs: { align: "center" }, variants: [v("pv", "Body")], activeId: "pv", rev: 0 },
+    { id: "d", type: "divider", attrs: { style: "stars" }, variants: [{ id: "d_v", content: [], source: "human", createdAt: new Date(0).toISOString() }], activeId: "d_v", rev: 0 }
+  ]
+
+  it("survive the round trip and an edit", () => {
+    const e = withImage(odd)
+    expect(docToBlocks(e.state.doc)).toEqual(odd)
+    e.commands.setTextSelection(posOf(e, "p") + 1)
+    e.commands.insertContent("x")
+    expect(docToBlocks(e.state.doc).map((b) => b.attrs)).toEqual(odd.map((b) => b.attrs))
+  })
+
+  it("stay with a block whose type the writer changes, without the old type's own", () => {
+    const e = withImage(odd)
+    e.commands.setTextSelection(posOf(e, "h") + 1)
+    e.commands.setBlockType("paragraph")
+    expect(docToBlocks(e.state.doc)[0]!.attrs).toEqual({ anchor: "intro" })
+  })
+})
