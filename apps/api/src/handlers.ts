@@ -23,6 +23,7 @@ import { exportLimiter, publishLimiter } from "./rateLimit.ts"
 import { isNewAccount, postProblem, textProblem } from "./spam.ts"
 import { Publishing, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
 import { DevHandlers, DevTools } from "./dev.ts"
+import { Subscribers } from "./Subscribers.ts"
 
 const startedAt = new Date().toISOString()
 
@@ -205,6 +206,19 @@ const AdminHandlers = HttpApiBuilder.group(
   })
 )
 
+const SubscribersHandlers = HttpApiBuilder.group(
+  PocketPressApi,
+  "subscribers",
+  Effect.fn(function* (handlers) {
+    const subscribers = yield* Subscribers
+    const mailer = yield* Mailer
+    return handlers.handleAll({
+      list: () =>
+        Effect.flatMap(CurrentUser, (user) => Effect.map(subscribers.list(user.userId), (list) => ({ signUpForm: mailer.kind === "email", ...list })))
+    })
+  })
+)
+
 const AccountHandlers = HttpApiBuilder.group(
   PocketPressApi,
   "account",
@@ -216,6 +230,7 @@ const AccountHandlers = HttpApiBuilder.group(
     const moderation = yield* Moderation
     const aiStore = yield* AiStore
     const mailStore = yield* MailStore
+    const subscribers = yield* Subscribers
     const exports = yield* exportLimiter
     const exporting = new Set<string>()
     const exportAccount = Effect.fnUntraced(function* (user: User) {
@@ -226,6 +241,9 @@ const AccountHandlers = HttpApiBuilder.group(
         fragments.list(user.userId), accounts.listAccessTokens(user), accounts.connections.list(user), accounts.listPasskeys(user)
       ])
       const [allowedAt, readsThisMonth, mailBlock] = yield* Effect.all([aiStore.allowedAt(user.userId), aiStore.used(user.userId, monthOf(new Date())), mailStore.blockOf(user.email)])
+      const list = yield* subscribers.list(user.userId)
+      const subscriptions = yield* Effect.forEach(yield* subscribers.ofEmail(user.email), ({ userId, subscriber }) =>
+        Effect.map(publishing.getBlog(userId), (b) => ({ blog: Option.match(b, { onNone: () => "", onSome: (x) => x.handle }), subscriber })))
       return {
         exportedAt: new Date().toISOString(),
         account: { email: user.email, createdAt: user.createdAt },
@@ -239,7 +257,10 @@ const AccountHandlers = HttpApiBuilder.group(
         assistantConnections: connections,
         passkeys: passkeys.map((p) => p.name),
         ai: { allowedAt: Option.getOrNull(allowedAt), readsThisMonth },
-        emailStopped: Option.getOrNull(mailBlock)
+        emailStopped: Option.getOrNull(mailBlock),
+        subscribers: list.subscribers,
+        pendingSubscribers: list.pending,
+        subscriptions
       }
     })
     return handlers.handleAll({
@@ -262,6 +283,8 @@ const AccountHandlers = HttpApiBuilder.group(
           }
           // Content first, the account last: a failure part way leaves an account that can try again.
           yield* publishing.purge(user.userId)
+          yield* subscribers.purge(user.userId)
+          yield* subscribers.forgetEmail(user.email)
           yield* posts.purge(user.userId)
           yield* fragments.purge(user.userId)
           yield* moderation.forgetUser(user.userId)
@@ -384,12 +407,12 @@ const PublishingHandlers = HttpApiBuilder.group(
 export const apiRoutesWith = <E, R>(ai: Layer.Layer<Ai, E, R>) =>
   Layer.mergeAll(
     HttpApiBuilder.layer(PocketPressApi).pipe(
-      Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, PasskeysHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, AiHandlers, DevHandlers]),
+      Layer.provide([SystemHandlers, AuthHandlers, TokensHandlers, SettingsHandlers, AccountHandlers, PasskeysHandlers, AdminHandlers, PostsHandlers, FragmentsHandlers, PublishingHandlers, SubscribersHandlers, AiHandlers, DevHandlers]),
       Layer.provide([AuthenticationLive, DevTools.layerFromEnv, ai])
     ),
     SecurityMiddleware
   )
 
-/** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts, AiStore and a Mailer. */
+/** All API routes. Needs a PostStore, FragmentStore, Publishing, BlogAddress, Accounts, AiStore, Subscribers and a Mailer. */
 export const ApiRoutes = apiRoutesWith(Ai.layerFromEnv)
 

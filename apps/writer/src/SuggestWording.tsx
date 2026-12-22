@@ -1,13 +1,13 @@
 import { docToBlocks, variantNodeToBlock } from "@pocketpress/editor"
-import { activeVariant, MAX_AI_ASK, MAX_VARIANTS, plainText, type Suggestion } from "@pocketpress/schema"
+import { activeVariant, MAX_AI_ASK, plainText, type Suggestion } from "@pocketpress/schema"
 import type { Editor } from "@tiptap/core"
 import { useEditorState } from "@tiptap/react"
 import { useState } from "react"
 import { AiLeft, useAiRequest } from "./aiRequest.tsx"
+import { keepAiVersion, versionSaying } from "./aiVersion.ts"
 import { api } from "./api.ts"
 import { carryFormatting, formattedWords } from "./carryFormatting.ts"
 import { readableBlocks } from "./EditorsRead.tsx"
-import { tap } from "./haptics.ts"
 import { Changes, findBlockPos, VariantSheet } from "./VariantSheet.tsx"
 
 /**
@@ -58,29 +58,15 @@ export const SuggestWording = ({ editor, postId, title, blockId, onDone }: {
   const stale = answer !== null && answer.for !== text
 
   /** The version a suggestion became, or one that already said the same. */
-  const versionOf = (s: Suggestion) => block.variants.find((v) => plainText(v.content) === s.text)
+  const versionOf = (s: Suggestion) => versionSaying(block, s.text)
 
   const add = (suggestion: Suggestion, use: boolean) => {
-    const pos = findBlockPos(editor, blockId)
-    if (pos === null) return
-    const now = variantNodeToBlock(editor.state.doc.nodeAt(pos)!)
-    const existing = versionOf(suggestion)
-    if (existing) {
-      if (use) editor.commands.setActiveVariant(existing.id, pos)
-      return use ? onDone() : undefined
-    }
-    // Full: the writer picks what goes. Nothing is dropped for the AI's sake, not even an older AI
-    // version, which the writer may have made their own.
-    if (now.variants.length >= MAX_VARIANTS) return setWaiting({ suggestion, use })
-    const current = activeVariant(now).content
-    editor.commands.addVariant({
-      content: carryFormatting(current, suggestion.text).content,
-      source: "ai",
+    const done = keepAiVersion(editor, blockId, {
+      content: (current) => carryFormatting(current, suggestion.text).content,
       mode: "rephrase",
-      stale: plainText(current) !== answer?.for,
-      activate: use
-    }, pos)
-    tap()
+      stale: (now) => now !== answer?.for
+    }, use)
+    if (done === "full") return setWaiting({ suggestion, use })
     setWaiting(null)
     if (use) onDone()
   }

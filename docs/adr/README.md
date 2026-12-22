@@ -9,7 +9,7 @@ One file per part of PocketPress that isn't built yet: what the code already giv
 | [0003](0003-email.md) | Sending account email | Before inviting anyone | Accepted in part, built | Sending domain, a Postmark account |
 | [0004](0004-images.md) | Images | 4 (left over) | Proposed | Storage account, size quota |
 | [0005](0005-custom-domains.md) | Custom domains | 6 | Accepted in part | Platform domain, Cloudflare account (step 1, unknown hosts and feed ids, is built) |
-| [0006](0006-email-subscribers.md) | Email subscribers | 6 | Proposed | Free or paid, postal address |
+| [0006](0006-email-subscribers.md) | Email subscribers | 6 | Accepted in part | Postal address (only sending needs it). Step 1, the list, is built |
 | [0007](0007-billing.md) | Paid plan | 6 | Proposed | Price, payment company |
 | [0008](0008-native-apps.md) | iOS and Android apps, voice notes | 7 | Proposed | Developer accounts, in-app purchase |
 | [0009](0009-mcp-oauth.md) | OAuth for assistants | Any time | Accepted (steps 1 and 2 built; step 3, trying real assistants, isn't) | Nothing |

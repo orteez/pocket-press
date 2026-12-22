@@ -1,7 +1,7 @@
 import { apiAs, block, expect, openList, openPost, test, typeAtEnd } from "./fixtures.ts"
 import { TestServer } from "./server.ts"
 
-/** Editor's read and wording suggestions on phones, against the fake AI: no key, no network, no cost. */
+/** Editor's read, wording suggestions and fixes on phones, against the fake AI: no key, no network, no cost. */
 const withAi = test.extend<{ server: TestServer }>({
   server: async ({}, use, info) => {
     const server = await TestServer.start({ AI_FAKE: "1", AI_NEW_ACCOUNT_READS_PER_MONTH: "20", AI_READS_PER_MONTH: "20" })
@@ -52,6 +52,7 @@ test("without AI on the server the app shows nothing about it", async ({ device 
   await a.getByRole("button", { name: "Versions", exact: true }).click()
   await expect(versions(a)).toContainText("New version from the current text")
   await expect(versions(a).getByRole("button", { name: "Suggest wording" })).toHaveCount(0)
+  await expect(versions(a).getByRole("button", { name: "Fix mistakes" })).toHaveCount(0)
 })
 
 withAi("asks once, shows notes, and never changes the post", async ({ device, server }) => {
@@ -167,6 +168,7 @@ withAi("AI switched off in settings hides Editor's read and suggestions", async 
   await a.getByRole("button", { name: "Versions", exact: true }).click()
   await expect(versions(a)).toContainText("New version from the current text")
   await expect(versions(a).getByRole("button", { name: "Suggest wording" })).toHaveCount(0)
+  await expect(versions(a).getByRole("button", { name: "Fix mistakes" })).toHaveCount(0)
 })
 
 withAi("suggestions wait in the sheet, and only the one the writer keeps becomes a version", async ({ device, server }) => {
@@ -332,4 +334,125 @@ withAi("suggestions when the AI is down, and when it would change nothing", asyn
   await openWording(a, "b_help")
   await send(a)
   await expect(wording(a)).toContainText("No suggestions: the AI would leave this as it is.")
+})
+
+/* Fix mistakes: Versions, then "Fix mistakes". */
+const fixing = (page: Page) => page.getByRole("dialog", { name: "Fix mistakes" })
+const openFix = async (page: Page, id: string) => {
+  await block(page, id).locator(".pp-content").click()
+  await page.getByRole("button", { name: "Versions", exact: true }).click()
+  await versions(page).getByRole("button", { name: "Fix mistakes" }).click()
+  await expect(fixing(page)).toBeVisible()
+}
+const check = (page: Page) => fixing(page).getByRole("button", { name: "Check for mistakes" }).click()
+const SLIPS = " I dont like teh 3 rooms."
+
+withAi("fixes wait in the sheet; keeping them adds a version and leaves the writer's text in use", async ({ device, server }) => {
+  const a = await device()
+  await openList(a)
+  await openPost(a, "Welcome")
+  await typeAtEnd(a, "b_help", SLIPS)
+  await openFix(a, "b_help")
+  await check(a)
+  await expect(fixing(a)).toContainText("sends this post's title and text to Anthropic")
+  expect(calls(server)).toEqual([])
+  await fixing(a).getByRole("button", { name: "Allow and continue" }).click()
+
+  await expect(fixing(a)).toContainText("Missing apostrophe: “dont” → “don't”")
+  await expect(fixing(a)).toContainText("Spelling: “teh” → “the”")
+  // The fake also changes the number, which the server refuses.
+  await expect(fixing(a)).not.toContainText("30")
+  await expect(fixing(a).locator("ins.diff-add")).toHaveText(["don't", "the"])
+  await expect(fixing(a)).toContainText("19 AI requests left this month.")
+  await expect(block(a, "b_help").locator(".pp-content")).toHaveText(`${HELP}${SLIPS}`)
+
+  await fixing(a).getByRole("button", { name: "Keep" }).click()
+  await expect(fixing(a).getByRole("button", { name: "Kept" })).toBeDisabled()
+  await a.keyboard.press("Escape")
+  await expect(block(a, "b_help").locator(".pp-content")).toHaveText(`${HELP}${SLIPS}`)
+  await expect.poll(async () => (await stored(server, a, "b_help")).variants.length).toBe(2)
+  const saved = await stored(server, a, "b_help")
+  expect(saved.activeId).toBe("v_h1")
+  expect(saved.variants[1]).toMatchObject({ source: "ai", mode: "grammar", content: [{ text: `${HELP} I don't like the 3 rooms.` }] })
+  expect(saved.variants[1]!.stale).toBeUndefined()
+})
+
+withAi("using fixes switches to them and keeps the writer's text and alternatives", async ({ device, server }) => {
+  const a = await device()
+  await openList(a)
+  await openPost(a, "Welcome")
+  await typeAtEnd(a, "b_alt", SLIPS)
+  const before = await block(a, "b_alt").locator(".pp-content").innerText()
+  await openFix(a, "b_alt")
+  await check(a)
+  await fixing(a).getByRole("button", { name: "Allow and continue" }).click()
+  await fixing(a).getByRole("button", { name: "Use" }).click()
+  await expect(fixing(a)).toBeHidden()
+  await expect(block(a, "b_alt").locator(".pp-content")).toHaveText(before.replace("dont", "don't").replace("teh", "the"))
+  await expect.poll(async () => (await stored(server, a, "b_alt")).variants.length).toBe(2)
+  const saved = await stored(server, a, "b_alt")
+  expect(words(saved.variants[0])).toBe(before)
+  expect(saved.activeId).toBe(saved.variants[1]!.id)
+  expect(saved.variants[1]!.content.flatMap((r) => r.marks ?? []).map((m) => m.type)).toEqual(["alt", "alt"])
+})
+
+withAi("fixes that arrive late are fitted to the newer text, flagged, and lose none of it", async ({ device, server }) => {
+  const a = await device()
+  await openList(a)
+  await openPost(a, "Welcome")
+  await typeAtEnd(a, "b_help", SLIPS)
+  let answer!: () => void
+  const held = new Promise<void>((resolve) => { answer = resolve })
+  await a.route("**/api/ai/fix", async (route) => {
+    const response = await route.fetch()
+    await held
+    await route.fulfill({ response })
+  })
+  await openFix(a, "b_help")
+  await check(a)
+  await fixing(a).getByRole("button", { name: "Allow and continue" }).click()
+  await expect(fixing(a)).toContainText("Checking spelling")
+
+  const b = await device()
+  await b.goto(a.url())
+  await expect(block(b, "b_help")).toContainText("teh 3 rooms")
+  await typeAtEnd(b, "b_help", " Edited meanwhile.")
+  await expect(block(a, "b_help")).toContainText("Edited meanwhile.", { timeout: 30_000 })
+  answer()
+
+  await expect(fixing(a)).toContainText("You've edited this since.")
+  await fixing(a).getByRole("button", { name: "Use" }).click()
+  await expect(block(a, "b_help").locator(".pp-content")).toHaveText(`${HELP} I don't like the 3 rooms. Edited meanwhile.`)
+  await expect.poll(async () => (await stored(server, a, "b_help")).variants.length).toBe(2)
+  const saved = await stored(server, a, "b_help")
+  expect(words(saved.variants[0])).toBe(`${HELP}${SLIPS} Edited meanwhile.`)
+  expect(saved.variants[1]).toMatchObject({ source: "ai", mode: "grammar", stale: true })
+})
+
+withAi("a full block asks what to drop before it takes the fixes, and a clean one has none", async ({ device, server }) => {
+  const a = await device()
+  await openList(a)
+  await openPost(a, "Welcome")
+  await openFix(a, "b_help")
+  await check(a)
+  await fixing(a).getByRole("button", { name: "Allow and continue" }).click()
+  await expect(fixing(a)).toContainText("No mistakes found.")
+  await a.keyboard.press("Escape")
+
+  await typeAtEnd(a, "b_intro", " teh end")
+  await a.getByRole("button", { name: "+ Version", exact: true }).click()
+  await a.getByRole("button", { name: "+ Version", exact: true }).click()
+  await expect(block(a, "b_intro")).toHaveAttribute("data-count", "5")
+  const inUse = await block(a, "b_intro").locator(".pp-content").innerText()
+  await openFix(a, "b_intro")
+  await check(a)
+  await fixing(a).getByRole("button", { name: "Keep" }).click()
+  await expect(fixing(a)).toContainText("A block holds up to 5 versions.")
+  await expect(block(a, "b_intro")).toHaveAttribute("data-count", "5")
+  await expect(fixing(a).getByRole("button", { name: /^Delete version/ })).toHaveCount(4)
+  await fixing(a).getByRole("button", { name: "Delete version: AI · tighten" }).click()
+  await expect(fixing(a).getByRole("button", { name: "Kept" })).toBeVisible()
+  await a.keyboard.press("Escape")
+  await expect(block(a, "b_intro").locator(".pp-content")).toHaveText(inUse)
+  await expect.poll(async () => (await stored(server, a, "b_intro")).variants.map((v) => v.mode ?? v.source)).toEqual(["human", "human", "human", "human", "grammar"])
 })

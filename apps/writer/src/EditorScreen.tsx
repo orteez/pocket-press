@@ -9,6 +9,7 @@ import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
 import { api } from "./api.ts"
 import { BlockPicker, type BlockKind } from "./BlockPicker.tsx"
 import { EditorsRead } from "./EditorsRead.tsx"
+import { FixMistakes } from "./FixMistakes.tsx"
 import { isQuotaError, postProblem } from "./local/resilience.ts"
 import { hasUnsyncedChanges, sameBlocks, type PostRecord } from "./local/store.ts"
 import { Preview } from "./Preview.tsx"
@@ -30,6 +31,7 @@ type SheetState =
   | { kind: "publish" }
   | { kind: "read"; blocks: ReadonlyArray<Block> }
   | { kind: "suggest"; blockId: string }
+  | { kind: "fix"; blockId: string }
   | { kind: "link" }
 
 const kindGlyph: Record<BlockKind, string> = { paragraph: "¶", h2: "H2", h3: "H3", quote: "❝", bullets: "•", numbers: "1." }
@@ -526,10 +528,14 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
       </Sheet>
       <Sheet open={sheet.kind === "variants"} onClose={close} title={sheet.kind === "variants" && sheet.limit ? "Too many versions" : "Versions"}>
         {sheet.kind === "variants" && <VariantSheet editor={editor} blockId={sheet.blockId} limit={sheet.limit} onDone={close}
-          onSuggest={aiHelp ? () => openSheet({ kind: "suggest", blockId: sheet.blockId }) : undefined} />}
+          onSuggest={aiHelp ? () => openSheet({ kind: "suggest", blockId: sheet.blockId }) : undefined}
+          onFix={aiHelp ? () => openSheet({ kind: "fix", blockId: sheet.blockId }) : undefined} />}
       </Sheet>
       <Sheet open={sheet.kind === "suggest"} onClose={close} title="Suggest wording">
         {sheet.kind === "suggest" && <SuggestWording editor={editor} postId={postId} title={title} blockId={sheet.blockId} onDone={close} />}
+      </Sheet>
+      <Sheet open={sheet.kind === "fix"} onClose={close} title="Fix mistakes">
+        {sheet.kind === "fix" && <FixMistakes editor={editor} postId={postId} blockId={sheet.blockId} onDone={close} />}
       </Sheet>
     </div>
   )

@@ -46,9 +46,9 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 | `MAX_CONNECTIONS` | `2000` | Most simultaneous connections the server accepts. |
 | `SUPER_ADMIN_EMAILS` | unset | Comma-separated emails of the owner(s). An owner is also an admin, and gets **God mode** (Account, then God mode): a read-only view of any non-owner account, up to an hour, logged. Keep it to yourself and use a strong, unique sign-in for that email: whoever controls it can read every account. |
 | `DEV_TOOLS` | unset | `1` turns on one-tap test sign-in and sample posts for local work (`pnpm dev` sets it). Ignored when a database or email service is configured. Never set it on a server others can reach. See [`testing.md`](testing.md#local-testing). |
-| `ANTHROPIC_API_KEY` | unset | Switches on AI help (Editor's read and wording suggestions), using Claude. Unset: AI is off and the app shows nothing about it. See "AI help" below. |
+| `ANTHROPIC_API_KEY` | unset | Switches on AI help (Editor's read, wording suggestions and fixing mistakes), using Claude. Unset: AI is off and the app shows nothing about it. See "AI help" below. |
 | `AI_MONTHLY_BUDGET_USD` | `5` (**placeholder**) | The most the whole server may spend on AI in a calendar month (UTC), in dollars. When it's reached, AI rests until the next month; writing carries on. `0` rests it at once. |
-| `AI_READS_PER_MONTH` | `5` (**placeholder**) | AI requests each account may make in a month. Editor's reads and wording suggestions share it (the name is from when there were only reads). |
+| `AI_READS_PER_MONTH` | `5` (**placeholder**) | AI requests each account may make in a month. Editor's reads, wording suggestions and fixes share it (the name is from when there were only reads). |
 | `AI_NEW_ACCOUNT_READS_PER_MONTH` | `2` (**placeholder**) | The same for accounts younger than 14 days. Never more than `AI_READS_PER_MONTH`. |
 | `AI_FAKE` | unset | `1` answers with made-up notes and calls nobody, for local work and tests. Ignored when a database or email service is configured. |
 | `LEGAL_NAME` | `[company name]` | The legal name shown on the Terms and Privacy pages (`/terms`, `/privacy`). Set it once the company exists. |
@@ -73,11 +73,11 @@ With `PUBLIC_URL` set, a request is answered by the host name it was made to. Le
 
 ## AI help
 
-With `ANTHROPIC_API_KEY` set, writers get **Editor's read**: notes about a post, and **wording suggestions** for a paragraph or list, both from `claude-opus-5-6` (medium and low effort). Nothing is sent to Anthropic until a writer allows it, and the Privacy page says what is sent and how long it's kept. Opus needs 30-day data retention, so a key from an organization with zero data retention is refused.
+With `ANTHROPIC_API_KEY` set, writers get **Editor's read**: notes about a post, **wording suggestions** for a paragraph or list, and **Fix mistakes** for a paragraph, heading or list, all from `claude-opus-5-6` (medium effort for the read, low for the others). Nothing is sent to Anthropic until a writer allows it, and the Privacy page says what is sent and how long it's kept. Opus needs 30-day data retention, so a key from an organization with zero data retention is refused.
 
 **The quota and the ceiling are placeholders.** The owner hasn't chosen them yet (README §13, [ADR 0002](adr/0002-ai-gateway.md)). The defaults above are deliberately small; choose your own before inviting people.
 
-- **What a read costs** is estimated at about $0.10 for a 2,000-word post (not yet measured), and suggestions for one paragraph at about $0.04. Suggestions send the post in a part Anthropic caches for five minutes, so asking again about the same unchanged post costs less: look for `cacheReadTokens` above 0. The server logs every call as one JSON line, `"msg":"ai call"`, with its `kind`, tokens, `costUsd`, time and outcome, and never any text. Measure real posts from those lines.
+- **What a read costs** is estimated at about $0.10 for a 2,000-word post (not yet measured), and suggestions for one paragraph at about $0.04. Fixes send one block only, so should cost less than either. Suggestions send the post in a part Anthropic caches for five minutes, so asking again about the same unchanged post costs less: look for `cacheReadTokens` above 0. The server logs every call as one JSON line, `"msg":"ai call"`, with its `kind`, tokens, `costUsd`, time and outcome, and never any text. Measure real posts from those lines.
 - **The ceiling is held before each call**: a request reserves the most it could cost (about $0.35 to $0.60) and is settled to the real cost afterwards. So a budget below that rests AI at once, and the last few cents of a month are never used.
 - It is this server's own count, at list prices written into `apps/api/src/Ai.ts`. A call that timed out and was retried may be billed twice and counted once. **Also set a spend limit in the Anthropic Console**, which is the real backstop.
 - Also limited: 2 calls at once per account, 20 for the server, 20 tries an hour per account, and 60,000 characters per post.
@@ -151,6 +151,14 @@ An address with a permanent bounce gets no more invitations or notices until som
 
 Without the secret everything else works, but an address that bounced once stays blocked at Postmark until you reactivate it there. To rotate the secret, change both places; reports refused in between (401) are not sent again.
 
+## Blog email lists
+
+With email configured, every post ends with a form for joining the blog's email list. Readers confirm by email before they're added; the writer sees and exports the list on the Blog screen. There is nothing new to set. Without `POSTMARK_TOKEN` and `MAIL_FROM` there is no form. Nothing sends posts to subscribers yet.
+
+- Confirmations go through the `outbound` stream and count towards the Postmark allowance. Limits, per server: 100 sign-ups in 15 minutes and 1,000 a day, with tighter ones per client, blog and address. They're constants in `apps/api/src/subscribe.ts`.
+- **Behind a proxy, `TRUSTED_PROXY_HOPS` must be right**, or every reader shares one client limit.
+- A reverse proxy or CDN must pass `POST` to `/subscribe` (or `/@<handle>/subscribe`), `/subscribe/confirm` and `/unsubscribe`, and not cache them.
+
 ## Sign in with Google or Apple
 
 Each provider turns on when its settings are present; the sign-in screen then shows its button. Set `PUBLIC_URL` first (the server refuses to start without it): it is the address you register with them. The email link keeps working beside them, and the same verified email is the same account whichever way someone signs in. `SIGN_IN_ALLOWLIST` applies to all of them.
@@ -165,14 +173,14 @@ Keep the client secrets and the key in the host's secret store, never in the rep
 
 ## Blogs
 
-Published posts are server-rendered HTML with an inline stylesheet and no JavaScript, about 10 KB a page.
+Published posts are server-rendered HTML with an inline stylesheet and no JavaScript, about 10 KB a page. With email configured each post ends with a sign-up form (see "Blog email lists").
 
 - **Without `BLOG_DOMAIN`**, a blog lives at `https://<your server>/@<handle>`, with posts at `/@<handle>/<slug>`, tag pages at `/@<handle>/tags/<tag>` and an RSS feed at `/@<handle>/feed.xml`. Nothing to set up. A post's id in the feed is fixed, so feed readers don't show it again when the handle or domain changes.
-- **With `BLOG_DOMAIN`**, the same pages are at `https://<handle>.<BLOG_DOMAIN>/`, `/<slug>`, `/tags/<tag>` and `/feed.xml`, and the `/@<handle>` addresses redirect there (301). Requests to a blog subdomain only ever get blog pages: the writer app and `/api` aren't reachable there, and the session cookie (set without a `Domain`) is never sent to blogs. Use a domain separate from the writer's, or at least don't set cookies on the parent domain.
+- **With `BLOG_DOMAIN`**, the same pages are at `https://<handle>.<BLOG_DOMAIN>/`, `/<slug>`, `/tags/<tag>` and `/feed.xml`, and the `/@<handle>` addresses redirect there (301). Requests to a blog subdomain only ever get blog pages (and take one `POST`, the sign-up form): the writer app and `/api` aren't reachable there, and the session cookie (set without a `Domain`) is never sent to blogs. Use a domain separate from the writer's, or at least don't set cookies on the parent domain.
 - **Reserved addresses.** Two tiers. *Infrastructure* names (`www`, `api`, `app`, `mail`, `ns1`, `vpn`, `auth`, `oauth`, `settings`, `postmaster`, …) can't be claimed by anyone and never route to a blog. *Official* names (`docs`, `blog`, `help`, `status`, `changelog`, `releases`, `privacy`, `legal`, `info`, …) can only be taken by a writer listed in `ADMIN_EMAILS`. The server also refuses the label the app itself is served on (e.g. `app` when `PUBLIC_URL` is `https://app.<BLOG_DOMAIN>`), so a blog can't shadow the app. The lists are `INFRASTRUCTURE_HANDLES` and `OFFICIAL_HANDLES` in `packages/schema/src/publishing.ts`. A blog that already holds a name keeps it if the list later grows.
 - **A `docs` blog for release notes.** Sign in as an admin, open Blog, and set the address to `docs`. It serves at `docs.<BLOG_DOMAIN>`. Each writer has one blog, so use an admin account that doesn't also need a personal one (or invite a second account). With wildcard DNS and TLS for `*.<BLOG_DOMAIN>` nothing else is needed; otherwise add `docs.<BLOG_DOMAIN>` as a custom domain on the service.
 - Pages send `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=600` and an `ETag`: a CDN in front may cache each page for a minute, browsers revalidate with cheap `304`s, and a republished post shows within about a minute without purging anything. Cache by host and path.
-- Pages send a strict `Content-Security-Policy` (no scripts; only the page's own stylesheet, by hash) and `X-Content-Type-Options: nosniff`.
+- Pages send a strict `Content-Security-Policy` (no scripts; only the page's own stylesheet, by hash; forms only on a post, and only to the blog itself) and `X-Content-Type-Options: nosniff`.
 - In test mode blogs are in memory too: a restart takes every blog offline until its writer sets it up and publishes again.
 
 ## MCP
