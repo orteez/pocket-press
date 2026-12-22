@@ -37,3 +37,13 @@ Baseline not rewritten.
 
 Sign-in now loads on demand, the on-demand screens other than the editor share one chunk (`screens.ts`), unused tiptap extensions are no longer bundled, and the module-preload polyfill is off.
 
+
+## 2026-12-22: new byte baseline
+
+The owner accepted the sizes with passkeys, the zip export and the spam checks in. Only the three byte numbers were rewritten; timing baselines are unchanged.
+
+| gzip bytes | old baseline | new baseline |
+|---|---|---|
+| Startup JS | 154,554 | 156,163 |
+| All JS | 302,631 | 313,200 |
+| CSS | 6,620 | 8,049 |
