@@ -1,6 +1,6 @@
 # 0011: Markdown import
 
-- **Status:** Proposed, 2026-12-22
+- **Status:** Accepted in part: step 1 is built (Markdown import, 2026-12-22, in [`../decisions.md`](../decisions.md)). Steps 2 and 3 are still proposals.
 - **Builds on:** README §2.1 ("import and export only"), Full export as a zip in [`../decisions.md`](../decisions.md).
 
 ## Questions for the owner
@@ -37,6 +37,6 @@ The parser: write one for this subset, or bring in `markdown-it`. Check which is
 
 ## Steps
 
-1. Markdown files and our own zip.
+1. Markdown files and our own zip. _Built._
 2. WordPress, Ghost, Substack or Medium exports, in the order people ask.
 3. Old addresses redirecting to new ones, with [0005](0005-custom-domains.md). Without it, moving a blog loses its links.

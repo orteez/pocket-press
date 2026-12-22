@@ -310,8 +310,12 @@ const bodyOf = (blocks: ReadonlyArray<Block>): Array<string> => {
   return out
 }
 
+/** The first line of an exported post, and the line of tags under it. Import looks for exactly these. */
+export const titleLine = (title: string): string => `# ${oneLine([{ text: title || "Untitled" }]) || "Untitled"}`
+export const tagLine = (tags: ReadonlyArray<string>): string => tags.map((t) => `#${escapeText(t)}`).join(" ")
+
 export const markdownOf = (r: Pick<PostRecord, "title" | "tags" | "blocks">): string => {
-  const out = [`# ${oneLine([{ text: r.title || "Untitled" }]) || "Untitled"}`]
-  if (r.tags && r.tags.length > 0) out.push(r.tags.map((t) => `#${escapeText(t)}`).join(" "))
+  const out = [titleLine(r.title)]
+  if (r.tags && r.tags.length > 0) out.push(tagLine(r.tags))
   return [...out, ...bodyOf(r.blocks)].join("\n\n") + "\n"
 }

@@ -17,6 +17,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Posts list, titles, slugs, tags | Posts list and titles; Tags; Publishing (slugs freeze) | Current |
 | Sync and offline | Offline store and background sync, then The writer as a good client (retry timing, parking) | Current |
 | Export | Full export as a zip (2026-12-22) | Current |
+| Import | Markdown import (2026-12-22) | Markdown files and our own zip built; other services and redirects are not |
 | Inbox | Fragment capture | Current |
 | Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups, Passkeys (2026-12-22) | "No passwords" superseded |
 | Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22) | Current |
@@ -28,7 +29,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read (both 2026-12-22) | Editor's read built; quota and ceiling are placeholders |
 | Account email | AI writing help and account email (2026-12-22), then Postmark mailer (2026-12-22) | Links are sent; invitations, notices, bounces not built |
-| AI quota and price, images, custom domains, email, subscribers, billing, native apps, MCP OAuth, Markdown import | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
+| AI quota and price, images, custom domains, email, subscribers, billing, native apps, MCP OAuth | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
 - **pnpm workspaces**, no Turborepo/Nx yet. Packages export TypeScript source directly (`"exports": "./src/index.ts"`); no build step for internal packages until a server app needs one.
@@ -374,3 +375,24 @@ Step 1 of [`adr/0002`](adr/0002-ai-gateway.md) and the first feature of [`adr/00
 - **Time:** this path alone gets 170 s on the server and 180 s in the app, with two attempts of at most 75 s at the provider. The app's AI call doesn't take one of its four request slots. A client that disconnects now cancels the call (the security middleware had to be made interruptible for this path).
 - **Device:** notes are in `localStorage` under the account's prefix, removed with the post or at sign-out. They aren't synced or exported.
 - **Left out:** streaming; our own answer cache and prompt caching (step 2); a server-side refusal fallback to another model (a refusal says the AI wouldn't help, as the ADR has it); measuring real posts, since no paid call was made, so ADR 0002's cost tables are still estimates.
+
+## 2026-12-22: Markdown import
+
+Step 1 of [`adr/0011`](adr/0011-markdown-import.md): `.md` files, a zip of them, or our own export, from the account screen. The code is in `apps/writer/src/import/`, loaded when asked for, and works offline.
+
+- **New drafts only.** Every post gets new ids and one `human` version per block. All of an import goes into the device's store in one transaction, then syncs like any other post. Nothing is published and no existing post is written to.
+- **Twice:** a post in our own zip whose id is still on this device is skipped and named, even if either copy was edited since. Anything else makes a second copy, including our zip imported again after its posts were deleted (they come back under new ids) and a single `.md` taken out of the zip (nothing in it says which post it was).
+- **Our own parser, no library.** It covers the subset the blocks can hold, and every step is linear in the file's length, because files are untrusted. HTML is never parsed as HTML: `<strong>`, `<em>`, `<b>`, `<i>`, `<code>`, `<a href>` and `<br>` become marks and line breaks, and all other tags stay visible text.
+- **Kept as the text it was, and listed for the writer:** tables, code blocks (fences included), other HTML, footnotes, nested lists and lists that don't start at 1, quotes holding more than text, pictures inside a line, crossed-out words, unused link addresses, and links without a full web address (`post.md`, `javascript:`). `/path` and `#part` links stay links, as in the editor, and are listed.
+- **Pictures on their own line** become image blocks at their outside address. Relative ones stay text. Nothing is copied in until ADR 0004.
+- **Reported, not kept:** front matter other than `title`, `tags` and `date`; tags past the limit; a link's hover text; the non-Markdown files in someone else's zip. `date` only puts the imported posts in order: a post has nowhere to keep its original date.
+- **Titles** come from front matter, else the first `#`, else the file's name. Past 300 characters the title is cut and the whole of it becomes the first paragraph.
+- **Limits, checked before anything is added:** 2 MB a file, 64 MB of Markdown an import, 20,000 files in a zip, and the account's 2,000 posts and 64 MB (counted from this device's copy). A post over 2,000 blocks or 4 MB is refused by name; a paragraph too long for one block is split. A zip is read through its directory, only its `.md` files are unpacked, and each stops at the size it declared. ZIP64, passwords and odd compression are refused with a reason. Paths are only used as names.
+- **Encodings:** UTF-8 and UTF-16. Other text is read as Windows-1252 and flagged.
+- **The sync engine paces itself.** After 50 posts in one sync it sends one every 150 ms (400 a minute; the server allows 600), oldest first. The post being written goes ahead of the queue, and a "slow down" answer ends the sync instead of being repeated for every post left.
+
+**What our own export doesn't bring back** (`apps/writer/test/import.test.ts` exports an account, imports it, exports again and compares the Markdown files, which come out identical): versions other than the one in use, the options of a tapped phrase, post ids, dates and addresses, being published, series, the blog and its theme, inbox notes, empty blocks and spaces at the ends of lines, a picture's caption as a caption (it becomes a paragraph), heading levels past 3, and posts exported as damaged. **Export Markdown** (every post in one file) imports as one post; use the zip.
+
+**Left out:** the JSON export, an undo for a whole import, opening a post from the report, and lifting the new-account publishing limit for someone who moves a blog (the ADR's last trap; it needs an admin control).
+
+**Size:** see the pull request. It goes past the JS budget in `perf/baseline.json`, which was not changed.
