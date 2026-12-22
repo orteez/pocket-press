@@ -1,4 +1,4 @@
-/* Editor-only styles. Public blog pages never load this. */
+/* Editor-only styles. Public blog pages never load this. The app defines --fg, --muted, --pp-accent, --pp-ai and --pp-muted. */
 .pp-editor .ProseMirror { outline: none; padding-bottom: 40vh; }
 .pp-editor .ProseMirror > * + * { margin-top: 0.2em; }
 
@@ -24,7 +24,7 @@
 .pp-block[data-block-type="heading"] h2.pp-content { font-size: 1.5rem; line-height: 1.25; font-weight: 700; margin-top: 0.4em; }
 .pp-block[data-block-type="heading"] h3.pp-content { font-size: 1.2rem; line-height: 1.3; font-weight: 700; margin-top: 0.3em; }
 .pp-block[data-block-type="quote"] .pp-content {
-  border-left: 3px solid var(--pp-accent, #c2410c); padding-left: 0.85em; font-style: italic; color: var(--pp-muted, #57534e);
+  border-left: 3px solid var(--pp-accent); padding-left: 0.85em; font-style: italic; color: var(--pp-muted);
 }
 .pp-block .pp-content code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -35,7 +35,7 @@
   padding: 0.08em 0.32em;
 }
 .pp-block .pp-content a {
-  color: var(--pp-accent, #c2410c);
+  color: var(--pp-accent);
   text-decoration: underline;
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
@@ -53,20 +53,20 @@
   display: none;
   flex-direction: column;
   gap: 2px;
-  color: var(--pp-muted, #78716c);
+  color: var(--pp-muted);
 }
 .pp-peek.is-visible { display: flex; }
 .pp-peek-tag {
-  font: 600 0.7rem/1.2 system-ui, -apple-system, sans-serif;
+  font: 600 0.7rem/1.2 system-ui, sans-serif;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--pp-muted, #78716c);
+  color: var(--pp-muted);
 }
-.pp-peek-tag.is-ai { color: var(--pp-ai, #7c3aed); }
+.pp-peek-tag.is-ai { color: var(--pp-ai); }
 .pp-peek-text {
   font-size: 1.0625rem;
   line-height: 1.6;
-  color: var(--fg, #1c1917);
+  color: var(--fg);
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
@@ -77,11 +77,11 @@
    pill tucked cleanly into the block's bottom space while focused, hovered, swiping, or conflicted. */
 .pp-meta { position: absolute; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
 .pp-meta:empty { display: none; }
-.pp-meta button { font: inherit; border: 0; background: none; color: var(--pp-muted, #78716c); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pp-meta button { font: inherit; border: 0; background: none; color: var(--pp-muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .pp-pager { position: absolute; left: 0; top: 4px; bottom: 38px; width: 14px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; padding: 0; pointer-events: auto; }
 .pp-pager::before { content: ""; position: absolute; inset: -4px -10px; } /* a finger-sized target around the dots */
 .pp-dot { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.28; }
-.pp-dot.is-ai { background: var(--pp-ai, #7c3aed); opacity: 0.55; }
+.pp-dot.is-ai { background: var(--pp-ai); opacity: 0.55; }
 .pp-dot.is-active { opacity: 1; transform: scale(1.3); }
 .pp-pill {
   position: absolute; right: 8px; bottom: 2px; z-index: 3; height: 34px; display: inline-flex; align-items: center;
@@ -92,8 +92,8 @@
 .pp-block.pp-focused .pp-pill, .pp-block:focus-within .pp-pill, .pp-block.pp-swiping .pp-pill, .pp-block.pp-conflict .pp-pill { opacity: 1; visibility: visible; }
 @media (hover: hover) { .pp-block:hover .pp-pill { opacity: 1; visibility: visible; } }
 .pp-nav { font-size: 1.05rem; line-height: 1; padding: 0 12px; min-width: 36px; height: 34px; }
-.pp-label { font-size: 0.72rem; font-family: system-ui, -apple-system, sans-serif; padding: 0 4px; height: 34px; }
-.pp-pill.is-ai .pp-label-text { color: var(--pp-ai, #7c3aed); }
+.pp-label { font-size: 0.72rem; font-family: system-ui, sans-serif; padding: 0 4px; height: 34px; }
+.pp-pill.is-ai .pp-label-text { color: var(--pp-ai); }
 .pp-pill.is-stale .pp-label-text { text-decoration: line-through; }
 
 .pp-alt {
@@ -103,10 +103,10 @@
 .pp-block.pp-focused .pp-alt, .pp-block:focus-within .pp-alt, .pp-alt:hover { background: var(--pp-alt-bg, rgba(124, 58, 237, 0.1)); border-radius: 3px; }
 
 .pp-editor hr { border: 0; border-top: 1px solid var(--pp-rule, #d6d3d1); margin: 1.25em 0; }
-.pp-editor hr.ProseMirror-selectednode { border-top: 2px solid var(--pp-accent, #c2410c); }
-.pp-kept { border: 1px dashed var(--pp-rule, #d6d3d1); border-radius: 10px; padding: 14px; text-align: center; color: var(--pp-muted, #57534e); overflow-wrap: anywhere; }
-.pp-kept-label { font: 600 0.8rem/1.4 system-ui, -apple-system, sans-serif; }
-.pp-kept.ProseMirror-selectednode { border: 2px solid var(--pp-accent, #c2410c); padding: 13px; }
+.pp-editor hr.ProseMirror-selectednode { border-top: 2px solid var(--pp-accent); }
+.pp-kept { border: 1px dashed var(--pp-rule, #d6d3d1); border-radius: 10px; padding: 14px; text-align: center; color: var(--pp-muted); overflow-wrap: anywhere; }
+.pp-kept-label { font: 600 0.8rem/1.4 system-ui, sans-serif; }
+.pp-kept.ProseMirror-selectednode { border: 2px solid var(--pp-accent); padding: 13px; }
 /* Placeholder decorations land on the node view's outer element. */
 .pp-editor .pp-block.is-empty::before {
   content: attr(data-placeholder); position: absolute; left: 10px; top: 5px;
@@ -115,4 +115,4 @@
 
 /* Lists: one block, items on separate lines. The markers are decorations before each line. */
 .pp-block[data-block-type="list"] .pp-content { font-size: 1.0625rem; line-height: 1.6; padding-left: 1.4em; white-space: pre-wrap; }
-.pp-marker { display: inline-block; width: 1.4em; margin-left: -1.4em; color: var(--muted, #78716c); user-select: none; -webkit-user-select: none; }
+.pp-marker { display: inline-block; width: 1.4em; margin-left: -1.4em; color: var(--muted); user-select: none; -webkit-user-select: none; }

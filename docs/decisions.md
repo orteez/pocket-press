@@ -24,7 +24,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
-| Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | CSS still over budget |
+| Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read (both 2026-12-22) | Editor's read built; quota and ceiling are placeholders |
 | Account email | AI writing help and account email (2026-12-22), then Postmark mailer (2026-12-22) | Links are sent; invitations, notices, bounces not built |
