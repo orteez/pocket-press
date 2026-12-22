@@ -1,11 +1,11 @@
 # 0012: Theme tweaks and custom CSS
 
-- **Status:** Proposed, 2026-12-22. Tweaks first; CSS much later, or never.
+- **Status:** Accepted in part, 2026-12-22: [`decisions.md`](../decisions.md), "Accent colour, the free theme tweak". Accent colour is free and built. The paid tweaks wait for a paid plan; custom CSS is still a proposal.
 - **Builds on:** README §2.3, Publishing in [`../decisions.md`](../decisions.md).
 
 ## Questions for the owner
 
-1. **Which tweaks are free?** README §3 makes them paid. (Recommended: accent colour free, the rest paid.)
+1. **Which tweaks are free?** README §3 makes them paid. (Recommended: accent colour free, the rest paid.) **Answered: as recommended.**
 
 ## What's there now
 

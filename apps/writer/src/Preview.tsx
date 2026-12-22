@@ -1,5 +1,5 @@
 import { renderPostPage, THEME_LIST } from "@pocketpress/renderer"
-import { resolveBlock, type Block, type ThemeId } from "@pocketpress/schema"
+import { resolveBlock, type Block, type ThemeId, type Tweaks } from "@pocketpress/schema"
 import { useMemo } from "react"
 
 /**
@@ -8,13 +8,14 @@ import { useMemo } from "react"
  * sandboxed frame with no scripts and no access to the app, so theme CSS can't leak either way.
  * Switching themes only swaps the page, which is instant.
  */
-export const Preview = ({ title, tags, blocks, themeId, onTheme, blogTitle, publishedAt, pictures }: {
+export const Preview = ({ title, tags, blocks, themeId, onTheme, blogTitle, tweaks, publishedAt, pictures }: {
   title: string
   tags: ReadonlyArray<string>
   blocks: ReadonlyArray<Block>
   themeId: ThemeId
   onTheme: (id: ThemeId) => void
   blogTitle: string
+  tweaks?: Tweaks | undefined
   publishedAt?: string | undefined
   /** Addresses the frame can load uploaded pictures from, by image id. */
   pictures?: ReadonlyMap<string, string> | undefined
@@ -24,13 +25,13 @@ export const Preview = ({ title, tags, blocks, themeId, onTheme, blogTitle, publ
       renderPostPage({
         themeId,
         images: (id) => pictures?.get(id),
-        blog: { title: blogTitle, description: "", url: "about:blank#" },
+        blog: { title: blogTitle, description: "", url: "about:blank#", tweaks },
         post: {
           title: title.trim() || "Untitled", slug: "preview", tags,
           blocks: blocks.map(resolveBlock), publishedAt: publishedAt ?? new Date().toISOString()
         }
       }),
-    [themeId, blogTitle, title, tags, blocks, publishedAt, pictures]
+    [themeId, blogTitle, tweaks, title, tags, blocks, publishedAt, pictures]
   )
   return (
     <div className="preview">

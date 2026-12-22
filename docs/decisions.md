@@ -22,16 +22,18 @@ Short records of choices made while building, newest last. Open questions for th
 | Inbox | Fragment capture | Current |
 | Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups, Passkeys (2026-12-22) | "No passwords" superseded |
 | Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22); OAuth for assistants (2026-12-22) | Current; OAuth not yet tried with a real assistant |
-| Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching) | Current |
+| Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching); Accent colour, the free theme tweak (2026-12-22) | Current; paid tweaks and custom CSS aren't built |
 | Which hosts answer, feed ids | Unknown hosts and feed ids (2026-12-22); Publishing (subdomains) | Current; custom domains themselves aren't built |
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
+| Reader counts (analytics) | Reader counts (2026-12-22) | Built; edge-cached views aren't counted |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
-| AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions (all 2026-12-22) | Editor's read and suggestions built; quota and ceiling are placeholders |
+| AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions; Fix mistakes (all 2026-12-22) | Editor's read, suggestions and fixes built; quota and ceiling are placeholders |
 | Account email | AI writing help and account email (2026-12-22), then Postmark mailer, then Invitations, account notices and bounces (all 2026-12-22) | Built; sending domain open |
-| AI quota and price, custom domains, email subscribers, billing, native apps | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
+| Email subscribers | Email subscribers, step 1 (2026-12-22) | Sign-up, confirmation, list, export and unsubscribe built; sending, its postal address and provider stream are not |
+| AI quota and price, custom domains, billing, native apps | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
 - **pnpm workspaces**, no Turborepo/Nx yet. Packages export TypeScript source directly (`"exports": "./src/index.ts"`); no build step for internal packages until a server app needs one.
@@ -463,7 +465,69 @@ Step 2 of [`adr/0001`](adr/0001-ai-writing-help.md), with `POST /api/ai/suggest`
 - **One allowance.** Suggestions and reads share the quota, the hourly tries, the two-at-once limit and the ceiling, so there are no new settings. The account download's `readsThisMonth` counts both. Permission given for Editor's read covers suggestions: the same post text goes to the same company.
 - **Prompt caching:** instructions and post first, marked for five minutes, the chosen block and request after. It isn't used for Editor's read, since a post is rarely read twice unchanged within five minutes and a cache write costs a quarter more.
 - **Low effort**, as the ADR starts with. No paid call was made, so quality, cost and cache hits with the real model are unmeasured, and the blind test the ADR wants before shipping hasn't been run.
-- **Left out:** our own day-long answer cache, counting which suggestions are kept, voice matching, phrases, titles, `/api/ai/fix`.
+- **Left out:** our own day-long answer cache, counting which suggestions are kept, voice matching, phrases, titles, `/api/ai/fix` (_built: see Fix mistakes_).
+
+## 2026-12-22: Fix mistakes
+
+Step 3 of [`adr/0001`](adr/0001-ai-writing-help.md), with `POST /api/ai/fix` from [`adr/0002`](adr/0002-ai-gateway.md). Versions, then "Fix mistakes", checks one paragraph, heading or list for spelling, grammar and punctuation. The server never writes the post.
+
+- **A list of small replacements**, never a rewritten passage. The model answers with `find`, `replace` and `why`; `placeFixes` in `packages/schema` accepts or drops each one. The server runs it on the text sent, and the device runs it again on the text it has now.
+- **A fix is dropped** if its words aren't in the text exactly once; changes more than three words; touches a link, code or quotation, or adds or removes a quotation mark; changes a number; adds, removes or joins a line; or drops or adds a "not" (English only). If the model sent changes and none pass, that is a failure and the request is given back.
+- **One version for all of them**, added beside the writer's (`ai`, mode `grammar`). Keep leaves the text in use alone; Use switches to it. Each fix is listed with its reason and marked in the text. There is no accepting one fix and not another: edit the version, or don't use it.
+- **A late answer is re-fitted, not applied to old text.** If the block changed, the fixes that still fit the new text are offered, the sheet says so, and the version is saved `stale`. So "Use" can't take away what was typed meanwhile.
+- **Formatting stays.** Fixes are made inside the writer's own runs, so bold, italic, links and tapped alternatives survive. One that runs from one kind of formatting into another is left out.
+- **A full block asks** which version to drop, as for suggestions. Nothing is evicted for the AI.
+- **Only the one block's text is sent**, not the title or the rest of the post, so it costs less and there is nothing to cache. Permission and allowance are the same as for reads and suggestions.
+- **Not offered for quote blocks**, which are usually someone else's words.
+- **What the checks can't see:** a swap of one short word for another that changes the meaning ("big" to "huge"), a respelled name, a quotation in straight single quotes, code that isn't marked as code, and negation outside English. The writer sees every change before it is used.
+- **Low effort.** No paid call was made, so how well the real model proofreads, and what it costs, are unmeasured, and the blind test the ADR wants before shipping hasn't been run.
+- **Size:** `packages/schema` is marked `sideEffects: false`, so the rules ship with the editor and not in the first load (which grows about 0.1 kB; the editor about 2.3 kB, gzipped).
+- **Left out:** fixing a whole post at once, picking fixes one by one, and counting which are kept.
+
+## 2026-12-22: Email subscribers, step 1
+
+**The owner accepted [ADR 0006](adr/0006-email-subscribers.md)'s recommendations:** anyone can collect addresses and export them, sending will be paid, and newsletters will go through a separate Postmark broadcast stream. The postal address each newsletter must carry is **not decided**; it only matters for sending. Step 1 is built: the form, confirmation, the list, export and unsubscribe. Nothing is sent to subscribers yet.
+
+Chosen while building, for the owner to change if wrong:
+
+- **The form is at the end of every post**, on every blog, with no setting to turn it off. It says "Join the email list" and promises no posts, since none are sent yet. Without an email service there is no form and the address answers 404, because nothing could be confirmed; test mode shows none.
+- **A plain form post to the blog itself** (`/subscribe` on a subdomain, else `/@handle/subscribe`). Only pages with the form have `form-action 'self'`; the rest keep `'none'`. A post from another site's page is refused.
+- **Confirmation goes through the account mailer**, on the `outbound` stream. It names the blog by its address only: anyone can have it sent to anyone, so none of the writer's words are in it. A reader who reports it as spam also stops account notices to that address, and Postmark stops sign-in links to it until its support lifts the block. A separate stream would avoid that and needs a setting; not done.
+- **Limits** (`SUBSCRIBE_LIMITS`): 5 per client, 30 per blog and 100 for the server in 15 minutes, 1,000 a day for the server; one email per address per blog in 15 minutes, three per address a day across blogs. Past an address's own limit the answer is the same and nothing is sent. They are constants, kept in each server's memory. The daily ceiling also bounds what a flood can cost at Postmark.
+- **The answer never depends on the list.** New, waiting and subscribed addresses get the same page, and saving and mailing happen after it.
+- **Links open a page with a button**, because mail scanners open links. `POST /unsubscribe` also works with no page at all, ready for the one-click header when sending is built.
+- **What's kept:** unconfirmed addresses for 7 days, never shown to the writer. Unsubscribed ones stay, marked, so the writer's export says so; the reader can delete the address altogether. Up to 10,000 addresses a blog. Addresses that bounced or complained aren't saved.
+- **The unsubscribe token is stored as it is**, unlike every other token: each email sent later has to carry it, and all it can do is take that address off. The confirmation token is stored hashed.
+- **Addresses must be plain ASCII** and start with a letter, digit or underscore, so one can't be two recipients or a spreadsheet formula. This turns away some valid but rare addresses.
+- **With the account:** the download has the writer's confirmed list, the count waiting, and the lists the account's own address is on. Deleting erases the writer's list and takes that address off other blogs' lists. The zip export has `subscribers.csv` when the server can be reached, and says so when it can't.
+- **Left out:** a writer removing one address, import, the plan check, and everything in the ADR's steps 2 and 3.
+
+## 2026-12-22: Accent colour, the free theme tweak
+
+[`adr/0012`](adr/0012-custom-themes.md). **Owner's call:** accent colour is free, the other tweaks are paid. There is no paid plan, so only the accent is built: no other tweaks, no custom CSS.
+
+- **Stored** as `tweaks: { accent }` in the blog's settings (no migration). Only `#rrggbb` is accepted, the renderer checks it again, and unknown tweaks are dropped. A save without `tweaks` keeps them, so an app from before this can't wipe the colour; `{}` clears it.
+- **Readability:** one colour serves light and dark themes, so each theme darkens or lightens it until it reads at 4.5:1 on its page background. The writer's choice is what's stored, and the Blog screen says which themes use another shade. The faint tint behind `code` isn't measured: by that measure Paper's own orange would fail.
+- **The accent follows the blog**, including posts with their own theme. **This differs from the ADR**, which froze tweaks into the revision of such a post: with one blog-wide colour, those posts would keep the old one after a change, and the publish sheet would say "Up to date", so the writer couldn't bring them up to date. Revisit when background colour or fonts arrive, which do depend on the theme.
+- **Caching:** the CSP hash is made from the page's own stylesheet each time it is rendered, and only the three built-in stylesheets are kept in memory. Saving the blog already discards its cached pages.
+- **Preview and export** use the same renderer call as the public pages. An export's `theme/` has the shade in use, and `tokens.json` and the manifest have the colour chosen.
+- **Dark or light** (`color-scheme`) now comes from the background colour, not from the id `night`.
+
+## 2026-12-22: Reader counts
+The owner accepted [ADR 0013](adr/0013-analytics.md)'s recommendation: **yes, but small and on its own screen, never on the posts list.** The screen is behind "Reader counts" on the Blog screen.
+
+Choices made while building, where the ADR left room or building differed:
+- **Only post pages count.** Home, tag and series pages, the feed, the sitemap, missing pages and HEAD requests don't. A `304` does: it's a returning browser. Prefetches (`Sec-Purpose`) don't.
+- **Bots:** a browser's `User-Agent` must start `Mozilla/` and not name a known kind of bot. Libraries, command-line tools and most feed readers fall out without a long list.
+- **Source:** the `Referer`'s host without `www.`, only for http(s) and only a public name. IP addresses, private hosts and the blog itself count as "direct or unknown". The blocked-domain list counts as "other". It's a short list of trackers, so it won't stop referrer spam; names are plain text, and only the writer sees them.
+- **20 named sites a post a day are the first 20, not the biggest 20.** Keeping the true top 20 would mean tracking every name a stranger makes up. Later ones count as "other".
+- **Write load and storage:** a view only touches memory. Totals are written once a minute and on shutdown, at most 10,000 entries waiting (new ones beyond that are dropped). The screen includes what's waiting, so no setting is needed to see it sooner.
+- **Kept 90 days, screen shows 30**, days in UTC. The ADR didn't say; without a limit the table only grows. The data download has all 90, in exact numbers; the screen rounds over 1,000.
+- **Counts go with the post** (not on unpublish) **and with the account.**
+- **The writer's own visits count**, and the screen says so.
+- **Edge caching:** we took the ADR's first option, count what reaches the server. There's no edge yet. Reading the edge's logs comes with [ADR 0005](adr/0005-custom-domains.md).
+- **Left out:** visitors, places, devices, time on page, charts, an off switch.
+- **Still to confirm:** that nothing here needs a reader's consent, when the Privacy page is reviewed ([legal.md](legal.md)).
 
 ## 2026-12-22: Images
 

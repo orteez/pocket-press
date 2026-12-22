@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { Authentication } from "./auth.ts"
 import { SlowDown } from "./limits.ts"
+import { Subscriber } from "./subscribers.ts"
 import { WrongConfirmation } from "./compliance.ts"
 
 /** Everything the service holds about one person, as one downloadable file. */
@@ -24,8 +25,15 @@ export const AccountExport = Schema.Struct({
   passkeys: Schema.Array(Schema.String),
   /** When AI help was allowed, and how much of it was used this month. No text is kept. */
   ai: Schema.optional(Schema.Struct({ allowedAt: Schema.NullOr(Schema.String), readsThisMonth: Schema.Number })),
+  /** Views of your posts by day and source site. Nothing about who read them is kept. */
+  readerCounts: Schema.optional(Schema.Array(Schema.Unknown)),
   /** Set when mail to this address bounced or was reported as spam, so we stopped sending it. */
-  emailStopped: Schema.optional(Schema.NullOr(Schema.Struct({ reason: Schema.String, at: Schema.String })))
+  emailStopped: Schema.optional(Schema.NullOr(Schema.Struct({ reason: Schema.String, at: Schema.String }))),
+  /** The blog's confirmed readers, and how many sign-ups are still unconfirmed. */
+  subscribers: Schema.optional(Schema.Array(Subscriber)),
+  pendingSubscribers: Schema.optional(Schema.Number),
+  /** The lists this account's own address is on, by the blog's address name. */
+  subscriptions: Schema.optional(Schema.Array(Schema.Struct({ blog: Schema.String, subscriber: Subscriber })))
 })
 export type AccountExport = typeof AccountExport.Type
 

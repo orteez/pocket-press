@@ -1,4 +1,4 @@
-import { IMAGE_SMALL_SIDE, imageIdOf, imageUrl, tagSlug, type ResolvedBlock, type TextRun, type ThemeId } from "@pocketpress/schema"
+import { IMAGE_SMALL_SIDE, imageIdOf, imageUrl, tagSlug, type ResolvedBlock, type TextRun, type ThemeId, type Tweaks } from "@pocketpress/schema"
 import { themeCss } from "./themes.ts"
 
 /**
@@ -124,6 +124,8 @@ export const formatDate = (iso: string): string =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
 
 export interface BlogInfo {
+  /** The blog's changes to its theme. */
+  readonly tweaks?: Tweaks | undefined
   readonly title: string
   readonly description: string
   /** Absolute URL of the blog's home page, without a trailing slash. */
@@ -198,7 +200,7 @@ const page = (o: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(o.title)}</title>
 ${o.description ? `<meta name="description" content="${escapeHtml(o.description)}">\n` : ""}${o.canonical ? `<link rel="canonical" href="${escapeHtml(o.canonical)}">\n` : ""}${og(o)}<link rel="alternate" type="application/rss+xml" title="${escapeHtml(o.blog.title)}" href="${escapeHtml(l.feed)}">
-<style>${themeCss(o.themeId)}</style>
+<style>${themeCss(o.themeId, o.blog.tweaks)}</style>
 </head>
 <body>
 <div class="wrap">
@@ -223,6 +225,7 @@ const tagList = (blog: BlogInfo, tags: ReadonlyArray<string>) =>
 export const renderExportPage = (o: {
   themeId: ThemeId
   blogTitle?: string
+  tweaks?: Tweaks | undefined
   post: Pick<PostInfo, "title" | "tags" | "blocks"> & { readonly publishedAt?: string }
 }): string => {
   const { post, blogTitle } = o
@@ -236,7 +239,7 @@ export const renderExportPage = (o: {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(post.title)}</title>
-<style>${themeCss(o.themeId)}</style>
+<style>${themeCss(o.themeId, o.tweaks)}</style>
 </head>
 <body>
 <div class="wrap">
@@ -252,7 +255,21 @@ ${blocksHtml(post.blocks)}${tags}
 `
 }
 
-export const renderPostPage = (o: { themeId: ThemeId; blog: BlogInfo; post: PostInfo; series?: SeriesPlace; images?: ImageSource }): string => {
+/** Where the sign-up form at the end of a post sends to. A plain form: no script. */
+export interface SubscribeForm {
+  readonly action: string
+  readonly privacyUrl: string
+}
+
+const subscribeHtml = (f: SubscribeForm): string => `<form class="subscribe" method="post" action="${escapeHtml(f.action)}">
+<label for="subscribe-email">Join the email list</label>
+<div><input id="subscribe-email" type="email" name="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"><button type="submit">Subscribe</button></div>
+<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<p>We'll email you a link to confirm. <a href="${escapeHtml(f.privacyUrl)}">Privacy</a></p>
+</form>
+`
+
+export const renderPostPage = (o: { themeId: ThemeId; blog: BlogInfo; post: PostInfo; series?: SeriesPlace; images?: ImageSource; subscribe?: SubscribeForm }): string => {
   const { blog, post, series } = o
   const l = links(blog)
   const url = l.post(post.slug)
@@ -284,7 +301,7 @@ ${seriesNote}<h1>${escapeHtml(post.title)}</h1>
 ${blocksHtml(post.blocks, o.images)}
 ${tagList(blog, post.tags)}
 ${seriesNav}</article>
-</main>`
+${o.subscribe ? subscribeHtml(o.subscribe) : ""}</main>`
   })
 }
 
@@ -375,6 +392,16 @@ export const renderNotFoundPage = (o: { themeId: ThemeId; blog: BlogInfo }): str
     title: `Not found · ${o.blog.title}`,
     description: "",
     body: `<main class="index"><h1>Not found</h1><p class="empty">This page doesn't exist, or it was taken down. <a href="${escapeHtml(links(o.blog).home)}">See all posts</a>.</p></main>`
+  })
+
+/** A short answer on the blog itself, such as after signing up to its list. */
+export const renderNoticePage = (o: { themeId: ThemeId; blog: BlogInfo; heading: string; text: string }): string =>
+  page({
+    themeId: o.themeId,
+    blog: o.blog,
+    title: `${o.heading} · ${o.blog.title}`,
+    description: "",
+    body: `<main class="index"><h1>${escapeHtml(o.heading)}</h1><p class="empty">${escapeHtml(o.text)} <a href="${escapeHtml(links(o.blog).home)}">See all posts</a>.</p></main>`
   })
 
 /** XML 1.0 can't carry most control characters or unpaired surrogates; one in a feed makes readers reject all of it. */

@@ -1,9 +1,15 @@
-import { INVITE_DAYS, SIGN_IN_LINK_MINUTES } from "@pocketpress/schema"
+import { INVITE_DAYS, SIGN_IN_LINK_MINUTES, SUBSCRIBE_CONFIRM_DAYS } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 import { SlidingWindow } from "./limits.ts"
 
 /** Things that happened to an account that its owner should hear about, in case it wasn't them. */
 export type AccountNotice = "passkey_added" | "password_changed" | "owner_viewed"
+
+export interface SubscriptionLinks {
+  readonly blogUrl: string
+  readonly confirmUrl: string
+  readonly unsubscribeUrl: string
+}
 
 export interface MailerShape {
   /**
@@ -19,6 +25,8 @@ export interface MailerShape {
   /** `url` is the app's own address: an invitation carries nothing that signs anyone in. Not sent without an email service. */
   readonly sendInvitation: (email: string, url: string) => Effect.Effect<void>
   readonly sendNotice: (email: string, notice: AccountNotice, url: string) => Effect.Effect<void>
+  /** A reader typed this address into a blog's form. Not sent without an email service, where there is no form. */
+  readonly sendSubscriptionConfirmation: (email: string, links: SubscriptionLinks) => Effect.Effect<void>
   /** Ask the provider to accept mail to an address it stopped after a bounce. True when it did. */
   readonly reactivate: (email: string) => Effect.Effect<boolean>
   /** What became of the last hour's messages, for admins only: it follows from who was mailed. */
@@ -37,6 +45,7 @@ export interface MailerShape {
 export const noMail = {
   sendInvitation: () => Effect.void,
   sendNotice: () => Effect.void,
+  sendSubscriptionConfirmation: () => Effect.void,
   reactivate: () => Effect.succeed(false),
   lastHour: Effect.succeed({ sent: 0, failed: 0 }),
   failing: Effect.succeed(false),
@@ -134,6 +143,22 @@ const invitationMessage = (to: string, url: string): Message => compose({
   small: `The invitation is for this address only and lasts ${INVITE_DAYS} days. If you weren't expecting it, ignore this email: no account is made unless you sign in.`
 })
 
+/**
+ * Anyone can have this sent to anyone, so none of its words are the writer's: the blog is named by
+ * its address alone, never by a title that could say anything.
+ */
+const confirmationMessage = (to: string, { blogUrl, confirmUrl, unsubscribeUrl }: SubscriptionLinks): Message => {
+  const lead = `Someone, probably you, asked to join the email list of the blog at ${blogUrl} with this address. Open this link to confirm.`
+  const small = `The link works for ${SUBSCRIBE_CONFIRM_DAYS} days. If you didn't ask, ignore this email: you won't be added.`
+  const leave = "To remove this address at any time:"
+  const message = compose({ to, subject: "Confirm your subscription", lead, url: confirmUrl, action: "Confirm your subscription", small })
+  return {
+    ...message,
+    text: `${message.text}\n${leave}\n${unsubscribeUrl}\n`,
+    html: message.html.replace("</body>", `<p>${escapeHtml(leave)} <a href="${escapeHtml(unsubscribeUrl)}">unsubscribe</a></p></body>`)
+  }
+}
+
 const NOT_YOU = "If this wasn't you, choose \"Create an account\" on the sign-in page and set a new password for this email address. That signs out every device and removes every passkey."
 const NOTICES: Record<AccountNotice, { readonly subject: string; readonly lead: string; readonly small: string }> = {
   passkey_added: { subject: "A passkey was added to your PocketPress account", lead: "A passkey was added to your account. It can be used to sign in.", small: NOT_YOU },
@@ -223,6 +248,7 @@ export class Mailer extends Context.Service<Mailer, MailerShape>()("pocketpress/
           kind: "email",
           sendSignInLink: (email, url, options) => send("a sign-in email", linkMessage(email, url, options?.setsPassword === true)),
           sendInvitation: (email, url) => send("an invitation", invitationMessage(email, url)),
+          sendSubscriptionConfirmation: (email, links) => send("a subscription confirmation", confirmationMessage(email, links)),
           sendNotice: (email, notice, url) => send("an account notice", compose({ to: email, url, action: "Open PocketPress", ...NOTICES[notice] })),
           reactivate: (email) => reactivate(settings, email),
           lastHour: Effect.sync(() => ({ sent: hour.peek("sent", Date.now()).count, failed: hour.peek("failed", Date.now()).count })),

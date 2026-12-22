@@ -1,6 +1,6 @@
 import {
-  PocketPressApi, type AccessToken, type AccountExport, type AdminAccess, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type InviteMade, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SeedResult, type SignInLinkSent, type SyncRequest,
-  type SyncResponse, type User, type AiAccount, type ImageUpload, type ImageUploadRequest, type ReadRequest, type ReadResponse, type SuggestRequest, type SuggestResponse
+  PocketPressApi, type AccessToken, type AccountExport, type AdminAccess, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type InviteMade, type Publication, type PublishRequest, type ReaderCounts, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SeedResult, type SignInLinkSent, type SyncRequest,
+  type SyncResponse, type SubscriberList, type User, type AiAccount, type ImageUpload, type ImageUploadRequest, type FixRequest, type FixResponse, type ReadRequest, type ReadResponse, type SuggestRequest, type SuggestResponse
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
@@ -210,6 +210,7 @@ export const api = {
   aiAllow: (): Promise<void> => run((c) => c.ai.allow()),
   aiRead: (payload: ReadRequest, signal: AbortSignal): Promise<ReadResponse> => runAi((c) => c.ai.read({ payload }).pipe(Effect.catchIf(isAiError, inWords)), signal),
   aiSuggest: (payload: SuggestRequest, signal: AbortSignal): Promise<SuggestResponse> => runAi((c) => c.ai.suggest({ payload }).pipe(Effect.catchIf(isAiError, inWords)), signal),
+  aiFix: (payload: FixRequest, signal: AbortSignal): Promise<FixResponse> => runAi((c) => c.ai.fix({ payload }).pipe(Effect.catchIf(isAiError, inWords)), signal),
 
   imageUpload: (imageId: string, payload: ImageUploadRequest): Promise<ImageUpload> =>
     run((c) => c.images.upload({ params: { imageId }, payload }).pipe(Effect.catchTag("QuotaExceeded", (e) => Effect.fail(new QuotaProblem(e.message))))),
@@ -240,6 +241,8 @@ export const api = {
         })
       )
     ),
+  /** `timeoutMs`: an export shouldn't wait long for it. */
+  listSubscribers: (timeoutMs?: number): Promise<SubscriberList> => run((c) => c.subscribers.list(), timeoutMs),
   listPublished: (): Promise<ReadonlyArray<Publication>> => run((c) => c.publishing.listPublished()),
   publish: (postId: string, payload: PublishRequest): Promise<Publication> =>
     run((c) =>
@@ -255,6 +258,8 @@ export const api = {
       )
     ),
   unpublish: (postId: string): Promise<void> => run((c) => c.publishing.unpublish({ params: { postId } })),
+
+  readerCounts: (): Promise<ReaderCounts> => run((c) => c.stats.read()),
 
   listSeries: (): Promise<ReadonlyArray<Series>> => run((c) => c.publishing.listSeries()),
   createSeries: (payload: SeriesSettings): Promise<Series> =>

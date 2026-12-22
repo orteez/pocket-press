@@ -4,7 +4,7 @@ import { ConfigProvider, Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { afterEach, describe, expect, it } from "vitest"
 import { ApiRoutes } from "../src/handlers.ts"
-import { accountsWithPolicy, postStoreLayer } from "./layers.ts"
+import { viewsLayer, accountsWithPolicy, postStoreLayer } from "./layers.ts"
 import { Mailer } from "../src/Mailer.ts"
 import { markAlternatives, McpRoutes } from "../src/mcp.ts"
 import { AiStore } from "../src/AiStore.ts"
@@ -14,6 +14,7 @@ import { PostStore } from "../src/PostStore.ts"
 import { ImageFiles } from "../src/ImageFiles.ts"
 import { ImageStore } from "../src/ImageStore.ts"
 import { Publishing } from "../src/Publishing.ts"
+import { Subscribers } from "../src/Subscribers.ts"
 import { BlogAddress } from "../src/blog.ts"
 
 const apps: Array<{ dispose: () => Promise<void> }> = []
@@ -32,7 +33,7 @@ const storeWith = (beforeUpdate: (s: Store, ownerId: string, postId: string) => 
 const makeApp = (posts: Layer.Layer<PostStore> = postStoreLayer) => {
   const app = HttpRouter.toWebHandler(
     Layer.mergeAll(ApiRoutes, McpRoutes).pipe(Layer.provide([
-      posts, FragmentStore.layerMemory, Publishing.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory, ImageStore.layerMemory, ImageFiles.layerMemory, BlogAddress.layer, accountsWithPolicy, Mailer.layerLog, HttpServer.layerServices,
+      posts, FragmentStore.layerMemory, Publishing.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory, Subscribers.layerMemory, viewsLayer, ImageStore.layerMemory, ImageFiles.layerMemory, BlogAddress.layer, accountsWithPolicy, Mailer.layerLog, HttpServer.layerServices,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))
     ])),
     { disableLogger: true }

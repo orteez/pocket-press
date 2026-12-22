@@ -141,7 +141,8 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           if (before && before.handle !== settings.handle) handles.delete(before.handle)
           handles.set(settings.handle, userId)
           stamps.bump(`u:${userId}`, `h:${settings.handle}`, ...(before ? [`h:${before.handle}`] : []))
-          const saved = { ...settings, title: settings.title.trim(), description: settings.description.trim() }
+          const tweaks = settings.tweaks ?? before?.tweaks
+          const saved = { ...settings, title: settings.title.trim(), description: settings.description.trim(), ...(tweaks ? { tweaks } : {}) }
           blogs.set(userId, saved)
           return Effect.succeed(saved)
         }),

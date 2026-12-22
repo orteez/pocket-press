@@ -1,3 +1,4 @@
+import { readableAccent } from "../packages/renderer/src/themes.ts"
 import { apiAs, backToList, block, expect, openList, openPost, test, typeAtEnd, type Device } from "./fixtures.ts"
 
 const publishButton = (page: Device) => page.locator(".topbar").getByRole("button", { name: "Publish" })
@@ -115,6 +116,33 @@ test("the blog screen sets the name, address and theme", async ({ device, server
   await a.getByLabel("Address").fill("www")
   await a.getByRole("button", { name: "Save" }).tap()
   await expect(a.locator(".form-error")).toContainText("reserved")
+})
+
+test("an accent colour shows in the preview and on the blog, shaded where it can't be read", async ({ device, server }) => {
+  const a = await device()
+  await publishDemo(a)
+  await a.keyboard.press("Escape")
+  await backToList(a)
+  await a.getByRole("button", { name: "Blog" }).tap()
+  await a.getByRole("radio", { name: "Blue" }).tap()
+  await expect(a.locator(".accent-sample u")).toHaveCSS("color", "rgb(29, 78, 216)")
+  await expect(a.getByRole("status")).toHaveText("Too faint to read on Night, so that theme uses another shade of it.")
+  await a.getByRole("button", { name: "Save" }).tap()
+  await expect(a.getByRole("status").filter({ hasText: "Saved." })).toBeVisible()
+
+  const reader = await device(null)
+  await reader.goto(`${server.url}/@amy/welcome-to-pocketpress`)
+  // The page's own policy lets the new stylesheet through: the colour really applies.
+  await expect(reader.locator(".site-feed")).toHaveCSS("font-size", "13.6px")
+  expect(await reader.locator("a.site-title").evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--c-accent"))).toBe("#1d4ed8")
+
+  await a.getByRole("button", { name: "‹ Posts" }).tap()
+  await openPost(a, "Welcome")
+  await a.getByRole("button", { name: "Preview" }).tap()
+  const shown = () => a.frameLocator(".preview-frame").locator("body").evaluate((el) => getComputedStyle(el).getPropertyValue("--c-accent"))
+  await expect.poll(shown).toBe("#1d4ed8")
+  await a.getByRole("radio", { name: "Night" }).tap()
+  await expect.poll(shown).toBe(readableAccent("night", "#1d4ed8"))
 })
 
 test("tags sync between phones and filter the list", async ({ device, server }) => {

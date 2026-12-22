@@ -5,11 +5,12 @@ import { api } from "./api.ts"
 import { BlogForm } from "./BlogForm.tsx"
 import { BlogInfo } from "./BlogInfo.tsx"
 import { SeriesManager } from "./SeriesManager.tsx"
+import { Subscribers } from "./Subscribers.tsx"
 
 type Load = { kind: "loading" } | { kind: "offline" } | { kind: "ready"; blog: Blog | null }
 
 /** The writer's blog: name, address, about line and default theme. */
-export const BlogScreen = ({ onBack }: { onBack: () => void }) => {
+export const BlogScreen = ({ onBack, onReaders }: { onBack: () => void; onReaders: () => void }) => {
   const { email } = useAccount()
   const [load, setLoad] = useState<Load>({ kind: "loading" })
   const [saved, setSaved] = useState(false)
@@ -49,6 +50,8 @@ export const BlogScreen = ({ onBack }: { onBack: () => void }) => {
               }} />
             {saved && <p className="notice" role="status">Saved.</p>}
             {load.blog && <SeriesManager />}
+            {load.blog && <Subscribers />}
+            {load.blog && <button type="button" className="secondary-btn readers-link" onClick={onReaders}>Reader counts</button>}
           </>
         )}
       </main>
