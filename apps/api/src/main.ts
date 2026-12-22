@@ -71,11 +71,19 @@ const makeServer = () => {
   return server
 }
 
+/** So that an owner who set PUBLIC_URL wrong, and now gets a 404, finds out why. */
+const HostNotice = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const { appHost } = yield* BlogAddress
+    if (appHost !== undefined) yield* Effect.logInfo(`The app answers at ${appHost} (from PUBLIC_URL) and on private addresses. Other hosts that aren't blogs get a 404.`)
+  })
+)
+
 const port = Config.Port("PORT").pipe(Config.withDefault(8787))
 
 const Server = Layer.unwrap(
   Effect.map(port, (port) =>
-    HttpRouter.serve(Layer.mergeAll(HealthRoutes, ApiRoutes, OAuthRoutes, PostmarkWebhookRoutes, McpRoutes, BlogRoutes, LegalRoutes, StaticRoutes), {
+    HttpRouter.serve(Layer.mergeAll(HealthRoutes, ApiRoutes, OAuthRoutes, PostmarkWebhookRoutes, McpRoutes, BlogRoutes, LegalRoutes, StaticRoutes, HostNotice), {
       middleware: HttpMiddleware.compression({ compressible })
     }).pipe(
       Layer.provide([StoresFromEnv, BlogAddress.layer, Mailer.layerFromEnv]),

@@ -8,7 +8,7 @@ One file per part of PocketPress that isn't built yet: what the code already giv
 | [0002](0002-ai-gateway.md) | AI gateway: models, cost, privacy | 5 | Accepted in part | Free quota, spending ceiling (step 1 built with placeholders) |
 | [0003](0003-email.md) | Sending account email | Before inviting anyone | Accepted in part, built | Sending domain, a Postmark account |
 | [0004](0004-images.md) | Images | 4 (left over) | Proposed | Storage account, size quota |
-| [0005](0005-custom-domains.md) | Custom domains | 6 | Proposed | Platform domain, Cloudflare account |
+| [0005](0005-custom-domains.md) | Custom domains | 6 | Accepted in part | Platform domain, Cloudflare account (step 1, unknown hosts and feed ids, is built) |
 | [0006](0006-email-subscribers.md) | Email subscribers | 6 | Proposed | Free or paid, postal address |
 | [0007](0007-billing.md) | Paid plan | 6 | Proposed | Price, payment company |
 | [0008](0008-native-apps.md) | iOS and Android apps, voice notes | 7 | Proposed | Developer accounts, in-app purchase |
