@@ -1,6 +1,6 @@
 import {
   PocketPressApi, type AccessToken, type AccountExport, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SeedResult, type SignInLinkSent, type SyncRequest,
-  type SyncResponse, type User, type AiAccount, type ReadRequest, type ReadResponse
+  type SyncResponse, type User, type AiAccount, type ReadRequest, type ReadResponse, type SuggestRequest, type SuggestResponse
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
@@ -65,6 +65,11 @@ export class AiProblem extends Error {
     super(message)
   }
 }
+
+/** The server's own reasons for not answering (AiOff, AiFailed…, and SlowDown), as opposed to the network's. */
+const isAiError = (e: { _tag: string }): e is { _tag: string; message: string } => /^Ai|^SlowDown$/.test(e._tag)
+const inWords = (e: { _tag: string; message: string }) =>
+  Effect.fail(new AiProblem(e.message, e._tag === "AiFailed" || e._tag === "SlowDown", e._tag === "AiNotAllowed"))
 
 /** A failure the user should read, as opposed to the network being down. */
 export class AuthProblem extends Error {}
@@ -203,23 +208,8 @@ export const api = {
   aiAccount: (): Promise<AiAccount> => run((c) => c.ai.account()),
   /** The writer agrees to their text going to the AI provider. */
   aiAllow: (): Promise<void> => run((c) => c.ai.allow()),
-  aiRead: (payload: ReadRequest, signal: AbortSignal): Promise<ReadResponse> => {
-    const say = (retry: boolean) => (e: { message: string }) => Effect.fail(new AiProblem(e.message, retry))
-    return runAi((c) =>
-      c.ai.read({ payload }).pipe(
-        Effect.catchTags({
-          AiNotAllowed: (e) => Effect.fail(new AiProblem(e.message, false, true)),
-          AiFailed: say(true),
-          SlowDown: say(true),
-          AiOff: say(false),
-          AiQuotaUsed: say(false),
-          AiResting: say(false),
-          AiRefused: say(false),
-          AiTooLong: say(false),
-          AiNothingToRead: say(false)
-        })
-      ), signal)
-  },
+  aiRead: (payload: ReadRequest, signal: AbortSignal): Promise<ReadResponse> => runAi((c) => c.ai.read({ payload }).pipe(Effect.catchIf(isAiError, inWords)), signal),
+  aiSuggest: (payload: SuggestRequest, signal: AbortSignal): Promise<SuggestResponse> => runAi((c) => c.ai.suggest({ payload }).pipe(Effect.catchIf(isAiError, inWords)), signal),
 
   listPosts: (): Promise<ReadonlyArray<PostSummary>> => run((c) => c.posts.list()),
   removePost: (postId: string): Promise<void> => run((c) => c.posts.remove({ params: { postId } })),

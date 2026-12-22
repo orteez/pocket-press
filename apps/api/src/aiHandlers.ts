@@ -1,12 +1,13 @@
 import {
   AiFailed, AiNotAllowed, AiNothingToRead, AiOff, AiQuotaUsed, AiRefused, AiResting, AiTooLong, CurrentUser, MAX_AI_CHARS, PocketPressApi, SlowDown,
-  type ReadRequest, type User
+  type ReadBlock, type User
 } from "@pocketpress/schema"
 import { Config, Effect, Exit, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
-import { Ai, costMicroUsd, worstCaseMicroUsd, type AiUsage } from "./Ai.ts"
+import { Ai, costMicroUsd, promptChars, worstCaseMicroUsd, type AiPrompt, type AiUsage } from "./Ai.ts"
 import { checkNotes, readPrompt } from "./aiRead.ts"
+import { checkSuggestions, suggestPrompt } from "./aiSuggest.ts"
 import { AiStore, type Reserved } from "./AiStore.ts"
 import { makeLimiter } from "./rateLimit.ts"
 import { isNewAccount } from "./spam.ts"
@@ -55,7 +56,7 @@ export const AiHandlers = HttpApiBuilder.group(
       Effect.suspend((): Effect.Effect<A, E | SlowDown, R> => {
         const mine = running.get(userId) ?? 0
         if (mine >= AI_PER_ACCOUNT || total >= AI_PER_SERVER) {
-          return Effect.fail(new SlowDown({ retryAfterSeconds: 30, message: mine >= AI_PER_ACCOUNT ? "The AI is still reading. Wait for it to finish." : "The AI is busy just now. Try again in a minute." }))
+          return Effect.fail(new SlowDown({ retryAfterSeconds: 30, message: mine >= AI_PER_ACCOUNT ? "The AI is still on your last request. Wait for it to finish." : "The AI is busy just now. Try again in a minute." }))
         }
         running.set(userId, mine + 1)
         total++
@@ -67,22 +68,31 @@ export const AiHandlers = HttpApiBuilder.group(
         })))
       })
 
-    const read = Effect.fnUntraced(function* (user: User, payload: ReadRequest) {
+    /** One request to the model: permission, size, limits, the call, the check on its answer, and the bill. */
+    const ask = Effect.fnUntraced(function* <A>(
+      user: User,
+      /** The post it is about, and whatever else the writer sends with it. */
+      sent: { readonly title: string; readonly blocks: ReadonlyArray<ReadBlock> },
+      extraChars: number,
+      makePrompt: () => Effect.Effect<AiPrompt, AiNothingToRead>,
+      /** None: the answer can't be used. */
+      check: (answer: string, prompt: AiPrompt) => Option.Option<A>
+    ) {
       if (Option.isNone(yield* store.allowedAt(user.userId))) {
         return yield* new AiNotAllowed({ message: "Allow your text to be sent to the AI first." })
       }
-      const chars = payload.blocks.reduce((n, b) => n + b.text.length, payload.title.length)
+      const chars = sent.blocks.reduce((n, b) => n + b.text.length, sent.title.length + extraChars)
       if (chars > MAX_AI_CHARS) {
-        return yield* new AiTooLong({ limit: MAX_AI_CHARS, message: `This post is too long to read in one go (the most is ${MAX_AI_CHARS.toLocaleString("en-US")} characters).` })
+        return yield* new AiTooLong({ limit: MAX_AI_CHARS, message: `This post is too long for the AI to read in one go (the most is ${MAX_AI_CHARS.toLocaleString("en-US")} characters).` })
       }
-      const prompt = readPrompt(payload.title, payload.blocks)
+      const prompt = yield* makePrompt()
       if (prompt.blocks.length === 0) return yield* new AiNothingToRead({ message: "Write something first." })
       const wait = attempts.take(user.userId)
       if (wait > 0) return yield* new SlowDown({ retryAfterSeconds: wait, message: "That's a lot of requests for one hour. Try again later." })
 
       return yield* gated(user.userId, Effect.suspend(() => {
         const limit = limitFor(user)
-        const worst = worstCaseMicroUsd(prompt.system.length + prompt.user.length + JSON.stringify(prompt.schema).length)
+        const worst = worstCaseMicroUsd(promptChars(prompt))
         const started = Date.now()
         // Filled in as the call goes. Left as it is when the call is cut off part way (the writer
         // closed the sheet, or it ran out of time): then it may have been billed in full.
@@ -93,7 +103,7 @@ export const AiHandlers = HttpApiBuilder.group(
             (r): Effect.Effect<Extract<Reserved, { ok: true }>, AiResting | AiQuotaUsed> =>
               r.ok ? Effect.succeed(r)
               : r.reason === "budget" ? Effect.fail(new AiResting({ message: "The AI is resting until next month. Your writing is unaffected." }))
-              : Effect.fail(new AiQuotaUsed({ limit, message: `You've used your ${limit} AI reads for this month.` }))
+              : Effect.fail(new AiQuotaUsed({ limit, message: `You've used your ${limit} AI requests for this month.` }))
           ),
           (reserved) =>
             Effect.gen(function* () {
@@ -112,14 +122,14 @@ export const AiHandlers = HttpApiBuilder.group(
               result.outcome = answer.stopReason ?? "unknown"
               // Anything but a finished answer arrives as a success too, so look before reading it.
               if (answer.stopReason === "refusal") return yield* new AiRefused({ message: "The AI wouldn't help with this one." })
-              const notes = answer.stopReason === "end_turn" ? checkNotes(answer.text, prompt) : Option.none()
-              if (Option.isNone(notes)) {
+              const checked = answer.stopReason === "end_turn" ? check(answer.text, prompt) : Option.none()
+              if (Option.isNone(checked)) {
                 if (answer.stopReason === "end_turn") result.outcome = "unusable answer"
                 return yield* new AiFailed({ message: "The AI's answer didn't come through. Try again." })
               }
               result.counted = true
               result.outcome = "ok"
-              return { notes: notes.value, remaining: Math.max(0, limit - reserved.used) }
+              return { value: checked.value, remaining: Math.max(0, limit - reserved.used) }
             }),
           (reserved, exit) => {
             if (Exit.isFailure(exit) && result.outcome === "cancelled" && !Exit.hasInterrupts(exit)) {
@@ -128,7 +138,7 @@ export const AiHandlers = HttpApiBuilder.group(
               result.outcome = "error"
             }
             // Tokens, cost, time and outcome. Never text, and not who asked.
-            console.log(JSON.stringify({ level: "info", msg: "ai call", kind: "read", model: ai.model, ms: Date.now() - started, outcome: result.outcome, costUsd: result.microUsd / 1_000_000, ...result.usage }))
+            console.log(JSON.stringify({ level: "info", msg: "ai call", kind: prompt.kind, model: ai.model, ms: Date.now() - started, outcome: result.outcome, costUsd: result.microUsd / 1_000_000, ...result.usage }))
             return store.settle(reserved.id, { microUsd: result.microUsd, counted: result.counted })
           }
         )
@@ -144,7 +154,20 @@ export const AiHandlers = HttpApiBuilder.group(
           return { allowed: Option.isSome(yield* store.allowedAt(user.userId)), limit, remaining: Math.max(0, limit - used) }
         }),
       allow: () => Effect.flatMap(writer, (user) => store.allow(user.userId, new Date().toISOString())),
-      read: ({ payload }) => Effect.flatMap(writer, (user) => read(user, payload))
+      read: ({ payload }) => Effect.gen(function* () {
+        const { value, remaining } = yield* ask(yield* writer, payload, 0, () => Effect.succeed(readPrompt(payload.title, payload.blocks)), checkNotes)
+        return { notes: value, remaining }
+      }),
+      suggest: ({ payload }) => Effect.gen(function* () {
+        const extra = payload.keep.reduce((n, k) => n + k.length, payload.ask?.length ?? 0)
+        const { value, remaining } = yield* ask(yield* writer, payload, extra, () => {
+          const target = payload.blocks.find((b) => b.id === payload.blockId)
+          if (!target || target.text.trim() === "") return Effect.fail(new AiNothingToRead({ message: "Write something first." }))
+          if (target.type !== "paragraph" && target.type !== "list") return Effect.fail(new AiNothingToRead({ message: "Suggestions are for paragraphs and lists." }))
+          return Effect.succeed(suggestPrompt(payload, target))
+        }, (answer) => checkSuggestions(answer, payload))
+        return { suggestions: value, remaining }
+      })
     })
   })
 )

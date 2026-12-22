@@ -45,9 +45,9 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 | `MAX_CONNECTIONS` | `2000` | Most simultaneous connections the server accepts. |
 | `SUPER_ADMIN_EMAILS` | unset | Comma-separated emails of the owner(s). An owner is also an admin, and gets **God mode** (Account, then God mode): a read-only view of any non-owner account, up to an hour, logged. Keep it to yourself and use a strong, unique sign-in for that email: whoever controls it can read every account. |
 | `DEV_TOOLS` | unset | `1` turns on one-tap test sign-in and sample posts for local work (`pnpm dev` sets it). Ignored when a database or email service is configured. Never set it on a server others can reach. See [`testing.md`](testing.md#local-testing). |
-| `ANTHROPIC_API_KEY` | unset | Switches on AI help (Editor's read), using Claude. Unset: AI is off and the app shows nothing about it. See "AI help" below. |
+| `ANTHROPIC_API_KEY` | unset | Switches on AI help (Editor's read and wording suggestions), using Claude. Unset: AI is off and the app shows nothing about it. See "AI help" below. |
 | `AI_MONTHLY_BUDGET_USD` | `5` (**placeholder**) | The most the whole server may spend on AI in a calendar month (UTC), in dollars. When it's reached, AI rests until the next month; writing carries on. `0` rests it at once. |
-| `AI_READS_PER_MONTH` | `5` (**placeholder**) | Editor's reads each account may make in a month. |
+| `AI_READS_PER_MONTH` | `5` (**placeholder**) | AI requests each account may make in a month. Editor's reads and wording suggestions share it (the name is from when there were only reads). |
 | `AI_NEW_ACCOUNT_READS_PER_MONTH` | `2` (**placeholder**) | The same for accounts younger than 14 days. Never more than `AI_READS_PER_MONTH`. |
 | `AI_FAKE` | unset | `1` answers with made-up notes and calls nobody, for local work and tests. Ignored when a database or email service is configured. |
 | `LEGAL_NAME` | `[company name]` | The legal name shown on the Terms and Privacy pages (`/terms`, `/privacy`). Set it once the company exists. |
@@ -55,15 +55,15 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 
 ## AI help
 
-With `ANTHROPIC_API_KEY` set, writers get **Editor's read**: notes about a post from `claude-opus-5-6` (medium effort). Nothing is sent to Anthropic until a writer allows it, and the Privacy page says what is sent and how long it's kept. Opus needs 30-day data retention, so a key from an organization with zero data retention is refused.
+With `ANTHROPIC_API_KEY` set, writers get **Editor's read**: notes about a post, and **wording suggestions** for a paragraph or list, both from `claude-opus-5-6` (medium and low effort). Nothing is sent to Anthropic until a writer allows it, and the Privacy page says what is sent and how long it's kept. Opus needs 30-day data retention, so a key from an organization with zero data retention is refused.
 
 **The quota and the ceiling are placeholders.** The owner hasn't chosen them yet (README §13, [ADR 0002](adr/0002-ai-gateway.md)). The defaults above are deliberately small; choose your own before inviting people.
 
-- **What a read costs** is estimated at about $0.10 for a 2,000-word post (not yet measured). The server logs every call as one JSON line, `"msg":"ai call"`, with tokens, `costUsd`, time and outcome, and never any text. Measure real posts from those lines.
+- **What a read costs** is estimated at about $0.10 for a 2,000-word post (not yet measured), and suggestions for one paragraph at about $0.04. Suggestions send the post in a part Anthropic caches for five minutes, so asking again about the same unchanged post costs less: look for `cacheReadTokens` above 0. The server logs every call as one JSON line, `"msg":"ai call"`, with its `kind`, tokens, `costUsd`, time and outcome, and never any text. Measure real posts from those lines.
 - **The ceiling is held before each call**: a request reserves the most it could cost (about $0.35 to $0.60) and is settled to the real cost afterwards. So a budget below that rests AI at once, and the last few cents of a month are never used.
 - It is this server's own count, at list prices written into `apps/api/src/Ai.ts`. A call that timed out and was retried may be billed twice and counted once. **Also set a spend limit in the Anthropic Console**, which is the real backstop.
 - Also limited: 2 calls at once per account, 20 for the server, 20 tries an hour per account, and 60,000 characters per post.
-- A read can take a minute or more. These requests get 170 seconds instead of 45: a proxy in front of the server must not cut them off sooner.
+- An answer can take a minute or more. These requests get 170 seconds instead of 45: a proxy in front of the server must not cut them off sooner.
 - To try it locally without a key or cost: `AI_FAKE=1 pnpm dev`. Words in a post steer the fake: `[fake:nothing]`, `[fake:slow]`, `[fake:down]`, `[fake:refusal]`.
 
 ## Postgres

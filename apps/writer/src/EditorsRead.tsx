@@ -1,6 +1,7 @@
-import { MAX_AI_CHARS, type AiAccount, type Block, type ReadBlock, type ReadNote, type ReadNoteKind } from "@pocketpress/schema"
-import { useEffect, useRef, useState } from "react"
-import { AiProblem, api } from "./api.ts"
+import type { Block, ReadBlock, ReadNote, ReadNoteKind } from "@pocketpress/schema"
+import { useEffect, useState } from "react"
+import { AiLeft, useAiRequest } from "./aiRequest.tsx"
+import { api } from "./api.ts"
 import { notesKey } from "./local/notes.ts"
 import { lsGet, lsSet } from "./safeStorage.ts"
 
@@ -35,12 +36,6 @@ const KIND: Record<ReadNoteKind, string> = {
   question: "Question", lost: "Lost me", strongest: "Strongest line", repeats: "Repeats", check: "Check this"
 }
 
-type Step =
-  | { at: "idle" }
-  | { at: "asking" }
-  | { at: "reading" }
-  | { at: "failed"; message: string; retry: boolean }
-
 export const EditorsRead = ({ email, postId, title, blocks, onShow }: {
   email: string
   postId: string
@@ -58,10 +53,6 @@ export const EditorsRead = ({ email, postId, title, blocks, onShow }: {
     return saved === null ? null : stillTrue(saved, readable)
   })
   const [fresh, setFresh] = useState(false)
-  const [account, setAccount] = useState<AiAccount | null>(null)
-  const [step, setStep] = useState<Step>({ at: "idle" })
-  const running = useRef<AbortController | null>(null)
-
   const keep = (next: Array<ReadNote>) => {
     setNotes(next)
     lsSet(key, JSON.stringify(next))
@@ -73,91 +64,21 @@ export const EditorsRead = ({ email, postId, title, blocks, onShow }: {
     if (current !== null && notes !== null && current.length !== notes.length) keep(current)
   })
 
-  useEffect(() => {
-    let live = true
-    api.aiAccount().then((a) => live && setAccount(a), () => {})
-    return () => {
-      live = false
-      // Closing the sheet stops the request all the way to the provider.
-      running.current?.abort()
+  const ai = useAiRequest("Reading your post… This can take a minute or two.", async (signal) => {
+    const answer = await api.aiRead({ postId, title, blocks: readable }, signal)
+    return {
+      remaining: answer.remaining,
+      show: () => {
+        keep([...answer.notes])
+        setFresh(true)
+      }
     }
-  }, [])
+  })
+  if (ai.screen) return ai.screen
 
-  const read = async () => {
-    const controller = new AbortController()
-    running.current = controller
-    setStep({ at: "reading" })
-    try {
-      const answer = await api.aiRead({ postId, title, blocks: readable }, controller.signal)
-      if (controller.signal.aborted) return
-      keep([...answer.notes])
-      setFresh(true)
-      setAccount((a) => a && { ...a, remaining: answer.remaining })
-      setStep({ at: "idle" })
-    } catch (error) {
-      if (controller.signal.aborted) return
-      if (error instanceof AiProblem && error.needsPermission) return setStep({ at: "asking" })
-      setStep(error instanceof AiProblem
-        ? { at: "failed", message: error.message, retry: error.retry }
-        : { at: "failed", message: "Couldn't reach the AI. Check your connection and try again.", retry: true })
-    }
-  }
-
-  const start = () => {
-    const chars = readable.reduce((n, b) => n + b.text.length, title.length)
-    if (chars > MAX_AI_CHARS) return setStep({ at: "failed", retry: false, message: `This post is too long to read in one go (the most is ${MAX_AI_CHARS.toLocaleString("en-US")} characters).` })
-    if (readable.length === 0) return setStep({ at: "failed", retry: false, message: "Write something first." })
-    // Before the server has said whether permission was given, its refusal asks for it.
-    if (account && !account.allowed) return setStep({ at: "asking" })
-    void read()
-  }
-
-  const allow = async () => {
-    try {
-      await api.aiAllow()
-    } catch {
-      return setStep({ at: "failed", retry: false, message: "Couldn't save that just now. Check your connection and try again." })
-    }
-    setAccount((a) => a && { ...a, allowed: true })
-    void read()
-  }
-
-  const stop = () => {
-    running.current?.abort()
-    setStep({ at: "idle" })
-  }
-
-  if (step.at === "asking") {
-    return (
-      <div className="editors-read">
-        <p className="sheet-note">
-          Editor's read sends this post's title and text to Anthropic, the company that makes the Claude AI. Anthropic keeps what it
-          receives for up to 30 days (longer if it's flagged for breaking their rules) and doesn't train its models on it.
-          Nothing is sent until you allow it. <a href="/privacy" target="_blank" rel="noreferrer">Privacy</a>
-        </p>
-        <div className="confirm-actions">
-          <button type="button" className="primary-btn" onClick={() => void allow()}>Allow and read</button>
-          <button type="button" className="link-btn" onClick={() => setStep({ at: "idle" })}>Not now</button>
-        </div>
-      </div>
-    )
-  }
-
-  if (step.at === "reading") {
-    return (
-      <div className="editors-read">
-        <p className="sheet-note" role="status">Reading your post… This can take a minute or two.</p>
-        <div className="confirm-actions">
-          <button type="button" className="link-btn" onClick={stop}>Cancel</button>
-        </div>
-      </div>
-    )
-  }
-
-  const left = account === null ? null : account.remaining === 1 ? "1 read left this month." : `${account.remaining} reads left this month.`
   return (
     <div className="editors-read">
-      {step.at === "failed" && <p className="form-error" role="alert">{step.message}</p>}
+      {ai.problem && <p className="form-error" role="alert">{ai.problem.message}</p>}
       {current === null ? (
         <p className="sheet-note">Notes from a first reader: questions, strong lines, places to check. It doesn't rewrite anything.</p>
       ) : current.length === 0 ? (
@@ -176,12 +97,12 @@ export const EditorsRead = ({ email, postId, title, blocks, onShow }: {
           ))}
         </ul>
       )}
-      {(step.at !== "failed" || step.retry) && (
-        <button type="button" className="primary-btn" disabled={account?.remaining === 0} onClick={start}>
-          {step.at === "failed" ? "Try again" : current === null ? "Read this post" : "Read again"}
+      {(!ai.problem || ai.problem.retry) && (
+        <button type="button" className="primary-btn" disabled={ai.left === 0} onClick={() => ai.start(readable, title)}>
+          {ai.problem ? "Try again" : current === null ? "Read this post" : "Read again"}
         </button>
       )}
-      {left && <p className="account-note">{left}</p>}
+      <AiLeft left={ai.left} />
     </div>
   )
 }

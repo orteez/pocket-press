@@ -15,16 +15,27 @@ export const findBlockPos = (editor: Editor, blockId: string): number | null => 
 }
 
 const label = (v: Variant, i: number) =>
-  v.source === "ai" ? `AI${v.mode ? ` · ${v.mode}` : ""}` : v.id.includes("~") ? "From another device" : i === 0 ? "Original" : `Mine ${i + 1}`
+  v.source === "ai" ? `AI${v.mode ? ` · ${v.mode}` : ""}${v.stale ? " · stale" : ""}` : v.id.includes("~") ? "From another device" : i === 0 ? "Original" : `Mine ${i + 1}`
+
+/** `to`, with what changed from `from` marked. */
+export const Changes = ({ from, to }: { from: string; to: string }) => diffWords(from, to).map((c, i) =>
+  c.kind === "add" ? <ins key={i} className="diff-add">{c.text}</ins>
+  : c.kind === "del" ? <del key={i} className="diff-del">{c.text}</del>
+  : <span key={i}>{c.text}</span>
+)
 
 /**
  * All versions of one block. Also the "you hit the cap, drop one" prompt (README §2.2)
  * and the conflict picker (README §6): all three are the same list.
  */
-export const VariantSheet = ({ editor, blockId, limit, onDone }: {
+export const VariantSheet = ({ editor, blockId, limit, onRoom, onSuggest, onDone }: {
   editor: Editor
   blockId: string
   limit: boolean
+  /** With `limit`: what to do once a version was dropped, instead of adding a copy of the text in use. That text then can't be the one dropped. */
+  onRoom?: () => void
+  /** The writer wants wording suggestions. Absent when there is no AI. */
+  onSuggest?: (() => void) | undefined
   onDone: () => void
 }) => {
   const [showDiff, setShowDiff] = useState(true)
@@ -55,6 +66,7 @@ export const VariantSheet = ({ editor, blockId, limit, onDone }: {
     if (limit) {
       editor.commands.dropVariant(id, p)
       // Room made: finish what the writer was trying to do.
+      if (onRoom) return onRoom()
       editor.commands.addVariant({}, findBlockPos(editor, blockId) ?? undefined)
       onDone()
       return
@@ -97,10 +109,9 @@ export const VariantSheet = ({ editor, blockId, limit, onDone }: {
         {block.variants.map((v, i) => {
           const isActive = v.id === block.activeId
           const text = plainText(v.content)
-          const chunks = !isActive && showDiff && text ? diffWords(activeText, text) : null
           return (
             <li key={v.id} className={isActive ? "is-active" : ""}>
-              <button type="button" className="variant-pick" onClick={() => choose(v.id)}>
+              <button type="button" className="variant-pick" disabled={onRoom !== undefined} onClick={() => choose(v.id)}>
                 <span className="variant-head">
                   <span className={`variant-tag${v.source === "ai" ? " is-ai" : ""}`}>{label(v, i)}</span>
                   {isActive && <span className="variant-current">Active</span>}
@@ -108,18 +119,14 @@ export const VariantSheet = ({ editor, blockId, limit, onDone }: {
                 <span className="variant-text">
                   {!text ? (
                     <em>empty</em>
-                  ) : chunks ? (
-                    chunks.map((c, idx) =>
-                      c.kind === "add" ? <ins key={idx} className="diff-add">{c.text}</ins>
-                      : c.kind === "del" ? <del key={idx} className="diff-del">{c.text}</del>
-                      : <span key={idx}>{c.text}</span>
-                    )
+                  ) : !isActive && showDiff ? (
+                    <Changes from={activeText} to={text} />
                   ) : (
                     text
                   )}
                 </span>
               </button>
-              {block.variants.length > 1 && (
+              {block.variants.length > 1 && !(onRoom && isActive) && (
                 <button type="button" className="variant-drop" aria-label={`Delete version: ${label(v, i)}`} onClick={() => drop(v.id)}>
                   Delete
                 </button>
@@ -133,6 +140,9 @@ export const VariantSheet = ({ editor, blockId, limit, onDone }: {
           editor.chain().addVariant({}, findBlockPos(editor, blockId) ?? undefined).focus().run()
           onDone()
         }}>+ New version from the current text</button>
+      )}
+      {!limit && onSuggest && (block.type === "paragraph" || block.type === "list") && activeText.trim() && (
+        <button type="button" className="link-btn" onClick={onSuggest}>Suggest wording</button>
       )}
     </div>
   )
