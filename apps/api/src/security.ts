@@ -15,7 +15,9 @@ import { POSTMARK_WEBHOOK_PATH } from "./postmarkWebhook.ts"
 export const MAX_BODY_BYTES = 8 * 1024 * 1024
 /** Sign-in, report, OAuth and webhook requests are small; strangers get a far smaller limit than signed-in writers syncing posts. */
 export const MAX_PUBLIC_BODY_BYTES = 32 * 1024
-const isPublicForm = (path: string) => path.startsWith("/api/auth/") || path.startsWith("/oauth/") || path === "/report" || path === POSTMARK_WEBHOOK_PATH
+const SUBSCRIPTION_PATH = /^(\/@[^/]+)?\/subscribe(\/confirm)?$|^\/unsubscribe$/
+const isPublicForm = (path: string) =>
+  path.startsWith("/api/auth/") || path.startsWith("/oauth/") || path === "/report" || path === POSTMARK_WEBHOOK_PATH || SUBSCRIPTION_PATH.test(path)
 /**
  * Everything else takes small JSON (a title, an email, a settings form), so it gets a small cap: a
  * multi-megabyte body to /api/auth/link is only ever an attack, and parsing one costs CPU and memory.

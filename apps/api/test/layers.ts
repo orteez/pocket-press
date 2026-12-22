@@ -14,6 +14,8 @@ import { postStorePg } from "../src/PostStorePg.ts"
 import { Publishing } from "../src/Publishing.ts"
 import { SignUps } from "../src/signups.ts"
 import { publishingPg } from "../src/PublishingPg.ts"
+import { Subscribers } from "../src/Subscribers.ts"
+import { subscribersPg } from "../src/SubscribersPg.ts"
 
 /**
  * The stores the tests run against. In memory by default; with TEST_DATABASE_URL set, the same
@@ -26,7 +28,7 @@ const cleanDb = url
       Db,
       Effect.gen(function* () {
         const db = yield* Db
-        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, passkeys, passkey_challenges, oauth_codes, oauth_connections, posts, fragments, blogs, series, publications, first_publishes, reports, takedowns, audit, ai_consents, ai_calls, mail_blocks cascade")
+        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, passkeys, passkey_challenges, oauth_codes, oauth_connections, posts, fragments, blogs, series, publications, first_publishes, reports, takedowns, audit, ai_consents, ai_calls, mail_blocks, subscribers cascade")
         return db
       })
     ).pipe(Layer.provide(layerFromUrl(url, { max: 4 })))
@@ -38,8 +40,8 @@ export const postStoreLayer = cleanDb ? postStorePg.pipe(Layer.provide(cleanDb))
 export const accountsLayer = cleanDb ? accountsPg.pipe(Layer.provide(cleanDb)) : Accounts.layerMemory
 /** All the stores sharing one (emptied) database. */
 const base = cleanDb
-  ? Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg, aiStorePg, mailStorePg).pipe(Layer.provide(cleanDb))
-  : Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory)
+  ? Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg, aiStorePg, mailStorePg, subscribersPg).pipe(Layer.provide(cleanDb))
+  : Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory, Subscribers.layerMemory)
 /** Plus the sign-up policy (open unless a test sets SIGNUPS in its config). */
 export const stores = SignUps.layer.pipe(Layer.provideMerge(base))
 /** Accounts with the sign-up policy on top, for tests that build their own stores. */

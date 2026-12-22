@@ -1,6 +1,6 @@
 import {
   PocketPressApi, type AccessToken, type AccountExport, type AdminAccess, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type InviteMade, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SeedResult, type SignInLinkSent, type SyncRequest,
-  type SyncResponse, type User, type AiAccount, type FixRequest, type FixResponse, type ReadRequest, type ReadResponse, type SuggestRequest, type SuggestResponse
+  type SyncResponse, type SubscriberList, type User, type AiAccount, type FixRequest, type FixResponse, type ReadRequest, type ReadResponse, type SuggestRequest, type SuggestResponse
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
@@ -235,6 +235,8 @@ export const api = {
         })
       )
     ),
+  /** `timeoutMs`: an export shouldn't wait long for it. */
+  listSubscribers: (timeoutMs?: number): Promise<SubscriberList> => run((c) => c.subscribers.list(), timeoutMs),
   listPublished: (): Promise<ReadonlyArray<Publication>> => run((c) => c.publishing.listPublished()),
   publish: (postId: string, payload: PublishRequest): Promise<Publication> =>
     run((c) =>

@@ -1,5 +1,7 @@
 import { renderExportPage, THEMES, themeCss } from "@pocketpress/renderer"
 import { DEFAULT_THEME, resolveBlock, uniqueSlug, type ThemeId } from "@pocketpress/schema"
+import type { Subscriber } from "@pocketpress/schema"
+import { subscribersCsv } from "./csv.ts"
 import type { PostRecord } from "../local/store.ts"
 import type { BlogLook } from "./look.ts"
 import { markdownOf } from "./markdown.ts"
@@ -20,9 +22,9 @@ export const fileStem = (title: string): string => {
 
 /**
  * The files of a full export (README §2.6): each post as Markdown and HTML with its chosen
- * versions, the blog's theme, and a manifest. Images and subscribers don't exist yet.
+ * versions, the blog's theme, the email list, and a manifest. Images don't exist yet.
  */
-export const exportFiles = (records: ReadonlyArray<PostRecord>, look: BlogLook | undefined, at: Date): Array<ZipFile> => {
+export const exportFiles = (records: ReadonlyArray<PostRecord>, look: BlogLook | undefined, at: Date, subscribers: ReadonlyArray<Subscriber> = []): Array<ZipFile> => {
   const posts = records.filter((r) => !r.deleted).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
   const blog = look?.blog ?? null
   const blogTheme: ThemeId = blog?.themeId ?? DEFAULT_THEME
@@ -69,12 +71,14 @@ export const exportFiles = (records: ReadonlyArray<PostRecord>, look: BlogLook |
     { name: "theme/theme.css", content: themeCss(blogTheme) },
     { name: "theme/tokens.json", content: JSON.stringify(theme, null, 2) + "\n" }
   )
+  if (subscribers.length > 0) files.push({ name: "subscribers.csv", content: subscribersCsv(subscribers) })
   const manifest = {
     format: "pocketpress-export",
     version: 1,
     exportedAt: at.toISOString(),
     blog,
     theme: { id: theme.id, css: "theme/theme.css", tokens: "theme/tokens.json" },
+    ...(subscribers.length > 0 ? { subscribers: "subscribers.csv" } : {}),
     posts: entries
   }
   return [{ name: "manifest.json", content: JSON.stringify(manifest, null, 2) + "\n" }, ...files]

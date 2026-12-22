@@ -14,6 +14,8 @@ import { postStorePg } from "./PostStorePg.ts"
 import { Publishing } from "./Publishing.ts"
 import { SignUps } from "./signups.ts"
 import { publishingPg } from "./PublishingPg.ts"
+import { Subscribers } from "./Subscribers.ts"
+import { subscribersPg } from "./SubscribersPg.ts"
 
 /** Postgres when DATABASE_URL is set (migrated on startup); otherwise in memory, with a loud warning. */
 const Stores = Layer.unwrap(
@@ -21,10 +23,10 @@ const Stores = Layer.unwrap(
     const url = yield* databaseUrl
     if (url !== undefined) {
       yield* Effect.logInfo("DATABASE_URL set: using Postgres")
-      return Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg, aiStorePg, mailStorePg).pipe(Layer.provideMerge(layerFromUrl(url)))
+      return Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg, aiStorePg, mailStorePg, subscribersPg).pipe(Layer.provideMerge(layerFromUrl(url)))
     }
     yield* Effect.logWarning("No DATABASE_URL: using the in-memory store. For testing only: every draft, account and blog is lost when this process restarts.")
-    return Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory)
+    return Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory, Subscribers.layerMemory)
   })
 )
 
