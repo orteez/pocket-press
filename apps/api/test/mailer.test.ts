@@ -1,61 +1,7 @@
-import { ConfigProvider, Effect, Layer, Logger } from "effect"
-import { HttpRouter, HttpServer } from "effect/http"
-import { afterEach, describe, expect, it, vi } from "vitest"
-import { BlogAddress } from "../src/blog.ts"
-import { ApiRoutes } from "../src/handlers.ts"
+import { ConfigProvider, Effect, Logger } from "effect"
+import { describe, expect, it, vi } from "vitest"
 import { Mailer, POSTMARK_BLACKHOLE } from "../src/Mailer.ts"
-import { stores } from "./layers.ts"
-
-/** Nothing here reaches the network: every mailer gets a fake fetch standing in for Postmark. */
-const apps: Array<{ dispose: () => Promise<void> }> = []
-afterEach(async () => {
-  await Promise.all(apps.splice(0).map((a) => a.dispose()))
-})
-
-interface Sent {
-  url: string
-  token: string | null
-  body: Record<string, unknown> & { From: string; To: string; TextBody: string; HtmlBody: string; Subject: string }
-}
-
-/** `answer` is what the fake Postmark says to each message; throwing is a network failure. */
-const fakePostmark = (answer: (to: string) => Response = () => Response.json({ ErrorCode: 0, Message: "OK" })) => {
-  const sent: Array<Sent> = []
-  const fetch = (async (url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body)) as Sent["body"]
-    sent.push({ url, token: new Headers(init.headers).get("x-postmark-server-token"), body })
-    return answer(body.To)
-  }) as typeof globalThis.fetch
-  /** Sign-in mail only: the startup check is left out. */
-  const mail = () => sent.filter((s) => s.body.To !== POSTMARK_BLACKHOLE)
-  return { fetch, sent, mail }
-}
-const refuse = (status: number, code: number) => () => Response.json({ ErrorCode: code, Message: "no" }, { status })
-
-const EMAIL_ENV = { POSTMARK_TOKEN: "server-token", MAIL_FROM: "Blog <hello@mail.test>", PUBLIC_URL: "https://pp.test" }
-
-const makeApp = (env: Record<string, string>, fetch: typeof globalThis.fetch) => {
-  const logs: Array<string> = []
-  const capture = Logger.layer([Logger.make(({ message }) => void logs.push(String(message)))])
-  const config = ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
-  const app = HttpRouter.toWebHandler(
-    ApiRoutes.pipe(
-      Layer.provide([stores.pipe(Layer.provide(config)), BlogAddress.layer, Mailer.layerFromEnvWith(fetch).pipe(Layer.provide(config)), HttpServer.layerServices, config]),
-      Layer.provide(capture)
-    ),
-    { disableLogger: true }
-  ) as { handler: (r: Request) => Promise<Response>; dispose: () => Promise<void> }
-  apps.push(app)
-  const call = async (path: string, body?: unknown) => {
-    const res = await app.handler(new Request(`http://pp.test${path}`, {
-      method: body === undefined ? "GET" : "POST",
-      ...(body === undefined ? {} : { headers: { "content-type": "application/json", host: "evil.example" }, body: JSON.stringify(body) })
-    }))
-    const text = await res.text()
-    return { status: res.status, body: (text ? JSON.parse(text) : undefined) as Record<string, unknown> }
-  }
-  return { call, logs }
-}
+import { EMAIL_ENV, fakePostmark, makeApp, refuse, tokenIn } from "./postmark.ts"
 
 /** Build only the mailer, as startup does. */
 const start = (env: Record<string, string>, fetch: typeof globalThis.fetch) =>
@@ -66,8 +12,6 @@ const start = (env: Record<string, string>, fetch: typeof globalThis.fetch) =>
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
     Effect.provide(Logger.layer([]))
   ))
-
-const tokenIn = (text: string) => new URL(/https:\/\/\S+/.exec(text)![0]).searchParams.get("signin")!
 
 describe("email settings at startup", () => {
   it("without either setting, links are logged and Postmark is never called", async () => {
@@ -145,7 +89,7 @@ describe("signing in by email", () => {
   })
 
   it("a failed send gets the same answer, and is logged without the link", async () => {
-    for (const answer of [refuse(422, 406), refuse(500, 101), () => { throw new TypeError("fetch failed") }]) {
+    for (const answer of [refuse(422, 405), refuse(500, 101), () => { throw new TypeError("fetch failed") }]) {
       const postmark = fakePostmark((to) => (to === POSTMARK_BLACKHOLE ? Response.json({ ErrorCode: 0 }) : answer()))
       const { call, logs } = makeApp(EMAIL_ENV, postmark.fetch)
       expect(await call("/api/auth/link", { email: "amy@example.com" })).toEqual({ status: 200, body: {} })

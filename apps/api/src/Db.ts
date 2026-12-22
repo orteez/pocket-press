@@ -115,6 +115,28 @@ export const MIGRATIONS: ReadonlyArray<string> = [
     call_id text primary key, user_id text, month text not null, micro_usd bigint not null, counted boolean not null
   );
   create index ai_calls_month on ai_calls (month, user_id);
+  `,
+  // Addresses that bounced or complained, which account mail no longer goes to.
+  `
+  create table mail_blocks (email text primary key, reason text not null, at text not null);
+  `,
+  // Assistants connected through OAuth. Secrets only as hashes. `used_for` is the connection a code made, so using the code again can end it.
+  `
+  create table oauth_codes (
+    code_hash text primary key, user_id text not null references users on delete cascade, client_id text not null, client_name text not null,
+    redirect_uri text not null, challenge text not null, scope text not null, resource text not null, refresh boolean not null,
+    expires_at bigint not null, used_for text
+  );
+  create index oauth_codes_user on oauth_codes (user_id);
+  create index oauth_codes_expires on oauth_codes (expires_at);
+  create table oauth_connections (
+    connection_id text primary key, user_id text not null references users on delete cascade, client_id text not null, client_name text not null,
+    scope text not null, resource text not null, created_at text not null, last_used_at text,
+    access_hash text not null unique, access_scope text not null, access_expires_at bigint not null,
+    family_hash text unique, refresh_hash text, expires_at bigint not null
+  );
+  create index oauth_connections_user on oauth_connections (user_id);
+  create index oauth_connections_expires on oauth_connections (expires_at);
   `
 ]
 

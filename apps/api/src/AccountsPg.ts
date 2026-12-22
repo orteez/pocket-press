@@ -5,6 +5,7 @@ import {
 import { Effect, Layer, Option, Schedule } from "effect"
 import { createHash, randomBytes } from "node:crypto"
 import { Accounts, BUSY, checkPassword, hashing, hashPassword, makeGuard, MAX_SESSIONS_PER_USER, normalizeEmail, forget, rateLimited, record, SESSION_MAX_AGE_SECONDS, SWEEP_EVERY_MS, DUMMY_HASH, PASSKEY_EXISTS, PASSWORD_NEEDED, TOO_MANY_PASSKEYS } from "./Accounts.ts"
+import { makeConnectionsPg, sweepConnections } from "./ConnectionsPg.ts"
 import { Db, type Query } from "./Db.ts"
 
 const MINUTE = 60_000
@@ -37,6 +38,7 @@ export const accountsPg = Layer.effect(
     const sweepExpired = db.query("delete from sign_in_links where expires_at <= $1", [Date.now()]).pipe(
       Effect.andThen(Effect.suspend(() => db.query("delete from sessions where expires_at <= $1", [Date.now()]))),
       Effect.andThen(Effect.suspend(() => db.query("delete from passkey_challenges where expires_at <= $1", [Date.now()]))),
+      Effect.andThen(sweepConnections(db)),
       Effect.catchCause((cause) => Effect.logWarning("Sweeping expired sign-in links failed", cause))
     )
     yield* sweepExpired.pipe(Effect.repeat(Schedule.spaced(SWEEP_EVERY_MS * 10)), Effect.forkScoped)
@@ -66,10 +68,11 @@ export const accountsPg = Layer.effect(
           [user.userId, MAX_SESSIONS_PER_USER - 1]
         )
         yield* q("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)", [hash(session), user.userId, now + SESSION_MAX_AGE_SECONDS * 1000])
-        return { user, session }
+        return { user, session, passwordChanged: passwordHash !== undefined && created[0] === undefined }
       })
 
     return Accounts.of({
+      connections: makeConnectionsPg(db),
       createSignInToken: (rawEmail, password, client = "unknown") =>
         Effect.gen(function* () {
           const now = Date.now()
@@ -190,12 +193,12 @@ export const accountsPg = Layer.effect(
               "update invites set expires_at = $2 where email = $1 and used_at is null returning *",
               [email, expires]
             )
-            if (rows[0]) return inviteOf(rows[0])
+            if (rows[0]) return { ...inviteOf(rows[0]), isNew: false }
             const id = `inv_${newToken().slice(0, 12)}`
-            return inviteOf((yield* q(
+            return { isNew: true, ...inviteOf((yield* q(
               "insert into invites (invite_id, email, created_at, created_by, expires_at) values ($1,$2,$3,$4,$5) returning *",
               [id, email, new Date(now).toISOString(), by.email, expires]
-            ))[0]!)
+            ))[0]!) }
           })
         ),
       listInvites: Effect.map(db.query("select * from invites order by created_at desc"), (rows) => rows.map(inviteOf)),
@@ -299,7 +302,7 @@ export const accountsPg = Layer.effect(
       deleteAccount: (user) =>
         Effect.asVoid(db.tx((q) =>
           Effect.gen(function* () {
-            // Sessions, access tokens and passkeys go with the user row (on delete cascade).
+            // Sessions, access tokens, connected assistants and passkeys go with the user row (on delete cascade).
             yield* q("delete from sign_in_links where email = $1", [user.email])
             yield* q("delete from invites where email = $1", [user.email])
             yield* q("delete from sessions where ghost_by = $1", [user.userId])

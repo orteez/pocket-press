@@ -40,6 +40,7 @@ Layout:
 - `e2e/passkeys.spec.ts`: adding a passkey, signing in with it on two phones, removing it, using Chromium's virtual authenticator. It opens the server as `localhost`, because browsers refuse passkeys at an IP address.
 - `e2e/platform.spec.ts`: the static server (JSON 404 under `/api` and `/mcp`, compression) and the service worker starting the cached app when the server answers 502 during a deploy.
 - `e2e/assistants.spec.ts`: tokens made in the app, an assistant (`e2e/mcp.ts`) adding versions, alternatives and drafts over MCP, revoking.
+- `e2e/connect-app.spec.ts`: an app connecting through OAuth (consent page, sign-in on the way, Cancel, Disconnect). `fake-assistant.mjs` is loaded into the test server and stands in for DNS and the app's website; the server's own checks run unchanged.
 - `e2e/account.spec.ts`, `password-and-settings.spec.ts`, `social.spec.ts`, `invites.spec.ts`: the account page and exports (`import.spec.ts`: bringing posts back in), passwords and the AI switch, Google and Apple (against `oidc-mock.ts`), invite-only sign-ups.
 - `e2e/compliance.spec.ts`, `god.spec.ts`, `spam.spec.ts`: legal pages, data download, account deletion, reports and takedowns; the owner's read-only view; a refused publish.
 - `e2e/archive.spec.ts`, `screens.spec.ts`, `landing.spec.ts`: archiving with Undo, small screen behaviours, what a visitor sees first.

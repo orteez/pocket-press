@@ -84,6 +84,8 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/api/") || url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) return
   // Public blog pages (/@handle/...) are the server's, not the app's: never answer them with the app.
   if (url.pathname.startsWith("/@")) return
+  // Connecting an assistant: the consent page is the server's, and must never come from a cache.
+  if (url.pathname.startsWith("/oauth/") || url.pathname.startsWith("/.well-known/")) return
   // The legal pages and the report form are the server's too.
   if (url.pathname === "/terms" || url.pathname === "/privacy" || url.pathname === "/report") return
 

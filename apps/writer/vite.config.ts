@@ -13,7 +13,9 @@ export default defineConfig({
     // so they must point back here, not at :8787.
     proxy: {
       "/api": { target: "http://localhost:8787", changeOrigin: false },
-      "/mcp": { target: "http://localhost:8787", changeOrigin: false }
+      "/mcp": { target: "http://localhost:8787", changeOrigin: false },
+      "/oauth": { target: "http://localhost:8787", changeOrigin: false },
+      "/.well-known": { target: "http://localhost:8787", changeOrigin: false }
     }
   }
 })

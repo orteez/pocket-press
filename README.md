@@ -22,7 +22,7 @@ pnpm test:e2e   # end-to-end tests: real server + built writer in Chromium, phon
 pnpm typecheck
 ```
 
-Accounts: one-time sign-in links, email and password, Google/Apple, or a passkey added in Settings. Assistants such as Claude can connect over MCP at `/mcp` to read posts, start drafts and suggest versions, never overwrite: see [`docs/mcp.md`](docs/mcp.md).
+Accounts: one-time sign-in links, email and password, Google/Apple, or a passkey added in Settings. Assistants such as Claude can connect over MCP at `/mcp` (through OAuth, or with a token you copy) to read posts, start drafts and suggest versions, never overwrite: see [`docs/mcp.md`](docs/mcp.md).
 
 CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, end-to-end tests and a Docker build with a smoke test on every push to `main` and every pull request. See [`docs/testing.md`](docs/testing.md).
 
@@ -30,7 +30,7 @@ Deploy: the root `Dockerfile` builds one image that runs the API and serves the 
 
 License: [MIT](LICENSE).
 
-Current status: **build steps 1 to 4 are done, except images**, with Postgres storage when `DATABASE_URL` is set. Full export (step 6), importing Markdown and that export, and passkeys are done too. Step 5, AI help, has its first piece: **Editor's read**, notes about a post, on when the server has an Anthropic key. Wording suggestions are next; email is needed before inviting anyone. [`docs/adr/`](docs/adr/README.md) has a proposal for each part that isn't built, with the questions the owner needs to answer. See [`docs/decisions.md`](docs/decisions.md) for choices made so far, [`docs/deploying.md`](docs/deploying.md#blogs) for how blogs are addressed and cached, and [`docs/spike.md`](docs/spike.md) for trying the editor on a phone.
+Current status: **build steps 1 to 4 are done, except images**, with Postgres storage when `DATABASE_URL` is set. Full export (step 6), importing Markdown and that export, and passkeys are done too. Step 5, AI help, has its first piece: **Editor's read**, notes about a post, on when the server has an Anthropic key. Wording suggestions are next; account email is built, and needs a sending domain and a Postmark account before inviting anyone. [`docs/adr/`](docs/adr/README.md) has a proposal for each part that isn't built, with the questions the owner needs to answer. See [`docs/decisions.md`](docs/decisions.md) for choices made so far, [`docs/deploying.md`](docs/deploying.md#blogs) for how blogs are addressed and cached, and [`docs/spike.md`](docs/spike.md) for trying the editor on a phone.
 
 ---
 

@@ -144,7 +144,12 @@ export const AccessToken = Schema.Struct({
   tokenId: Schema.String,
   name: Schema.String,
   createdAt: Schema.String,
-  lastUsedAt: Schema.optional(Schema.String)
+  lastUsedAt: Schema.optional(Schema.String),
+  /**
+   * Set when the writer let an app connect (OAuth) instead of copying a token. `name` is then what the
+   * app calls itself, which nobody has checked: always show `host`, the site it comes from, beside it.
+   */
+  app: Schema.optional(Schema.Struct({ host: Schema.String, suggests: Schema.Boolean }))
 })
 export type AccessToken = typeof AccessToken.Type
 
@@ -167,6 +172,7 @@ export class TooManyAccessTokens extends Schema.TaggedError<TooManyAccessTokens>
 
 export class TokensApi extends HttpApiGroup.make("tokens")
   .add(
+    // Tokens and connected apps together, newest first; `revoke` ends either.
     HttpApiEndpoint.get("list", "/", { success: Schema.Array(AccessToken) }),
     HttpApiEndpoint.post("create", "/", {
       payload: Schema.Struct({ name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60)) }),
@@ -210,6 +216,17 @@ export const Invite = Schema.Struct({
 })
 export type Invite = typeof Invite.Type
 
+/** `emailed`: whether an invitation is on its way to them. Absent when the server has no email service. */
+export const InviteMade = Schema.Struct({ ...Invite.fields, emailed: Schema.optional(Schema.Boolean) })
+export type InviteMade = typeof InviteMade.Type
+
+/** How the last hour's emails went. Only admins are told, and only when the server sends email. */
+export const EmailHealth = Schema.Struct({ sent: Schema.Number, failed: Schema.Number })
+export type EmailHealth = typeof EmailHealth.Type
+
+export const AdminAccess = Schema.Struct({ admin: Schema.Boolean, owner: Schema.optional(Schema.Boolean), email: Schema.optional(EmailHealth) })
+export type AdminAccess = typeof AdminAccess.Type
+
 export class NotAdmin extends Schema.TaggedError<NotAdmin>()(
   "NotAdmin",
   { message: Schema.String },
@@ -226,11 +243,11 @@ export class AlreadyMember extends Schema.TaggedError<AlreadyMember>()(
 export class AdminApi extends HttpApiGroup.make("admin")
   .add(
     // Always answers, so the app can ask "am I an admin?" without an error in the console for everyone else.
-    HttpApiEndpoint.get("access", "/access", { success: Schema.Struct({ admin: Schema.Boolean, owner: Schema.optional(Schema.Boolean) }) }),
+    HttpApiEndpoint.get("access", "/access", { success: AdminAccess }),
     HttpApiEndpoint.get("listInvites", "/invites", { success: Schema.Array(Invite), error: NotAdmin }),
     HttpApiEndpoint.post("createInvite", "/invites", {
       payload: Schema.Struct({ email: Email }),
-      success: Invite,
+      success: InviteMade,
       error: [NotAdmin, AlreadyMember]
     }),
     HttpApiEndpoint.delete("revokeInvite", "/invites/:inviteId", {

@@ -359,7 +359,7 @@ const xml = (s: string) =>
 export const MAX_FEED_ITEM_CHARS = 250_000
 
 /** RSS 2.0 with the full post in content:encoded. Entries newest first. */
-export const renderFeed = (o: { blog: BlogInfo; posts: ReadonlyArray<PostInfo>; updatedAt?: string }): string => {
+export const renderFeed = (o: { blog: BlogInfo; posts: ReadonlyArray<PostInfo & { readonly postId: string }>; updatedAt?: string }): string => {
   const { blog } = o
   const l = links(blog)
   const items = o.posts.map((p) => {
@@ -367,7 +367,7 @@ export const renderFeed = (o: { blog: BlogInfo; posts: ReadonlyArray<PostInfo>; 
     return `<item>
 <title>${xml(p.title)}</title>
 <link>${xml(url)}</link>
-<guid isPermaLink="true">${xml(url)}</guid>
+<guid isPermaLink="false">pocketpress:post:${xml(p.postId)}</guid>
 <pubDate>${new Date(p.publishedAt).toUTCString()}</pubDate>
 ${p.tags.map((t) => `<category>${xml(t)}</category>`).join("")}
 <description>${xml(excerpt(p.blocks, 280))}</description>
