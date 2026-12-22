@@ -2,12 +2,14 @@ import {
   activeVariant, AiMode, CurrentUser, MAX_VARIANTS, plainText,
   type Block, type BlockType, type PostDraft, type TextRun, type Variant
 } from "@pocketpress/schema"
-import { Effect, Layer, Option, Schema } from "effect"
+import { Context, Effect, Layer, Option, Schema } from "effect"
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { randomBytes } from "node:crypto"
 import { Accounts } from "./Accounts.ts"
+import { ALL_SCOPES, type AssistantScope, OAUTH_TOKEN_PREFIX } from "./Connections.ts"
 import { FragmentStore } from "./FragmentStore.ts"
+import { makeAssistantOrigin, resourceMetadataUrl, resourceOf, SCOPE_TEXT } from "./mcpOAuth.ts"
 import { PostStore } from "./PostStore.ts"
 import { mcpLimiter } from "./rateLimit.ts"
 
@@ -18,6 +20,22 @@ import { mcpLimiter } from "./rateLimit.ts"
  */
 
 export class ToolError extends Schema.TaggedError<ToolError>()("ToolError", { message: Schema.String }) {}
+
+/** What this request's token may do. A personal token may do everything here; a connected app what the writer allowed. Nothing, unless someone says otherwise. */
+const Allowed = Context.Reference<ReadonlyArray<AssistantScope>>("pocketpress/McpAllowed", { defaultValue: () => [] })
+const READ_ONLY = "The writer lets this app read but not suggest. To change that, disconnect it in PocketPress (Assistants) and connect it again."
+const maySuggest = Effect.gen(function* () {
+  if (!(yield* Allowed).includes("suggest")) return yield* new ToolError({ message: READ_ONLY })
+})
+/** The tools that add something. Each one also checks for itself. */
+const SUGGESTING = new Set(["create_draft", "add_version", "add_alternatives"])
+/** Does this JSON-RPC body (one message or a batch) call one of them? */
+const wantsToSuggest = (body: string): boolean => {
+  try {
+    const parsed: unknown = JSON.parse(body)
+    return (Array.isArray(parsed) ? parsed : [parsed]).some((m) => m?.method === "tools/call" && SUGGESTING.has(m.params?.name))
+  } catch { return false }
+}
 
 const id = (prefix: string) => `${prefix}${randomBytes(9).toString("base64url")}`
 const now = () => new Date().toISOString()
@@ -231,6 +249,7 @@ const ToolHandlers = PocketPressTools.toLayer(
       blockId: string,
       change: (block: Block) => Effect.Effect<{ readonly block: Block; readonly result: A }, ToolError>
     ) {
+      yield* maySuggest
       for (let attempt = 0; attempt < 3; attempt++) {
         const block = yield* loadBlock(yield* loadPost(postId), blockId)
         const next = yield* change(block)
@@ -274,6 +293,7 @@ const ToolHandlers = PocketPressTools.toLayer(
         })),
 
       create_draft: Effect.fnUntraced(function* ({ title, blocks }) {
+        yield* maySuggest
         const postId = id("p_")
         const created = now()
         const draft: Array<Block> = blocks.map((b) => {
@@ -322,40 +342,50 @@ const ToolHandlers = PocketPressTools.toLayer(
 )
 
 /**
- * Bearer access token -> CurrentUser for the MCP endpoint. Missing or unknown tokens get a
- * plain 401 before any MCP processing.
+ * Bearer access token -> CurrentUser for the MCP endpoint: a personal token (`ppat_`), or one an app
+ * got through OAuth, which must be for this very address. Missing or unknown tokens get a 401 before
+ * any MCP processing, and it says where an app can ask to be let in.
  */
 const McpAuth = HttpRouter.middleware<{ provides: CurrentUser }>()(
   Effect.gen(function* () {
     const accounts = yield* Accounts
     const calls = yield* mcpLimiter
+    const assistantOrigin = yield* makeAssistantOrigin
     return (httpEffect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         const header = request.headers.authorization ?? ""
         const token = header.startsWith("Bearer ") ? header.slice(7).trim() : ""
-        const user = token ? yield* accounts.accessTokenUser(token) : Option.none()
-        if (Option.isNone(user)) {
+        const origin = yield* assistantOrigin
+        const access = token.startsWith(OAUTH_TOKEN_PREFIX)
+          ? origin === undefined ? Option.none() : yield* accounts.connections.tokenUser(token, resourceOf(origin))
+          : token ? Option.map(yield* accounts.accessTokenUser(token), (user) => ({ user, scopes: ALL_SCOPES })) : Option.none()
+        const challenge = (error?: string) =>
+          `Bearer realm="pocketpress"${error ? `, error="${error}"` : ""}${origin === undefined ? "" : `, resource_metadata="${resourceMetadataUrl(origin)}", scope="${SCOPE_TEXT}"`}`
+        if (Option.isNone(access)) {
           return HttpServerResponse.jsonUnsafe(
             { error: "unauthorized", message: "Send a PocketPress access token: Authorization: Bearer ppat_… (If you did, the writer may have switched assistants off in PocketPress settings.)" },
-            { status: 401, headers: { "www-authenticate": 'Bearer realm="pocketpress"' } }
+            { status: 401, headers: { "www-authenticate": challenge(token ? "invalid_token" : undefined) } }
           )
         }
-        const wait = calls.take(user.value.userId)
+        const wait = calls.take(access.value.user.userId)
         if (wait > 0) {
           return HttpServerResponse.jsonUnsafe(
             { error: "rate_limited", message: `Too many calls for now. Wait ${wait} seconds and try again.`, retryAfterSeconds: wait },
             { status: 429, headers: { "retry-after": String(wait) } }
           )
         }
-        return yield* Effect.provideService(httpEffect, CurrentUser, user.value)
+        if (!access.value.scopes.includes("suggest") && wantsToSuggest(yield* request.text.pipe(Effect.orElseSucceed(() => "")))) {
+          return HttpServerResponse.jsonUnsafe({ error: "insufficient_scope", message: READ_ONLY }, { status: 403, headers: { "www-authenticate": challenge("insufficient_scope") } })
+        }
+        return yield* httpEffect.pipe(Effect.provideService(CurrentUser, access.value.user), Effect.provideService(Allowed, access.value.scopes))
       })
   })
 )
 
 export const MCP_PATH = "/mcp"
 
-/** The MCP endpoint, as HTTP routes. Needs PostStore, FragmentStore and Accounts. */
+/** The MCP endpoint, as HTTP routes. Needs PostStore, FragmentStore, Accounts and a Mailer. */
 export const McpRoutes = McpServer.layerHttp({
   name: "pocketpress",
   version: "0.1.0",

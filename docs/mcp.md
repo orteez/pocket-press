@@ -39,6 +39,18 @@ Answers to the first group appear in the assistant's chat; versions appear in th
 
 ## Connect
 
+There are two ways. Both let an assistant do the same things, and both are listed on the **Assistants** screen, where you can end them.
+
+### An app with a Connect button
+
+Give the app this address: `https://<your server>/mcp`. It opens a PocketPress page (sign in first if you aren't) that shows the app's web address and what it could do. Choose **Allow**, **Allow reading only** or **Cancel**.
+
+An app can call itself anything, so go by the web address on the page, not the name. It stays connected until you press **Disconnect**, or until 30 days pass without use. An account can have up to 20 apps connected.
+
+The app has to support the MCP authorization specification of 2026-07-28 with Client ID Metadata Documents. **No real assistant has been tried with this yet**; the tests use a stand-in. If one can't connect, use a token.
+
+### A token you copy
+
 1. In the app: posts list → **Assistants** → **Create access token**. Copy the token; it's shown once.
 2. Point your MCP client at `https://<your server>/mcp` with the header `Authorization: Bearer <token>`.
 
@@ -53,7 +65,9 @@ Tokens start with `ppat_`. Revoke one on the same screen; assistants using it st
 ## Notes
 
 - Transport: Streamable HTTP, protocol versions 2025-11-25, 2025-06-18 and 2025-03-26. Requests that carry a browser `Origin` header are refused, so web pages can't call it with someone's token.
-- Clients that only offer OAuth can't connect yet (proposal: [`adr/0009-mcp-oauth.md`](adr/0009-mcp-oauth.md)).
+- OAuth: `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server` describe the server, and a `401` from `/mcp` points at the first. PKCE (S256) is required. An app identifies itself with an `https` address on the usual port that serves its description as JSON (5 KB at most, no redirects), and may send people back only to `https` addresses it lists there, or to `localhost`. Dynamic registration, client secrets and `private_key_jwt` aren't supported.
+- Scopes: `read`, and `suggest`, which includes it. Access tokens (`ppoa_…`) last an hour. Refresh tokens (`ppor_…`) change on every use, are given only to apps whose description lists the `refresh_token` grant, and using an old one ends the connection.
+- OAuth needs `PUBLIC_URL` with `https`; see [`deploying.md`](deploying.md#mcp). How and why: [`decisions.md`](decisions.md), "OAuth for assistants".
 - The server stores only a hash of each token.
 - In test mode (no database) tokens live in memory like everything else: a restart wipes them, and you create a new one.
 - A phone with the post open picks up an assistant's suggestions within about 15 seconds, or as soon as it comes back to the foreground, without moving the cursor.

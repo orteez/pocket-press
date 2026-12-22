@@ -1,5 +1,5 @@
 import { enabledProviders } from "./oauth.ts"
-import { CurrentUser, type User, GHOST_MINUTES, GhostRefused, HandleReserved, SlowDown, isValidHandle, NEW_ACCOUNT_POSTS_PER_DAY, NoSuchBlog, NotAdmin, NotOwner, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
+import { CurrentUser, type AccessToken, type User, GHOST_MINUTES, GhostRefused, HandleReserved, SlowDown, isValidHandle, NEW_ACCOUNT_POSTS_PER_DAY, NoSuchBlog, NotAdmin, NotOwner, PocketPressApi, PostNotFound, WrongConfirmation, type BlogSettings } from "@pocketpress/schema"
 import { Config, Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Accounts } from "./Accounts.ts"
@@ -12,6 +12,7 @@ import { BlogAddress } from "./blog.ts"
 import { HttpServerRequest } from "effect/http"
 import { makeAccountMail } from "./accountMail.ts"
 import { AuthenticationLive, AuthHandlers, parseAllowlist, setSessionCookie } from "./auth.ts"
+import { CONNECTION_ID, type Connection } from "./Connections.ts"
 import { Mailer } from "./Mailer.ts"
 import { MailStore } from "./MailStore.ts"
 import { FragmentStore } from "./FragmentStore.ts"
@@ -81,6 +82,11 @@ const FragmentsHandlers = HttpApiBuilder.group(
   })
 )
 
+const connectedApp = (c: Connection): AccessToken => ({
+  tokenId: c.connectionId, name: c.name, createdAt: c.createdAt, ...(c.lastUsedAt ? { lastUsedAt: c.lastUsedAt } : {}),
+  app: { host: new URL(c.clientId).hostname, suggests: c.scopes.includes("suggest") }
+})
+
 const TokensHandlers = HttpApiBuilder.group(
   PocketPressApi,
   "tokens",
@@ -88,9 +94,13 @@ const TokensHandlers = HttpApiBuilder.group(
     const accounts = yield* Accounts
     const user = Effect.gen(function* () { return yield* CurrentUser })
     return handlers.handleAll({
-      list: () => Effect.flatMap(user, accounts.listAccessTokens),
+      list: () =>
+        Effect.flatMap(user, (u) => Effect.all([accounts.listAccessTokens(u), accounts.connections.list(u)])).pipe(
+          Effect.map(([tokens, apps]) => [...tokens, ...apps.map(connectedApp)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+        ),
       create: ({ payload }) => Effect.flatMap(user, (u) => accounts.createAccessToken(u, payload.name)),
-      revoke: ({ params }) => Effect.flatMap(user, (u) => accounts.revokeAccessToken(u, params.tokenId))
+      revoke: ({ params }) =>
+        Effect.flatMap(user, (u) => CONNECTION_ID.test(params.tokenId) ? accounts.connections.revoke(u, params.tokenId) : accounts.revokeAccessToken(u, params.tokenId))
     })
   })
 )
@@ -211,9 +221,9 @@ const AccountHandlers = HttpApiBuilder.group(
     const exportAccount = Effect.fnUntraced(function* (user: User) {
       const summaries = yield* posts.list(user.userId)
       const drafts = yield* Effect.forEach(summaries, (p) => posts.get(user.userId, p.postId), { concurrency: 2 })
-      const [settings, blog, series, published, frags, tokens, passkeys] = yield* Effect.all([
+      const [settings, blog, series, published, frags, tokens, connections, passkeys] = yield* Effect.all([
         accounts.settings(user), publishing.getBlog(user.userId), publishing.listSeries(user.userId), publishing.listLive(user.userId),
-        fragments.list(user.userId), accounts.listAccessTokens(user), accounts.listPasskeys(user)
+        fragments.list(user.userId), accounts.listAccessTokens(user), accounts.connections.list(user), accounts.listPasskeys(user)
       ])
       const [allowedAt, readsThisMonth, mailBlock] = yield* Effect.all([aiStore.allowedAt(user.userId), aiStore.used(user.userId, monthOf(new Date())), mailStore.blockOf(user.email)])
       return {
@@ -226,6 +236,7 @@ const AccountHandlers = HttpApiBuilder.group(
         published,
         fragments: frags,
         assistantTokens: tokens,
+        assistantConnections: connections,
         passkeys: passkeys.map((p) => p.name),
         ai: { allowedAt: Option.getOrNull(allowedAt), readsThisMonth },
         emailStopped: Option.getOrNull(mailBlock)

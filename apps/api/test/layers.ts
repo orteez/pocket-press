@@ -26,7 +26,7 @@ const cleanDb = url
       Db,
       Effect.gen(function* () {
         const db = yield* Db
-        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, passkeys, passkey_challenges, posts, fragments, blogs, series, publications, first_publishes, reports, takedowns, audit, ai_consents, ai_calls, mail_blocks cascade")
+        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, passkeys, passkey_challenges, oauth_codes, oauth_connections, posts, fragments, blogs, series, publications, first_publishes, reports, takedowns, audit, ai_consents, ai_calls, mail_blocks cascade")
         return db
       })
     ).pipe(Layer.provide(layerFromUrl(url, { max: 4 })))
