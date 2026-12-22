@@ -283,6 +283,8 @@ const FRAME_RUNS = 5
 test("frames on a larger library", async ({ device, server }) => {
   test.setTimeout(400_000)
   const page = await device()
+  // Sign-in returns before the first sync: seeding first would leave the server non-empty and no Welcome post.
+  await expect(page.locator(".post-open", { hasText: "Welcome" })).toBeVisible({ timeout: 30_000 })
   await seedLibrary(server, await sessionCookie(page))
   const syncStart = Date.now()
   await page.goto("/")
