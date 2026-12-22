@@ -25,7 +25,8 @@ Short records of choices made while building, newest last. Open questions for th
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | CSS still over budget |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
-| AI writing help, account email | AI writing help and account email (2026-12-22) | Decided in part, not built |
+| AI writing help | AI writing help and account email (2026-12-22) | Decided in part, not built |
+| Account email | AI writing help and account email (2026-12-22), then Postmark mailer (2026-12-22) | Links are sent; invitations, notices, bounces not built |
 | AI quota and price, images, custom domains, email, subscribers, billing, native apps, MCP OAuth, Markdown import | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
@@ -336,3 +337,14 @@ Owner took the recommendations in [`adr/0001`](adr/0001-ai-writing-help.md) to [
 - **Claude**, behind our own `Ai` service, with the models in ADR 0002. 30 days of provider-side retention is accepted, and the Privacy page must say so before this ships.
 - **Postmark** sends account email.
 - **Still open:** free AI quota, monthly spending ceiling, the new env vars, price, and the sending domain.
+
+## 2026-12-22: Postmark mailer (email step 1)
+
+[`adr/0003`](adr/0003-email.md) step 1: sign-in and set/reset-password links go through Postmark when `POSTMARK_TOKEN` and `MAIL_FROM` are set. Settings and behaviour are in [`deploying.md`](deploying.md). The env var names are the ADR's and need the owner's approval.
+
+- **`fetch`, no library.** Plain text plus simple HTML, no images, link and open tracking off.
+- **Sends aren't awaited.** Only addresses that may sign in are mailed, so waiting for Postmark would give them away by response time, and a failure can't change the answer. The cost: no retry, and a send in flight when the server stops is lost.
+- **Startup test-send** to Postmark's discard address, which checks the token and the sender without mailing a person. A refused token or sender stops the server; an outage, rate limit or pending account only logs, so a Postmark outage can't stop the app (passkeys, passwords and Google/Apple still work).
+- **Failures are counted in memory** and reported in the log line only. Showing admins, and telling people on the sign-in page that email is failing, are left for later, as are invitations, account notices and the bounce webhook.
+- Failure logs carry Postmark's status and error code, never its message, the link or the recipient.
+
