@@ -13,6 +13,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes | Current |
 | Versions UI | Quieter versions; Editor UX pass; Undo for deleted versions (2026-12-22) | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
+| Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22) | Current; images themselves aren't built |
 | Posts list, titles, slugs, tags | Posts list and titles; Tags; Publishing (slugs freeze) | Current |
 | Sync and offline | Offline store and background sync, then The writer as a good client (retry timing, parking) | Current |
 | Export | Full export as a zip (2026-12-22) | Current |
@@ -336,3 +337,15 @@ Owner took the recommendations in [`adr/0001`](adr/0001-ai-writing-help.md) to [
 - **Claude**, behind our own `Ai` service, with the models in ADR 0002. 30 days of provider-side retention is accepted, and the Privacy page must say so before this ships.
 - **Postmark** sends account email.
 - **Still open:** free AI quota, monthly spending ceiling, the new env vars, price, and the sending domain.
+
+## 2026-12-22: Keeping blocks the editor can't edit
+
+The editor turned an `image` block into a paragraph and dropped its `attrs`, so opening a post with one destroyed it. This is step 1 of [`adr/0004`](adr/0004-images.md) only; the rest of that ADR is still a proposal.
+
+- **A kept block** (`keptBlock`, `packages/editor/src/kept-block.ts`) holds the whole block and writes it back as it came. It is used for `image` and for any type the editor doesn't know. It shows as a plain placeholder with the caption or description; the picture isn't loaded and nothing on it can be edited.
+- **Unknown attrs** on text blocks and dividers go back unchanged too. Changing a block's type drops only `level` and `ordered`.
+- **Removing one takes two presses.** Backspace or Delete beside it selects it; the second removes it, and Undo brings it back. Selecting text across it and deleting removes it, like a divider. Typing, pasting or Enter while it is selected writes next to it instead of replacing it.
+- **Cut and paste moves it**, carried on the clipboard as data. Clipboard data without a block's shape is ignored.
+- A post that is only an image is no longer deleted as empty on leaving it, and Markdown export writes `![alt](src)` before the caption.
+- **Left out:** showing the picture, editing captions, picking between caption versions (a conflict on one stays flagged), and any way to add an image. A caret can't be put after an image that ends a post by tapping; select it and type. The HTML export and public pages are unchanged: they draw an image only from `attrs.src`.
+- **Before images ship**, phones must have this version (ADR 0004, "Order matters").

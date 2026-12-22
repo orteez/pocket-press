@@ -1,4 +1,4 @@
-import { docToBlocks, blocksToDoc, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
+import { docToBlocks, blocksToDoc, isKeptType, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
 import { DEFAULT_THEME, excerptOf, MAX_TITLE_LENGTH, sameTags, type Block, type ThemeId } from "@pocketpress/schema"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
@@ -345,7 +345,7 @@ const PostEditor = ({ record, onBack }: { record: PostRecord; onBack: () => void
   const back = async () => {
     if (dirty.current) await saveNow()
     const blocks = docToBlocks(editor.state.doc)
-    if (!titleRef.current.trim() && !excerptOf(blocks)) {
+    if (!titleRef.current.trim() && !excerptOf(blocks) && !blocks.some((b) => isKeptType(b.type))) {
       // Nothing was written: don't leave an empty "Untitled" behind.
       await store.remove(postId)
       engine.kick()
