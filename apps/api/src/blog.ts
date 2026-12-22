@@ -26,6 +26,8 @@ export interface BlogAddressShape {
   readonly appHandle: string | undefined
   /** The app's own address, without a trailing slash (for links from public pages back to it). */
   readonly appUrl: (request: HttpServerRequest.HttpServerRequest) => string
+  /** The host this blog's own links are on, from configuration only (never from a request's headers). */
+  readonly ownHost: (handle: string) => string | undefined
   /** True when blogs have their own subdomains. */
   readonly subdomains: boolean
 }
@@ -62,6 +64,8 @@ export class BlogAddress extends Context.Service<BlogAddress, BlogAddressShape>(
         appHandle,
         appUrl: (request) => originOf(request, publicUrl),
         subdomains: domain !== undefined,
+        ownHost: (handle) =>
+          domain ? `${handle}.${domain.host}` : Option.isSome(publicUrl) ? parseBlogDomain(publicUrl.value)?.host : undefined,
         urlFor: (handle, request) =>
           domain ? `${domain.protocol}//${handle}.${domain.host}` : `${originOf(request, publicUrl)}/@${handle}`,
         handleFromHost: (raw) => {

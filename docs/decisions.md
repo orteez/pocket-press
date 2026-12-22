@@ -20,6 +20,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22) | Current |
 | Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching) | Current |
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
+| Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI sidecar, images, custom domains, email, billing, passkeys, native apps | Not decided or built: README §12 and §13 | Open |
@@ -277,3 +278,15 @@ Written down on 2026-12-22 from the code; it was built without an entry.
 - `create_draft` can write lists (one item per line, `ordered` for numbers) and level 3 headings, and `read_post` reports both plus tags and whether the post is archived, so a draft can use every text block the editor has.
 - Unchanged: assistants only add. No publishing, deleting, choosing or editing.
 - **Not done:** OAuth for `/mcp`. Clients that only accept OAuth can't connect yet; personal access tokens cover the rest.
+
+## 2026-12-22: Spam checks on publish
+
+README §9. The rules are pure functions in `apps/api/src/spam.ts`, run on the publish route (the only way a draft reaches the web; Undo goes through it too). A refusal is a typed `PublishRefused` (422) whose message the writer shows as it is. Nothing is changed or removed from the draft, and what's already live stays live.
+
+- **New account:** younger than `NEW_ACCOUNT_DAYS` = 14. Two weeks is longer than a spam run can usefully wait, and short enough that a real writer stops noticing. Admins (`ADMIN_EMAILS`, so owners too) skip every check.
+- **Volume:** 5 first-time publishes in any 24 hours (`NEW_ACCOUNT_POSTS_PER_DAY`). Updating or republishing a post doesn't count. It's counted from the publications themselves, inside the store's lock, so no new table and parallel requests can't slip past.
+- **Outbound links:** 5 per post (`NEW_ACCOUNT_MAX_LINKS`). Counted in the published versions only: link marks (alt phrases and list items included), outside image addresses, and `http(s)://` or `www.` addresses written as text, title included. Links to the writer's own blog and relative links don't count; which host that is comes from `BLOG_DOMAIN` / `PUBLIC_URL`, never from request headers.
+- **Link density (new accounts):** more than 2 links need 20 words each. Chinese, Japanese and Thai characters count as a word each.
+- **Listed domains:** `BLOCKED_DOMAINS` (IP-logging services) is refused for everyone but admins, in posts and in blog and series titles and descriptions, linked or written out. `SHORTENER_DOMAINS` is refused as a link for new accounts only. The lists are short on purpose: a wrong entry blocks honest writers, so grow them from real reports.
+- **Blog and series text** is rendered as plain text, never as a link, so only the domain lists apply to it.
+- **Left out:** deleting a post removes it from the day's count (the number live at once from one day stays bounded). No outside reputation service or downloaded blocklist (a dependency and a privacy question), no env vars to tune, no automatic flag to the admin queue, and nothing re-checks posts that were published before this.

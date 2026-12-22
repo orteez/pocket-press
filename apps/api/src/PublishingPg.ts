@@ -6,7 +6,7 @@ import {
 import { Effect, Layer, Option } from "effect"
 import { randomBytes } from "node:crypto"
 import { Db } from "./Db.ts"
-import { makeStamps, Publishing, type Published, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
+import { dayAgo, makeStamps, Publishing, tooManyPosts, type Published, type PublicationRecord, type SeriesRecord } from "./Publishing.ts"
 
 const newId = (prefix: string) => `${prefix}${randomBytes(9).toString("base64url")}`
 
@@ -58,7 +58,7 @@ export const publishingPg = Layer.effect(
             return saved
           })
         ),
-      publish: (userId, draft, request) =>
+      publish: (userId, draft, request, maxNewPerDay) =>
         db.tx((q) =>
           Effect.gen(function* () {
             yield* lock(q, userId)
@@ -83,6 +83,10 @@ export const publishingPg = Layer.effect(
             const found = (yield* q("select * from publications where post_id = $1", [draft.postId]))[0]
             if (found && found.user_id !== userId) return yield* new NothingToPublish({ message: "This post can't be published." })
             if (!found) {
+              if (maxNewPerDay !== undefined) {
+                const recent = (yield* q("select count(*) as n from publications where user_id = $1 and published_at > $2", [userId, dayAgo(now)]))[0]!
+                if (Number(recent.n) >= maxNewPerDay) return yield* tooManyPosts(maxNewPerDay)
+              }
               const taken = new Set((yield* q("select slug from publications where user_id = $1", [userId])).map((r) => r.slug as string))
               yield* q(
                 `insert into publications (post_id, user_id, slug, published_at, live, theme_id, series_id, revisions) values ($1,$2,$3,$4,true,$5,$6,$7)`,
