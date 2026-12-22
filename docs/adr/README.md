@@ -1,0 +1,42 @@
+# Decision proposals (ADRs)
+
+One file per part of PocketPress that isn't built yet: what the code already gives us, what we'd do, what else was considered, and the traps. **An ADR decides nothing until its status says Accepted.** What is decided lives in [`../decisions.md`](../decisions.md).
+
+| # | Topic | Build step (README §12) | Status | Waiting on the owner for |
+|---|---|---|---|---|
+| [0001](0001-ai-writing-help.md) | How AI helps someone write | 5 | Accepted | Nothing |
+| [0002](0002-ai-gateway.md) | AI gateway: models, cost, privacy | 5 | Accepted in part | Free quota, spending ceiling, new settings |
+| [0003](0003-email.md) | Sending account email | Before inviting anyone | Accepted in part | Sending domain, a Postmark account |
+| [0004](0004-images.md) | Images | 4 (left over) | Proposed | Storage account, size quota |
+| [0005](0005-custom-domains.md) | Custom domains | 6 | Proposed | Platform domain, Cloudflare account |
+| [0006](0006-email-subscribers.md) | Email subscribers | 6 | Proposed | Free or paid, postal address |
+| [0007](0007-billing.md) | Paid plan | 6 | Proposed | Price, payment company |
+| [0008](0008-native-apps.md) | iOS and Android apps, voice notes | 7 | Proposed | Developer accounts, in-app purchase |
+| [0009](0009-mcp-oauth.md) | OAuth for assistants | Any time | Proposed | Nothing |
+| [0010](0010-more-than-one-server.md) | Running more than one server | When one isn't enough | Proposed, deferred | Nothing yet |
+| [0011](0011-markdown-import.md) | Markdown import | Any time | Proposed | Nothing |
+| [0012](0012-custom-themes.md) | Theme tweaks and custom CSS | 6 and 8 | Proposed | Which tweaks are paid |
+| [0013](0013-analytics.md) | Reader counts without cookies | 8 | Proposed | Whether to have them at all |
+
+## Suggested order
+
+1. **0003 Email.** Until it exists anyone who can reach the server can sign in as anyone, so nobody can be invited. 0006 and parts of 0005 and 0007 need it too.
+2. **0001 and 0002 AI.** The next build step, and one of the three things the README leads with. Writers can get much of it today through [an assistant](../mcp.md#good-things-to-ask).
+3. **0004 Images.** The largest gap in the editor. Its first step (old apps must keep image blocks they don't understand) should ship well ahead of the rest.
+4. **0005, 0006, 0007.** Domains and subscribers are what people would pay for, so billing comes last of the three.
+5. **0008 Apps**, once the web version is what we want in a store.
+
+0009 and 0011 are small and independent. 0010, 0012 and 0013 can wait for a reason.
+
+## How one becomes a decision
+
+1. The owner answers its questions.
+2. Append a dated entry to [`../decisions.md`](../decisions.md) with what was chosen, and update the index there.
+3. Set the ADR's status to `Accepted` (with the entry's name) or `Rejected` (with why). Leave the text: it's the reasoning at the time.
+4. Build it. If building proves the ADR wrong, the new entry in `decisions.md` wins.
+
+An agent asked to build one of these checks its status first. If it's still Proposed, ask the owner its questions rather than taking the recommendation as an answer.
+
+## Writing one
+
+Next number, short file name, and these parts: **Status**, **Questions for the owner**, **What's there now** (checked against the code), **Proposal**, **Considered and not proposed**, **Traps**, **Steps**. Prices and outside rules carry the date they were checked.

@@ -17,6 +17,26 @@ An assistant can't edit or delete what you wrote (posts or inbox fragments), cha
 
 If you edit a block while an assistant is adding to it, the assistant's change is applied again on top of your new text, or refused if you keep typing. If your phone was offline and sends an older edit of that block later, both texts are kept and the block asks you to pick.
 
+## Good things to ask
+
+An assistant is most useful as a reader. These work today, and leave your text alone:
+
+- **"Read my post about the move. Don't rewrite anything. Ask me the five questions a stranger would have."**
+- **"Give me one line for each paragraph saying what it does. Is anything repeated or out of order?"**
+- **"Which sentence is the strongest, and where did you lose interest?"**
+- **"List every factual claim I should check before publishing."**
+
+When you do want wording, say what each version should do, and point at your own writing:
+
+- **"Read my last three posts for how I sound. Then add two versions of the opening paragraph: one half the length, one that starts in the middle of the scene. Keep every fact."**
+- **"Offer alternatives for 'very unique' in the second paragraph."**
+
+From the inbox:
+
+- **"Read my notes about the garden. Ask me what's missing, then make a draft using my own sentences, with a heading where something still needs writing."**
+
+Answers to the first group appear in the assistant's chat; versions appear in the post. Doing this inside the app is proposed in [`adr/0001-ai-writing-help.md`](adr/0001-ai-writing-help.md).
+
 ## Connect
 
 1. In the app: posts list → **Assistants** → **Create access token**. Copy the token; it's shown once.
@@ -33,6 +53,7 @@ Tokens start with `ppat_`. Revoke one on the same screen; assistants using it st
 ## Notes
 
 - Transport: Streamable HTTP, protocol versions 2025-11-25, 2025-06-18 and 2025-03-26. Requests that carry a browser `Origin` header are refused, so web pages can't call it with someone's token.
+- Clients that only offer OAuth can't connect yet (proposal: [`adr/0009-mcp-oauth.md`](adr/0009-mcp-oauth.md)).
 - The server stores only a hash of each token.
 - In test mode (no database) tokens live in memory like everything else: a restart wipes them, and you create a new one.
 - A phone with the post open picks up an assistant's suggestions within about 15 seconds, or as soon as it comes back to the foreground, without moving the cursor.

@@ -3,7 +3,7 @@
 | Command | What it runs | Time |
 | --- | --- | --- |
 | `pnpm test` | Vitest: schema rules, editor model and gestures, the renderer, the post store, and the HTTP API (with blog pages) in-process | about 2 s |
-| `pnpm test:e2e` | Playwright: builds the writer, then drives it on emulated phones against the real server | about 20 s |
+| `pnpm test:e2e` | Playwright: builds the writer, then drives it on emulated phones against the real server | about 2 min |
 | `pnpm typecheck` | `tsc` for every package and the end-to-end tests | |
 | `pnpm test:all` | All three | |
 
@@ -39,6 +39,12 @@ Layout:
 - `e2e/passkeys.spec.ts`: adding a passkey, signing in with it on two phones, removing it, using Chromium's virtual authenticator. It opens the server as `localhost`, because browsers refuse passkeys at an IP address.
 - `e2e/platform.spec.ts`: the static server (JSON 404 under `/api` and `/mcp`, compression) and the service worker starting the cached app when the server answers 502 during a deploy.
 - `e2e/assistants.spec.ts`: tokens made in the app, an assistant (`e2e/mcp.ts`) adding versions, alternatives and drafts over MCP, revoking.
+- `e2e/account.spec.ts`, `password-and-settings.spec.ts`, `social.spec.ts`, `invites.spec.ts`: the account page and exports, passwords and the AI switch, Google and Apple (against `oidc-mock.ts`), invite-only sign-ups.
+- `e2e/compliance.spec.ts`, `god.spec.ts`, `spam.spec.ts`: legal pages, data download, account deletion, reports and takedowns; the owner's read-only view; a refused publish.
+- `e2e/archive.spec.ts`, `screens.spec.ts`, `landing.spec.ts`: archiving with Undo, small screen behaviours, what a visitor sees first.
+- `e2e/mobile.spec.ts`, `clipping.spec.ts`, `stability.spec.ts`, `transitions.spec.ts`, `haptics.spec.ts`, `editor-glitches.spec.ts`: keyboard and toolbar, text cut off at phone widths, layout shifts, screen transitions, haptics, sheets and pasting.
+- `e2e/abuse-client.spec.ts`: the app facing a server that refuses, fails or sends hostile posts.
+- `e2e/postgres.spec.ts`: a restart with a real database. Needs `E2E_DATABASE_URL`.
 
 ## API tests
 

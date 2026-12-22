@@ -30,7 +30,7 @@ Deploy: the root `Dockerfile` builds one image that runs the API and serves the 
 
 License: [MIT](LICENSE).
 
-Current status: **build step 4 (publishing)**, with Postgres storage when `DATABASE_URL` is set. Steps 1 to 3 are done. Writers can tag posts, preview them in a theme, and publish them to a blog with RSS. See [`docs/decisions.md`](docs/decisions.md) for choices made so far, [`docs/deploying.md`](docs/deploying.md#blogs) for how blogs are addressed and cached, and [`docs/spike.md`](docs/spike.md) for trying the editor on a phone.
+Current status: **build steps 1 to 4 are done, except images**, with Postgres storage when `DATABASE_URL` is set. Full export (step 6) and passkeys are done too. Next is step 5, the AI sidecar; email is needed before inviting anyone. [`docs/adr/`](docs/adr/README.md) has a proposal for each part that isn't built, with the questions the owner needs to answer. See [`docs/decisions.md`](docs/decisions.md) for choices made so far, [`docs/deploying.md`](docs/deploying.md#blogs) for how blogs are addressed and cached, and [`docs/spike.md`](docs/spike.md) for trying the editor on a phone.
 
 ---
 
@@ -72,7 +72,7 @@ Current status: **build step 4 (publishing)**, with Postgres storage when `DATAB
 | Paragraph | Tighten, expand, reorder argument |
 | Post | Outline from a voice note or fragments, title options, summary, "what's missing" review |
 
-- Results are always added as **variants**, never applied silently.
+- Results are never applied silently. Those the writer keeps are added as **variants** (see "AI writing help" in [`docs/decisions.md`](docs/decisions.md)).
 - Stream results into a bottom sheet.
 - Cache by `hash(text + mode + model)` and deduplicate identical in-flight requests.
 - Route phrase and sentence work to a small, cheap model, and paragraph and post work to a larger one.
@@ -321,10 +321,12 @@ On any failure the editor keeps the writer's text unchanged and shows a small re
 
 ## 13. Open questions (raise these with the owner)
 
+Recommendations and costs for most of these are in [`docs/adr/`](docs/adr/README.md). They're proposals, not answers.
+
 - Final product name and platform domain (PocketPress is a working name).
 - ~~Bun or Node for the backend runtime.~~ Decided: Node.
 - ~~Hosting.~~ Decided: the owner handles hosting; the repo ships a host-neutral Docker image.
-- Which AI provider(s) and models for each mode.
+- ~~Which AI provider(s) and models for each mode.~~ Decided: Claude (see docs/decisions.md).
 - Free-tier AI quota and paid price.
 - Whether unchosen AI variants are kept after publishing by default. (Kept for now.)
 - The platform domain for blog subdomains (`BLOG_DOMAIN`). Until then blogs live at `/@handle` on the app's own server.

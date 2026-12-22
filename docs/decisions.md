@@ -1,6 +1,6 @@
 # Decisions log
 
-Short records of choices made while building, newest last. Open questions for the owner live in README §13.
+Short records of choices made while building, newest last. Open questions for the owner live in README §13. Proposals for what isn't built yet are in [`adr/`](adr/README.md); they aren't decisions until they have an entry here.
 
 **Adding one:** append `## YYYY-MM-DD: Topic` at the end, say what was chosen, why, and what was left out. If it replaces an earlier choice, mark that text _Superseded_ with the new entry's name, and update this index.
 
@@ -25,7 +25,8 @@ Short records of choices made while building, newest last. Open questions for th
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | CSS still over budget |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
-| AI sidecar, images, custom domains, email, billing, native apps | Not decided or built: README §12 and §13 | Open |
+| AI writing help, account email | AI writing help and account email (2026-12-22) | Decided in part, not built |
+| AI quota and price, images, custom domains, email, subscribers, billing, native apps, MCP OAuth, Markdown import | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
 ## 2026-12-12: Toolchain
 - **pnpm workspaces**, no Turborepo/Nx yet. Packages export TypeScript source directly (`"exports": "./src/index.ts"`); no build step for internal packages until a server app needs one.
@@ -310,7 +311,8 @@ README §2.6 and §11. **Export everything (.zip)** on the account screen builds
 - **Limits** (per 15 min): 60 challenges per address (or per account, when adding), 3000 for the server, 40 failed sign-ins per address. They are separate from the link and password limits, so none can use up another.
 - **Stored:** the public key, credential id, name, counter and dates (migration 7), challenges hashed. Deleting the account erases them, the account download lists names only, and god mode can see the list but not change it.
 - **In the writer** only the sign-in button and the API contract are in the first download; the rest loads on demand.
-- **Not done:** suggesting passkeys in the email field (autofill), telling the device to forget a removed passkey, and removing passkeys on a password reset. A reset ends other sessions but leaves passkeys and assistant tokens, so someone who suspects a break-in should check both lists.
+- **Setting or resetting a password removes every passkey**, along with every other session. Otherwise someone who once got in could add a passkey and keep the way back. It happens on a first password too, since that is also what an owner who never had one would do to lock someone out. Assistant tokens are left alone: they can't sign in, and are listed in Settings.
+- **Not done:** suggesting passkeys in the email field (autofill), and telling the device to forget a removed passkey.
 
 ## 2026-12-22: Spam checks on publish
 
@@ -324,5 +326,13 @@ README §9. The rules are pure functions in `apps/api/src/spam.ts`, run on the p
 - **Blog and series text** is rendered as plain text, never as a link, so only the domain lists apply to it.
 - **Left out:** the log goes with the account, so deleting it and joining again starts a fresh count (keeping anything about a deleted account is a privacy choice for the owner). No outside reputation service or downloaded blocklist (a dependency and a privacy question), no env vars to tune, no automatic flag to the admin queue, and nothing re-checks posts that were published before this.
 
-- **Not done:** suggesting passkeys in the email field (autofill), and telling the device to forget a removed passkey.
-- **Setting or resetting a password removes every passkey**, along with every other session. Otherwise someone who once got in could add a passkey and keep the way back. It happens on a first password too, since that is also what an owner who never had one would do to lock someone out. Assistant tokens are left alone: they can't sign in, and are listed in Settings.
+## 2026-12-22: AI writing help and account email
+
+Owner took the recommendations in [`adr/0001`](adr/0001-ai-writing-help.md) to [`adr/0003`](adr/0003-email.md). Nothing is built yet.
+
+- **Reader first.** The first AI feature is Editor's read (notes, no replacement text), then wording suggestions, then fixes. The order of the rest is in ADR 0001.
+- **Suggestions wait in a sheet.** Only the ones the writer keeps become `ai` versions. This replaces README §2.4's "results are always added as variants"; they are still never applied silently.
+- **Voice from published posts** is a separate setting, off at first.
+- **Claude**, behind our own `Ai` service, with the models in ADR 0002. 30 days of provider-side retention is accepted, and the Privacy page must say so before this ships.
+- **Postmark** sends account email.
+- **Still open:** free AI quota, monthly spending ceiling, the new env vars, price, and the sending domain.

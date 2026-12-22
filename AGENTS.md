@@ -23,6 +23,8 @@ When a choice isn't covered here, decide by that sentence. If it still isn't cle
    top**: it says which entry is current for each topic. Later entries override earlier ones, and what was replaced is
    marked _Superseded_ in place; when you replace a decision, mark the old one too. Follow what is decided and don't re-debate it. When you make a
    new choice, append a dated entry.
+   [docs/adr/](docs/adr/README.md) holds **proposals** for what isn't built. Read the one for your task, but it decides
+   nothing: while its status is Proposed, ask the owner its questions.
 3. The gate is `pnpm test:all`. It must pass before you call anything done.
 
 ## Repo map
@@ -39,7 +41,7 @@ When a choice isn't covered here, decide by that sentence. If it still isn't cle
 | `apps/writer/src/local/` | Offline store: IndexedDB (`idb.ts`), sync engine, resilience | Edits must survive the app being killed mid-sync |
 | `e2e/` | Playwright: production server + built writer on emulated phones | `server.ts`, `fixtures.ts`, `shifts.ts`, `mcp.ts` (test MCP client) |
 | `perf/` | Speed budget against `perf/baseline.json` | See "Ask first" |
-| `docs/` | decisions, testing, deploying (all env vars), performance, mcp, legal | |
+| `docs/` | decisions, proposals (`adr/`), testing, deploying (all env vars), performance, mcp, legal | |
 
 Internal packages export TypeScript source (`"exports": "./src/index.ts"`) and have no build step. Import them by
 name (`@pocketpress/schema`), never by deep path. The one extra entry is `@pocketpress/editor/ids`, so the posts

@@ -24,7 +24,7 @@ The server limits what any one client can use, so a flood from one place leaves 
 - `DB_STATEMENT_TIMEOUT_MS` (20000): the database cancels any statement that runs longer (503).
 - `NODE_OPTIONS` (`--max-old-space-size=320` in the Dockerfile): JS heap cap for a ~512 MB container; raise it with the container.
 
-Run it under a supervisor that restarts on exit (Railway: restart policy "On failure"; Docker: `--restart unless-stopped`). The process exits on purpose after an uncaught exception, on running out of heap, and (after 25 s) on a SIGTERM that did not drain. On SIGTERM it stops accepting, lets in-flight requests finish (up to 15 s), then closes the pool. A warning line `event loop was blocked` (with `maxMs`) is logged when the loop stalls over 200 ms; `/healthz` reports the last window as `loopMaxMs`.
+Run it under a supervisor that restarts on exit (Railway: restart policy "On failure"; Docker: `--restart unless-stopped`). The process exits on purpose after an uncaught exception, on running out of heap, and (after 25 s) on a SIGTERM that did not drain. On SIGTERM it stops accepting, lets in-flight requests finish (up to 8 s, then open connections are closed), then closes the pool. A warning line `event loop was blocked` (with `maxMs`) is logged when the loop stalls over 200 ms; `/healthz` reports the last window as `loopMaxMs`.
 
 ## Settings
 
@@ -43,6 +43,7 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 | `TRUSTED_PROXY_HOPS` | `1` on Railway, else `0` | How many proxies in front of the server append to `X-Forwarded-For`. Rate limits are per client address; with the wrong value everyone shares one address (too low) or a sender can invent addresses (too high). |
 | `MAX_CONNECTIONS` | `2000` | Most simultaneous connections the server accepts. |
 | `SUPER_ADMIN_EMAILS` | unset | Comma-separated emails of the owner(s). An owner is also an admin, and gets **God mode** (Account, then God mode): a read-only view of any non-owner account, up to an hour, logged. Keep it to yourself and use a strong, unique sign-in for that email: whoever controls it can read every account. |
+| `DEV_TOOLS` | unset | `1` turns on one-tap test sign-in and sample posts for local work (`pnpm dev` sets it). Ignored when a database or email service is configured. Never set it on a server others can reach. See [`testing.md`](testing.md#local-testing). |
 | `LEGAL_NAME` | `[company name]` | The legal name shown on the Terms and Privacy pages (`/terms`, `/privacy`). Set it once the company exists. |
 | `CONTACT_EMAIL` | `[contact email]` | The address those pages and the copyright-complaint text tell people to write to. Needs to be a real, watched inbox (abuse and privacy requests go here). |
 
@@ -79,12 +80,12 @@ Without `DATABASE_URL` the server keeps drafts **in memory**. This is for testin
 
 ## Accounts: sign-in links without email
 
-People sign in with a one-time link (no passwords). No email service is wired up yet, so in this mode:
+Every account starts from a one-time link; people can then add a password or a passkey, or use Google or Apple. No email service is wired up yet (proposal: [`adr/0003-email.md`](adr/0003-email.md)), so for now, with or without a database:
 
 - The server logs each link, and the sign-in screen shows it with a warning instead of emailing it.
 - That means **anyone who can reach the server can sign in as any email address.** On a deployment other people can reach, set `SIGN_IN_ALLOWLIST` to your own email.
 - Without `DATABASE_URL`, accounts and sessions are in memory too: a restart signs everyone out. Drafts on each phone are kept and re-upload after signing back in with the same email.
-- Link requests are rate-limited (5 per email and 200 in total per 15 minutes). Links last 15 minutes and work once. Sessions last 30 days in an httpOnly, SameSite=Lax cookie.
+- Link requests are rate-limited per 15 minutes: 5 per email from one address, 15 per email overall, 20 per address and 3,000 for the server. Links last 15 minutes and work once. Sessions last 30 days in an httpOnly, SameSite=Lax cookie.
 
 An email provider (Postmark or SES) plugs in behind the `Mailer` service in `apps/api/src/Mailer.ts`; once one is configured, links are only emailed.
 

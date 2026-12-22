@@ -14,7 +14,7 @@ PocketPress has the pieces a service needs so it doesn't get its operator in tro
 1. **Form the company** (California LLC: Secretary of State filing, then the Statement of Information; check current fees and the $800 minimum franchise tax). Set `LEGAL_NAME`.
 2. **Have a lawyer review the Terms and Privacy text.** Fill the bracketed gaps: company, county, retention periods, email provider. Then bump `LEGAL_UPDATED`.
 3. **Make `CONTACT_EMAIL` a real inbox** and also create `abuse@` and `privacy@` on the domain. Check it daily.
-4. **Pick a mailer** and list it on the Privacy page.
+4. **Pick a mailer** and list it on the Privacy page. Proposal: [`adr/0003-email.md`](adr/0003-email.md).
 
 ## To do before blogs are public
 
@@ -27,6 +27,7 @@ PocketPress has the pieces a service needs so it doesn't get its operator in tro
 
 - Accessibility: California courts take accessibility claims seriously. The app's contrast and the blog themes haven't been measured against WCAG 2.2 AA.
 - Dependencies: some editor extensions can have commercial licenses; audit before charging money.
+- Before AI features send drafts to a provider: name it on the Privacy page, with what is sent and how long it's kept ([`adr/0002-ai-gateway.md`](adr/0002-ai-gateway.md)).
 - If you charge: California's automatic-renewal rules, sales tax elsewhere, and a payment processor's terms.
 - Insurance: cyber liability and media/E&O.
 - If you have users in the EU/UK: GDPR rights are mostly covered by export and delete; you may need a representative once you're past a handful of users.
