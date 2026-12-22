@@ -51,6 +51,8 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 | `AI_READS_PER_MONTH` | `5` (**placeholder**) | AI requests each account may make in a month. Editor's reads and wording suggestions share it (the name is from when there were only reads). |
 | `AI_NEW_ACCOUNT_READS_PER_MONTH` | `2` (**placeholder**) | The same for accounts younger than 14 days. Never more than `AI_READS_PER_MONTH`. |
 | `AI_FAKE` | unset | `1` answers with made-up notes and calls nobody, for local work and tests. Ignored when a database or email service is configured. |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `IMAGES_URL` | unset | Pictures in Cloudflare R2. Set all five or none; some alone, or R2 without `DATABASE_URL`, stops the server. `IMAGES_URL` is the `https` address readers fetch from. None set: in memory without a database, off with one. See "Pictures". |
+| `IMAGE_UPLOADS_PER_HOUR` | `200` | Pictures each account may start uploading in an hour. Accounts under 14 days get a quarter. |
 | `LEGAL_NAME` | `[company name]` | The legal name shown on the Terms and Privacy pages (`/terms`, `/privacy`). Set it once the company exists. |
 | `CONTACT_EMAIL` | `[contact email]` | The address those pages and the copyright-complaint text tell people to write to. Needs to be a real, watched inbox (abuse and privacy requests go here). |
 
@@ -83,6 +85,21 @@ With `ANTHROPIC_API_KEY` set, writers get **Editor's read**: notes about a post,
 - Also limited: 2 calls at once per account, 20 for the server, 20 tries an hour per account, and 60,000 characters per post.
 - An answer can take a minute or more. These requests get 170 seconds instead of 45: a proxy in front of the server must not cut them off sooner.
 - To try it locally without a key or cost: `AI_FAKE=1 pnpm dev`. Words in a post steer the fake: `[fake:nothing]`, `[fake:slow]`, `[fake:down]`, `[fake:refusal]`.
+
+## Pictures
+
+Phones resize pictures and upload them straight to R2; the bytes don't pass through this server.
+
+1. In Cloudflare, create an R2 bucket and an API token that can read and write objects in it. Set `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (in the host's secret store) and `R2_BUCKET`.
+2. Give the bucket a custom domain that serves nothing else, e.g. `img.example-usercontent.com`, and set `IMAGES_URL` to it, with `https://`.
+3. Add a CORS rule to the bucket: allow `PUT` from your `PUBLIC_URL` origin, with the `content-type` header. Without it every upload fails.
+4. On that domain, add a Cloudflare response header rule setting `X-Content-Type-Options: nosniff`. A long cache life is safe: a file's name is never reused.
+
+**This has not been tried against a real R2 bucket.** Upload a picture and publish it before inviting anyone, and check that a file larger than the app signed for is refused.
+
+Each account gets 1 GB (100 MB while under 14 days old). Nothing removes unused files yet, and exports don't include pictures. Read [`legal.md`](legal.md) step 6 (illegal images) before strangers can upload.
+
+In test mode files are kept in memory (256 MB for everyone together) and served at `/i/`.
 
 ## Postgres
 

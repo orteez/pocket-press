@@ -1,6 +1,8 @@
 import { ByteSize, Config, Effect, Option } from "effect"
 import { HttpIncomingMessage, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { MAX_IMAGE_BYTES } from "@pocketpress/schema"
 import { originOf } from "./auth.ts"
+import { MEMORY_UPLOAD_PATH } from "./ImageFiles.ts"
 import { makeGate, makeKeyedGate, Overloaded } from "./overload.ts"
 import { POSTMARK_WEBHOOK_PATH } from "./postmarkWebhook.ts"
 
@@ -80,7 +82,8 @@ export const SecurityMiddleware = HttpRouter.middleware(
         // Health checks are exempt from everything below, so they answer even when the server is saturated.
         if (path === "/healthz") return yield* httpEffect
         const large = LARGE_BODY_PATH.test(path)
-        const maxBody = Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(large ? MAX_BODY_BYTES : isPublicForm(path) ? MAX_PUBLIC_BODY_BYTES : MAX_SMALL_BODY_BYTES))
+        const limit = large ? MAX_BODY_BYTES : isPublicForm(path) ? MAX_PUBLIC_BODY_BYTES : path.startsWith(MEMORY_UPLOAD_PATH) ? MAX_IMAGE_BYTES : MAX_SMALL_BODY_BYTES
+        const maxBody = Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(limit))
         // Read the body first, before any permit is taken: a client trickling its body (slow-body attack) then
         // holds only its own socket, not a slot that honest requests need. The read is cached for the handler,
         // and a body that is too big or malformed fails there, as before.

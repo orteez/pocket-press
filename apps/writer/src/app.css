@@ -164,6 +164,9 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .confirm-actions .link-btn { text-align: center; padding: 12px 0; font-size: 1rem; }
 .confirm-actions .primary-btn { margin-top: 4px; }
 .primary-btn.danger-btn { background: #b3261e; }
+.field textarea { font: inherit; font-size: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--fg); resize: vertical; }
+.image-sheet .chips { margin-top: 12px; }
+.image-sheet-actions { display: flex; gap: 20px; flex-wrap: wrap; }
 .link-btn { color: var(--muted); padding: 8px 0; min-height: 44px; min-width: 44px; font-size: 0.85rem; text-align: left; }
 
 .variant-sheet-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }

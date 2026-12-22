@@ -11,11 +11,14 @@ import { Placeholder } from "@tiptap/extensions/placeholder"
 import { UndoRedo } from "@tiptap/extensions/undo-redo"
 import { TypingShortcuts } from "./shortcuts.ts"
 import { KeptBlock } from "./kept-block.ts"
+import type { ImageViewOptions } from "./image-view.ts"
 import { AltMark, type AltMarkOptions } from "./alt-mark.ts"
 import { VariantBlock, type VariantBlockOptions } from "./variant-block.ts"
 
 export interface PocketPressExtensionOptions extends Partial<VariantBlockOptions>, Partial<AltMarkOptions> {
   placeholder?: string
+  /** How to show uploaded pictures and open their settings. Without it they are placeholders. */
+  image?: ImageViewOptions
 }
 
 /** The full editor schema: a post is a list of variant blocks, dividers and kept (uneditable) blocks. */
@@ -33,7 +36,7 @@ export const pocketPressExtensions = (o: PocketPressExtensionOptions = {}): Arra
       return { blockId: { default: null, rendered: false }, blockAttrs: { default: null, rendered: false } }
     }
   }),
-  KeptBlock,
+  KeptBlock.configure({ image: o.image }),
   HardBreak,
   Bold,
   Italic,

@@ -107,6 +107,15 @@
 .pp-kept { border: 1px dashed var(--pp-rule, #d6d3d1); border-radius: 10px; padding: 14px; text-align: center; color: var(--pp-muted); overflow-wrap: anywhere; }
 .pp-kept-label { font: 600 0.8rem/1.4 system-ui, sans-serif; }
 .pp-kept.ProseMirror-selectednode { border: 2px solid var(--pp-accent); padding: 13px; }
+/* An uploaded picture. The frame has the picture's shape before it arrives, so nothing moves. */
+.pp-image { border: 2px solid transparent; border-radius: 10px; margin: 0 0 8px; }
+.pp-image.ProseMirror-selectednode { border-color: var(--pp-accent); }
+.pp-image-frame { position: relative; margin: 0 auto; max-height: 70vh; background: #f1efec; border-radius: 8px; overflow: hidden; }
+.pp-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pp-image-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px; margin: 0; text-align: center; font: 0.85rem/1.4 system-ui, sans-serif; color: var(--pp-muted); }
+.pp-image-wait[hidden], .pp-image img[hidden] { display: none; }
+.pp-image-caption { margin: 6px 2px 0; font-size: 0.9rem; color: var(--pp-muted); overflow-wrap: anywhere; white-space: pre-wrap; }
+.pp-image-edit { display: block; width: 100%; min-height: 44px; border: 0; background: none; text-align: left; font: 0.85rem system-ui, sans-serif; color: var(--pp-accent); padding: 0 2px; }
 /* Placeholder decorations land on the node view's outer element. */
 .pp-editor .pp-block.is-empty::before {
   content: attr(data-placeholder); position: absolute; left: 10px; top: 5px;

@@ -1,6 +1,6 @@
 import {
   BlogNotSetUp, DraftChanged, HandleTaken, MAX_REVISIONS_PER_POST, MAX_SERIES, NothingToPublish, normalizeTags, plainText, PublishRefused, resolveBlock, SeriesNotFound,
-  slugify, TooManySeries, uniqueSlug,
+  slugify, TooManySeries, uniqueSlug, imageIdOf, type ResolvedBlock,
   type BlogSettings, type PostDraft, type Publication, type PublishRequest, type Revision, type SeriesSettings
 } from "@pocketpress/schema"
 import { Context, Effect, Layer, Option } from "effect"
@@ -71,6 +71,11 @@ export const makeStamps = () => {
     bump: (...keys: Array<string>) => { for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1) }
   }
 }
+
+/** Words, or a picture: otherwise there's nothing to publish. */
+export const hasSomethingToRead = (blocks: ReadonlyArray<ResolvedBlock>): boolean =>
+  blocks.some((b) => (b.type === "image" ? imageIdOf(b.attrs) !== undefined || typeof b.attrs?.["src"] === "string" : false) ||
+    (b.type !== "divider" && plainText(b.content).trim() !== ""))
 
 export const dayAgo = (now: string): string => new Date(Date.parse(now) - 24 * 60 * 60_000).toISOString()
 
@@ -150,7 +155,7 @@ export class Publishing extends Context.Service<Publishing, PublishingShape>()("
           const title = draft.title.trim()
           if (!title) return Effect.fail(new NothingToPublish({ message: "Give the post a title before publishing." }))
           const blocks = draft.blocks.map(resolveBlock)
-          if (!blocks.some((b) => b.type !== "divider" && plainText(b.content).trim())) {
+          if (!hasSomethingToRead(blocks)) {
             return Effect.fail(new NothingToPublish({ message: "Write something before publishing." }))
           }
           const now = new Date().toISOString()

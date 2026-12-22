@@ -137,6 +137,14 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   );
   create index oauth_connections_user on oauth_connections (user_id);
   create index oauth_connections_expires on oauth_connections (expires_at);
+  `,
+  // Pictures: who owns which, how big, and whether it arrived. The bytes are in object storage.
+  `
+  create table images (
+    image_id text primary key, owner_id text not null, type text not null, bytes integer not null, small_bytes integer not null,
+    width integer not null, height integer not null, ready boolean not null, created_at text not null
+  );
+  create index images_owner on images (owner_id);
   `
 ]
 

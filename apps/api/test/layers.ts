@@ -6,6 +6,9 @@ import { aiStorePg } from "../src/AiStorePg.ts"
 import { Db, layerFromUrl } from "../src/Db.ts"
 import { FragmentStore } from "../src/FragmentStore.ts"
 import { fragmentStorePg } from "../src/FragmentStorePg.ts"
+import { ImageFiles } from "../src/ImageFiles.ts"
+import { ImageStore } from "../src/ImageStore.ts"
+import { imageStorePg } from "../src/ImageStorePg.ts"
 import { MailStore } from "../src/MailStore.ts"
 import { mailStorePg } from "../src/MailStorePg.ts"
 import { Moderation, moderationPg } from "../src/Moderation.ts"
@@ -26,7 +29,7 @@ const cleanDb = url
       Db,
       Effect.gen(function* () {
         const db = yield* Db
-        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, passkeys, passkey_challenges, oauth_codes, oauth_connections, posts, fragments, blogs, series, publications, first_publishes, reports, takedowns, audit, ai_consents, ai_calls, mail_blocks cascade")
+        yield* db.query("truncate invites, users, sessions, sign_in_links, access_tokens, passkeys, passkey_challenges, oauth_codes, oauth_connections, posts, fragments, blogs, series, publications, first_publishes, reports, takedowns, audit, ai_consents, ai_calls, mail_blocks, images cascade")
         return db
       })
     ).pipe(Layer.provide(layerFromUrl(url, { max: 4 })))
@@ -38,9 +41,10 @@ export const postStoreLayer = cleanDb ? postStorePg.pipe(Layer.provide(cleanDb))
 export const accountsLayer = cleanDb ? accountsPg.pipe(Layer.provide(cleanDb)) : Accounts.layerMemory
 /** All the stores sharing one (emptied) database. */
 const base = cleanDb
-  ? Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg, aiStorePg, mailStorePg).pipe(Layer.provide(cleanDb))
-  : Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory)
+  ? Layer.mergeAll(postStorePg, fragmentStorePg, publishingPg, accountsPg, moderationPg, aiStorePg, mailStorePg, imageStorePg).pipe(Layer.provide(cleanDb))
+  : Layer.mergeAll(PostStore.layerMemory, FragmentStore.layerMemory, Publishing.layerMemory, Accounts.layerMemory, Moderation.layerMemory, AiStore.layerMemory, MailStore.layerMemory, ImageStore.layerMemory)
 /** Plus the sign-up policy (open unless a test sets SIGNUPS in its config). */
-export const stores = SignUps.layer.pipe(Layer.provideMerge(base))
+export const stores = Layer.merge(SignUps.layer.pipe(Layer.provideMerge(base)), ImageFiles.layerMemory)
+export const imageStoreLayer = cleanDb ? imageStorePg.pipe(Layer.provide(cleanDb)) : ImageStore.layerMemory
 /** Accounts with the sign-up policy on top, for tests that build their own stores. */
 export const accountsWithPolicy = SignUps.layer.pipe(Layer.provideMerge(accountsLayer))

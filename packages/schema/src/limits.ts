@@ -15,9 +15,14 @@ export const MAX_ACCOUNT_BYTES = 64 * 1024 * 1024
 export const MAX_BLOCK_BYTES = 400_000
 /** How many earlier published versions of a post are kept (the live one included). */
 export const MAX_REVISIONS_PER_POST = 10
+/** Pictures (both sizes) one account may keep, and a new account (see NEW_ACCOUNT_DAYS). Everyone is free; there's no paid plan yet. */
+export const MAX_IMAGE_STORAGE_BYTES = 1024 * 1024 * 1024
+export const NEW_ACCOUNT_IMAGE_STORAGE_BYTES = 100 * 1024 * 1024
+/** Ids an account can hold at all, so tiny files can't make records without end. */
+export const MAX_IMAGES_PER_ACCOUNT = 10_000
 
 /** Which limit was hit, so the app can say something specific. */
-export const QuotaKind = Schema.Literals(["posts", "post-size", "storage", "fragments"])
+export const QuotaKind = Schema.Literals(["posts", "post-size", "storage", "fragments", "images"])
 export type QuotaKind = typeof QuotaKind.Type
 
 /** The account is full: nothing was saved. Retrying the same request will not help until something is deleted. */
@@ -33,6 +38,7 @@ export const quotaMessage = (kind: QuotaKind): { readonly limit: number; readonl
     case "posts": return { limit: MAX_POSTS_PER_ACCOUNT, message: `An account can hold up to ${MAX_POSTS_PER_ACCOUNT} posts. Delete some you no longer need to start another.` }
     case "fragments": return { limit: MAX_FRAGMENTS_PER_ACCOUNT, message: `The inbox holds up to ${MAX_FRAGMENTS_PER_ACCOUNT} notes. Clear some you've used to add more.` }
     case "post-size": return { limit: MAX_POST_BYTES, message: `This post has reached the size limit (${mib(MAX_POST_BYTES)}). Split it into two posts.` }
+    case "images": return { limit: MAX_IMAGE_STORAGE_BYTES, message: "You've used all your space for pictures." }
     case "storage": return { limit: MAX_ACCOUNT_BYTES, message: `Your account has reached its storage limit (${mib(MAX_ACCOUNT_BYTES)}). Delete posts you no longer need.` }
   }
 }

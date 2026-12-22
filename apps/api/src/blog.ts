@@ -2,11 +2,12 @@ import {
   escapeHtml, links, renderFeed, renderIndexPage, renderNotFoundPage, renderPostPage, renderSeriesPage, themeCss, excerpt, type BlogInfo, type SeriesPlace
 } from "@pocketpress/renderer"
 import { makeGate } from "./overload.ts"
-import { isServableHandle, tagSlug, type BlogSettings, type ThemeId } from "@pocketpress/schema"
+import { imageIdOf, isServableHandle, tagSlug, type BlogSettings, type ResolvedBlock, type ThemeId } from "@pocketpress/schema"
 import { Config, Context, Effect, Layer, Option } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createHash } from "node:crypto"
 import { originOf } from "./auth.ts"
+import { ImageFiles } from "./ImageFiles.ts"
 import { hostName, isInternalHost, requestHost } from "./hosts.ts"
 import { Moderation } from "./Moderation.ts"
 import { BlogCache, blogCacheOptions } from "./BlogCache.ts"
@@ -118,18 +119,29 @@ interface Rendered {
   readonly etag: string
 }
 
-const cspFor = new Map<ThemeId, string>()
-const cspOf = (themeId: ThemeId) => {
-  let v = cspFor.get(themeId)
-  if (!v) {
-    // No scripts at all; only this page's own stylesheet.
-    v = `default-src 'none'; style-src 'sha256-${sha256(themeCss(themeId))}'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
-    cspFor.set(themeId, v)
-  }
-  return v
+const styleHashes = new Map<ThemeId, string>()
+/** No scripts at all; only this page's own stylesheet, and pictures from the places named. */
+const cspOf = (themeId: ThemeId, images: ReadonlyArray<string>) => {
+  let hash = styleHashes.get(themeId)
+  if (!hash) styleHashes.set(themeId, (hash = sha256(themeCss(themeId))))
+  return `default-src 'none'; style-src 'sha256-${hash}'; img-src ${["'self'", ...images, "data:"].join(" ")}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
 
-const render = (body: string, o: { contentType: string; status?: number; themeId?: ThemeId }): Rendered => {
+/**
+ * Where a post's pictures may come from: our image host, and any https address only when the post
+ * has a picture that lives elsewhere (an imported one).
+ */
+const imageSources = (blocks: ReadonlyArray<ResolvedBlock>, base: string | undefined): Array<string> => {
+  const pictures = blocks.filter((b) => b.type === "image")
+  if (pictures.length === 0) return []
+  const origin = base === undefined ? undefined : URL.parse(base)?.origin
+  return [
+    ...(origin && pictures.some((b) => imageIdOf(b.attrs) !== undefined) ? [origin] : []),
+    ...(pictures.some((b) => imageIdOf(b.attrs) === undefined) ? ["https:"] : [])
+  ]
+}
+
+const render = (body: string, o: { contentType: string; status?: number; themeId?: ThemeId; images?: ReadonlyArray<string> }): Rendered => {
   const buf = Buffer.from(body, "utf8")
   const etag = `W/"${createHash("sha1").update(buf).digest("base64url")}"`
   const headers: Record<string, string> = {
@@ -138,7 +150,7 @@ const render = (body: string, o: { contentType: string; status?: number; themeId
     "x-content-type-options": "nosniff",
     "referrer-policy": "strict-origin-when-cross-origin"
   }
-  if (o.themeId) headers["content-security-policy"] = cspOf(o.themeId)
+  if (o.themeId) headers["content-security-policy"] = cspOf(o.themeId, o.images ?? [])
   return { status: o.status ?? 200, contentType: o.contentType, body: buf, headers, etag }
 }
 
@@ -252,6 +264,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const publishing = yield* Publishing
   const address = yield* BlogAddress
   const moderation = yield* Moderation
+  const imageFiles = yield* ImageFiles
   const cache = cacheFor(publishing)
   const handleStamp = publishing.stamp(`h:${handle}`)
   const identity = yield* cache.through(
@@ -270,6 +283,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
   const stamp = handleStamp + publishing.stamp(`u:${userId}`)
   const origin = { url: address.urlFor(handle, request), app: address.appUrl(request) }
   const theme = settings.themeId
+  const imageBase = imageFiles.enabled ? imageFiles.publicBase ?? `${origin.app}/i` : undefined
   const blogFor = (canonical: string): BlogInfo => ({
     title: settings.title, description: settings.description, url: origin.url,
     reportUrl: `${origin.app}/report?blog=${encodeURIComponent(handle)}${canonical === "/" ? "" : `&page=${encodeURIComponent(canonical.slice(1))}`}`
@@ -311,7 +325,7 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
       const live = yield* publishing.listLive(userId, FEED_SIZE)
       const posts = live.map((p) => ({ ...p.publication, blocks: p.revision.blocks }))
       const updatedAt = d.posts.map((p) => p.updatedAt).sort().at(-1)
-      return render(renderFeed({ blog: blogFor("/feed.xml"), posts, ...(updatedAt ? { updatedAt } : {}) }), { contentType: "application/rss+xml; charset=utf-8" })
+      return render(renderFeed({ blog: blogFor("/feed.xml"), posts, ...(imageBase ? { images: imageBase } : {}), ...(updatedAt ? { updatedAt } : {}) }), { contentType: "application/rss+xml; charset=utf-8" })
     })))
   }
 
@@ -393,9 +407,10 @@ const renderBlog = Effect.fnUntraced(function* (handle: string, rest: string) {
       const html = renderPostPage({
         themeId, blog: blogFor(canonical),
         post: { title: pub.title, slug: pub.slug, tags: pub.tags, blocks: revision.blocks, publishedAt: pub.publishedAt, updatedAt: pub.updatedAt },
-        ...(place ? { series: place } : {})
+        ...(place ? { series: place } : {}),
+        ...(imageBase ? { images: imageBase } : {})
       })
-      return render(html, { contentType: HTML, themeId })
+      return render(html, { contentType: HTML, themeId, images: imageSources(revision.blocks, imageBase) })
     }))
     return rendered ? respond(request, rendered) : yield* page404()
   }
@@ -432,7 +447,7 @@ const PathRoute = Effect.gen(function* () {
 const HostMiddleware = HttpRouter.middleware(
   Effect.gen(function* () {
     const address = yield* BlogAddress
-    const context = yield* Effect.context<Publishing | BlogAddress | Moderation>()
+    const context = yield* Effect.context<Publishing | BlogAddress | Moderation | ImageFiles>()
     return (httpEffect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
@@ -453,7 +468,7 @@ const HostMiddleware = HttpRouter.middleware(
 export const BlogRoutes = Layer.mergeAll(
   HttpRouter.use(Effect.fnUntraced(function* (router) {
     // Route handlers run per request; give them the services as they are now.
-    const context = yield* Effect.context<Publishing | BlogAddress | Moderation>()
+    const context = yield* Effect.context<Publishing | BlogAddress | Moderation | ImageFiles>()
     const handler = PathRoute.pipe(Effect.provideContext(context))
     yield* router.add("GET", "/@:handle", handler)
     yield* router.add("GET", "/@:handle/*", handler)

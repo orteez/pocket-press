@@ -168,3 +168,20 @@ describe("hardening", () => {
     expect(home).toContain(`<meta property="og:type" content="website">`)
   })
 })
+
+describe("uploaded pictures", () => {
+  const image = (attrs: Record<string, unknown>, caption = "Boats"): ResolvedBlock => ({ id: "i", type: "image", attrs, content: caption ? [{ text: caption }] : [] })
+  const id = "img_abcdefghij0123456789"
+
+  it("are addressed from their id, with their size written so nothing moves", () => {
+    expect(blockHtml(image({ imageId: id, width: 800, height: 600, alt: "A \"boat\"" }), "https://img.example.com"))
+      .toBe(`<figure><img src="https://img.example.com/${id}" alt="A &quot;boat&quot;" width="800" height="600" loading="lazy"><figcaption>Boats</figcaption></figure>`)
+    expect(blockHtml(image({ imageId: id, width: 1500, height: 2000 }, ""), "https://img.example.com"))
+      .toContain(`srcset="https://img.example.com/${id}-s 750w, https://img.example.com/${id} 1500w"`)
+  })
+
+  it("keep the caption when there's nowhere to load them from, and ignore ids that aren't ids", () => {
+    expect(blockHtml(image({ imageId: id }))).toBe("<figure><figcaption>Boats</figcaption></figure>")
+    expect(blockHtml(image({ imageId: "../../etc/passwd" }), "https://img.example.com")).toBe("")
+  })
+})

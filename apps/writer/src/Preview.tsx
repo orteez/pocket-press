@@ -8,7 +8,7 @@ import { useMemo } from "react"
  * sandboxed frame with no scripts and no access to the app, so theme CSS can't leak either way.
  * Switching themes only swaps the page, which is instant.
  */
-export const Preview = ({ title, tags, blocks, themeId, onTheme, blogTitle, publishedAt }: {
+export const Preview = ({ title, tags, blocks, themeId, onTheme, blogTitle, publishedAt, pictures }: {
   title: string
   tags: ReadonlyArray<string>
   blocks: ReadonlyArray<Block>
@@ -16,18 +16,21 @@ export const Preview = ({ title, tags, blocks, themeId, onTheme, blogTitle, publ
   onTheme: (id: ThemeId) => void
   blogTitle: string
   publishedAt?: string | undefined
+  /** Addresses the frame can load uploaded pictures from, by image id. */
+  pictures?: ReadonlyMap<string, string> | undefined
 }) => {
   const html = useMemo(
     () =>
       renderPostPage({
         themeId,
+        images: (id) => pictures?.get(id),
         blog: { title: blogTitle, description: "", url: "about:blank#" },
         post: {
           title: title.trim() || "Untitled", slug: "preview", tags,
           blocks: blocks.map(resolveBlock), publishedAt: publishedAt ?? new Date().toISOString()
         }
       }),
-    [themeId, blogTitle, title, tags, blocks, publishedAt]
+    [themeId, blogTitle, title, tags, blocks, publishedAt, pictures]
   )
   return (
     <div className="preview">

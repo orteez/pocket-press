@@ -8,6 +8,7 @@ import { DevApi } from "./dev.ts"
 import { PostNotFound } from "./posts.ts"
 import { FragmentsApi } from "./fragments.ts"
 import { PasskeysApi } from "./passkeys.ts"
+import { ImagesApi } from "./images.ts"
 import { MAX_BLOCK_BYTES, QuotaExceeded } from "./limits.ts"
 import { PublishingApi } from "./publishing.ts"
 import { Tags } from "./tags.ts"
@@ -30,6 +31,8 @@ export const ServerStatus = Schema.Struct({
   passkeys: Schema.optional(Schema.Boolean),
   /** This server can give AI writing help. Without it the app shows nothing about it. */
   ai: Schema.optional(Schema.Boolean),
+  /** This server keeps pictures, at this address (see imageUrl). Without it the app offers no way to add one. */
+  images: Schema.optional(Schema.String),
   /** Present (and true) while this server can't send email. About the service, never about an address. */
   emailFailing: Schema.optional(Schema.Boolean),
   /** Local-testing shortcuts (one-tap sign-in, sample posts) are on. Never on a real server. */
@@ -162,4 +165,4 @@ export class PostsApi extends HttpApiGroup.make("posts")
 {}
 
 /** The writer <-> API contract, shared by server handlers and the typed client. */
-export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(AccountApi).add(PasskeysApi).add(AdminApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).add(AiApi).add(DevApi).prefix("/api") {}
+export class PocketPressApi extends HttpApi.make("pocketpress").add(SystemApi).add(AuthApi).add(TokensApi).add(SettingsApi).add(AccountApi).add(PasskeysApi).add(AdminApi).add(PostsApi).add(FragmentsApi).add(PublishingApi).add(AiApi).add(ImagesApi).add(DevApi).prefix("/api") {}

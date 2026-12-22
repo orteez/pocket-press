@@ -7,7 +7,7 @@ One file per part of PocketPress that isn't built yet: what the code already giv
 | [0001](0001-ai-writing-help.md) | How AI helps someone write | 5 | Accepted | Nothing |
 | [0002](0002-ai-gateway.md) | AI gateway: models, cost, privacy | 5 | Accepted in part | Free quota, spending ceiling (step 1 and suggestions built with placeholders) |
 | [0003](0003-email.md) | Sending account email | Before inviting anyone | Accepted in part, built | Sending domain, a Postmark account |
-| [0004](0004-images.md) | Images | 4 (left over) | Proposed | Storage account, size quota |
+| [0004](0004-images.md) | Images | 4 (left over) | Accepted (steps 1 to 3 built; step 4, export and cleanup, isn't) | A Cloudflare R2 account and image domain |
 | [0005](0005-custom-domains.md) | Custom domains | 6 | Accepted in part | Platform domain, Cloudflare account (step 1, unknown hosts and feed ids, is built) |
 | [0006](0006-email-subscribers.md) | Email subscribers | 6 | Proposed | Free or paid, postal address |
 | [0007](0007-billing.md) | Paid plan | 6 | Proposed | Price, payment company |
@@ -22,7 +22,7 @@ One file per part of PocketPress that isn't built yet: what the code already giv
 
 1. **0003 Email.** Built, but needs a domain and an account. Until it's switched on anyone who can reach the server can sign in as anyone, so nobody can be invited. 0006 and parts of 0005 and 0007 need it too.
 2. **0001 and 0002 AI.** The next build step, and one of the three things the README leads with. Writers can get much of it today through [an assistant](../mcp.md#good-things-to-ask).
-3. **0004 Images.** The largest gap in the editor. Its first step (old apps must keep image blocks they don't understand) should ship well ahead of the rest.
+3. **0004 Images.** Built except export and cleanup. Phones need the version that keeps image blocks (its step 1) before pictures are switched on.
 4. **0005, 0006, 0007.** Domains and subscribers are what people would pay for, so billing comes last of the three.
 5. **0008 Apps**, once the web version is what we want in a store.
 

@@ -153,7 +153,7 @@ export class LocalStore {
 
   /** Remove the account's data from this device (sign out). */
   static async destroy(account: string): Promise<void> {
-    await deleteDb(dbName(account))
+    await Promise.all([deleteDb(dbName(account)), deleteDb(`pocketpress-images:${account}`)])
   }
 
   close() {

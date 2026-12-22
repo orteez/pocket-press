@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 import { ApiRoutes } from "./handlers.ts"
 import { BlogAddress, BlogRoutes } from "./blog.ts"
 import { StoresFromEnv } from "./stores.ts"
+import { ImageFileRoutes } from "./imageRoutes.ts"
 import { Mailer } from "./Mailer.ts"
 import { OAuthRoutes } from "./oauth.ts"
 import { McpRoutes } from "./mcp.ts"
@@ -86,7 +87,7 @@ const port = Config.Port("PORT").pipe(Config.withDefault(8787))
 
 const Server = Layer.unwrap(
   Effect.map(port, (port) =>
-    HttpRouter.serve(Layer.mergeAll(HealthRoutes, ApiRoutes, OAuthRoutes, PostmarkWebhookRoutes, McpRoutes, McpOAuthRoutes, BlogRoutes, LegalRoutes, StaticRoutes, HostNotice), {
+    HttpRouter.serve(Layer.mergeAll(HealthRoutes, ApiRoutes, OAuthRoutes, PostmarkWebhookRoutes, McpRoutes, McpOAuthRoutes, ImageFileRoutes, BlogRoutes, LegalRoutes, StaticRoutes, HostNotice), {
       middleware: HttpMiddleware.compression({ compressible })
     }).pipe(
       Layer.provide([StoresFromEnv, BlogAddress.layer, Mailer.layerFromEnv]),

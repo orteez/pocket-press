@@ -1,10 +1,11 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import { refreshAdmin } from "./adminCache.ts"
 import { api } from "./api.ts"
+import type { Images } from "./images/index.ts"
 import { SyncEngine, type EngineStatus } from "./local/engine.ts"
 import { migrateFromLocalStorage } from "./local/migrate.ts"
 import { jitter } from "./local/resilience.ts"
-import { lsGet, lsSet } from "./safeStorage.ts"
+import { lsGet, lsRemove, lsSet } from "./safeStorage.ts"
 import { LoadingShell } from "./LoadingShell.tsx"
 import { LocalStore } from "./local/store.ts"
 import { seedBlocks, seedTitle } from "./seed.ts"
@@ -15,6 +16,8 @@ export interface Account {
   readonly ghost: boolean
   readonly store: LocalStore
   readonly engine: SyncEngine
+  /** Pictures on this device and their upload queue. Loaded when first needed. */
+  readonly images: () => Promise<Images>
 }
 
 const AccountContext = createContext<Account | null>(null)
@@ -100,13 +103,25 @@ export const AccountProvider = ({ email, ghost = false, children }: { email: str
         if (cancelled) return store.close()
         const engine = new SyncEngine(store, api, ghost ? { readOnly: true } : { seed: { title: seedTitle, blocks: seedBlocks } })
         const stop = autoSync(engine, storageKey)
+        let pictures: Promise<Images> | undefined
+        // A failed load (offline before the app was cached) is tried again next time.
+        const images = () => (pictures ??= import("./images/index.ts").then((m) => m.openImages(storageKey, api)).catch((e) => { pictures = undefined; throw e }))
+        const forget = engine.subscribe((s) => {
+          if (s.connection !== "online") return
+          if (s.images) lsSet(`pp.${storageKey}.imageBase`, s.images)
+          else lsRemove(`pp.${storageKey}.imageBase`)
+        })
+        // Uploads left over from last time (the app was closed or killed) carry on.
+        if (!ghost && lsGet(`pp.${storageKey}.images`)) void images().catch(() => {})
         cleanup = () => {
+          forget()
+          void pictures?.then((p) => p.dispose()).catch(() => {})
           stop()
           engine.dispose()
           store.close()
         }
         if (!ghost) void refreshAdmin(email)
-        setAccount({ email, ghost, store, engine })
+        setAccount({ email, ghost, store, engine, images })
       } catch {
         setFailed(true)
       }
