@@ -1,7 +1,7 @@
 import { DEFAULT_THEME, type ResolvedBlock } from "@pocketpress/schema"
 import { describe, expect, it } from "vitest"
 import {
-  blockHtml, excerpt, renderFeed, renderIndexPage, renderPostPage, renderSeriesPage, safeHref, THEME_LIST, themeCss
+  blockHtml, contrast, excerpt, readableAccent, renderExportPage, renderFeed, renderIndexPage, renderPostPage, renderSeriesPage, safeHref, THEME_LIST, themeCss
 } from "../src/index.ts"
 
 const p = (id: string, text: string, extra: Partial<ResolvedBlock> = {}): ResolvedBlock => ({ id, type: "paragraph", content: [{ text }], ...extra })
@@ -166,5 +166,44 @@ describe("hardening", () => {
     expect(html).toContain(`<meta property="og:url" content="https://amy.example.blog/kettle-first">`)
     const home = renderIndexPage({ themeId: "paper", blog, posts: [] })
     expect(home).toContain(`<meta property="og:type" content="website">`)
+  })
+})
+
+describe("accent colour", () => {
+  const styleOf = (html: string) => /<style>(.*?)<\/style>/s.exec(html)![1]!
+  
+  it("is used as chosen on a theme it can be read on, and shaded where it can't", () => {
+    expect(readableAccent("plain", "#1D4ED8")).toBe("#1d4ed8")
+    for (const theme of THEME_LIST) {
+      for (const colour of ["#ffffff", "#000000", "#ffff00", "#1d4ed8", "#808080"]) {
+        const used = readableAccent(theme.id, colour)
+        expect(contrast(used, theme.tokens.colors.bg!), `${colour} on ${theme.id}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    // Lighter on the dark theme, darker on a light one.
+    expect(contrast(readableAccent("night", "#1d4ed8"), "#ffffff")).toBeLessThan(contrast("#1d4ed8", "#ffffff"))
+    expect(contrast(readableAccent("paper", "#ffff00"), "#000000")).toBeLessThan(contrast("#ffff00", "#000000"))
+  })
+
+  it("goes into every kind of page, the same as into its stylesheet", () => {
+    const tweaked = { ...blog, tweaks: { accent: "#15803d" } }
+    const css = themeCss("paper", tweaked.tweaks)
+    expect(css).toContain("--c-accent:#15803d")
+    expect(styleOf(renderPostPage({ themeId: "paper", blog: tweaked, post }))).toBe(css)
+    expect(styleOf(renderIndexPage({ themeId: "paper", blog: tweaked, posts: [] }))).toBe(css)
+    expect(styleOf(renderExportPage({ themeId: "paper", tweaks: tweaked.tweaks, post }))).toBe(css)
+  })
+
+  it("leaves a theme's stylesheet alone without one, and ignores anything that isn't a plain colour", () => {
+    expect(themeCss("paper", {})).toBe(themeCss("paper"))
+    for (const accent of ["red", "#fff", "#c2410c;}body{display:none", "#000000</style><script>", "url(https://x.test)"]) {
+      expect(themeCss("paper", { accent }), accent).toBe(themeCss("paper"))
+    }
+  })
+
+  it("keeps dark themes dark and light ones light", () => {
+    expect(themeCss("night", { accent: "#ffffff" })).toContain("color-scheme:dark")
+    expect(themeCss("paper")).toContain("color-scheme:light")
+    expect(themeCss("plain")).toContain("color-scheme:light")
   })
 })

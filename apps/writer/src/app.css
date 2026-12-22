@@ -394,6 +394,15 @@ button.account-link { padding: 8px 0; min-height: 44px; text-align: left; font-f
 .social .or { text-align: center; font-size: 0.85rem; margin: 6px 0 0; }
 .social.is-pending .social-btn { background: none; border-color: transparent; }
 
+/* Accent colour: swatches, the phone's own colour picker, and a line of text as readers see it. */
+.accent-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.accent-swatch { width: 44px; height: 44px; border-radius: 999px; border: 3px solid #fff; box-shadow: 0 0 0 1px var(--line); padding: 0; }
+.accent-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--pp-ai); }
+.accent-own { width: auto; padding: 0 14px; background: #fff; color: var(--fg); font-size: 0.85rem; }
+.field input.accent-custom { width: 56px; height: 44px; padding: 4px; }
+.accent-sample { padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; font: 1rem ui-serif, Georgia, serif; }
+.accent-sample u { text-underline-offset: 2px; }
+
 /* Theme cards: the real home page of each theme, shrunk. */
 .theme-cards { display: flex; gap: 10px; overflow-x: auto; margin: 0 -20px; padding: 4px 20px 10px; scrollbar-width: none; scroll-snap-type: x proximity; }
 .theme-card { position: relative; flex: none; width: 144px; scroll-snap-align: start; border: 2px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
