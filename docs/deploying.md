@@ -34,6 +34,7 @@ Run it under a supervisor that restarts on exit (Railway: restart policy "On fai
 | `DATABASE_URL` | unset | Postgres connection string (Neon's works as is). Set: everything is stored in Postgres and the tables are created on startup. Unset: test mode, in memory. See "Postgres" below. |
 | `WRITER_DIST` | `apps/writer/dist` | Where the built writer app is. Without it, only the API is served. |
 | `PUBLIC_URL` | unset | The address people use, e.g. `https://write.example.com`. Sign-in links point here, and the session cookie is marked `Secure` when it's `https`. Unset: links use the address each request came in on. **Set it** on any deployment. With an email service configured it is required: the server refuses to start without it, because a link built from a forged `Host` header could send someone's sign-in token to another site. Passkeys belong to its host name: with a database they are off until it is set, they need `https`, and changing the host later makes existing passkeys stop working (people can still sign in by link and add new ones). |
+| `POSTMARK_TOKEN`, `MAIL_FROM` | unset | Turns on real email: the Postmark server's API token and the sender, e.g. `hello@mail.example.com` or `Name <hello@mail.example.com>`. Set both or neither; one alone stops the server at startup. Also needs `PUBLIC_URL`. See "Accounts and email". |
 | `BLOG_DOMAIN` | unset | Gives every blog its own subdomain: `amy.<BLOG_DOMAIN>`. Needs a wildcard DNS record (`*.<BLOG_DOMAIN>`) and a wildcard certificate pointing at this server. Include a scheme and port to try it locally, e.g. `http://lvh.me:8787`. Unset: blogs are served from this server at `/@<handle>`. See "Blogs" below. |
 | `BLOG_CACHE_MB` | `64` | Memory the public-page render cache may use (a budget, estimated). `0` turns the cache off. |
 | `BLOG_CACHE_SECONDS` | `5` | Longest a cached public page may be served after a change made on another instance sharing the database (changes made on the same instance show at once). With several instances behind a balancer, set `PUBLIC_URL` too, so odd `Host` headers can't fill the cache with variants. |
@@ -62,8 +63,8 @@ Set `DATABASE_URL` and the server keeps posts, the inbox, blogs and revisions, a
 With a database configured, PocketPress is **invite only** unless you say otherwise (`SIGNUPS=open` to change that).
 
 1. Set `ADMIN_EMAILS` to your own email and sign in. You're an admin: Account, then **Invites**.
-2. Enter someone's email and tap Invite. They can then sign up with that email (link, password or Google/Apple) within 14 days; the invite is used up when they do. Send them the address yourself: there is no mailer yet, so PocketPress can't email the invitation.
-3. Anyone else is turned away, on every way in: the emailed link, creating a password account, and Google/Apple. With a real mailer configured it says nothing either way (and sends nothing) so it can't be used to find out who has an account; in test mode it says so plainly.
+2. Enter someone's email and tap Invite. They can then sign up with that email (link, password or Google/Apple) within 14 days; the invite is used up when they do. Send them the address yourself: PocketPress doesn't email invitations yet.
+3. Anyone else is turned away, on every way in: the emailed link, creating a password account, and Google/Apple. With email configured it says nothing either way (and sends nothing) so it can't be used to find out who has an account; in test mode it says so plainly.
 4. Cancel an invite any time before it's used. Re-inviting an email renews its invite.
 
 `SIGNUPS=closed` stops new accounts altogether (invites don't help); existing accounts and admins still sign in. `SIGN_IN_ALLOWLIST` still applies on top of all of this, for tests that need to lock a deployment to a few emails.
@@ -78,16 +79,30 @@ Without `DATABASE_URL` the server keeps drafts **in memory**. This is for testin
 - Each device keeps its own copy of drafts and inbox fragments in the browser and re-uploads them when it finds the server has lost them. That copy is per browser, so don't rely on it either.
 - Run a single instance: two instances would each have their own memory.
 
-## Accounts: sign-in links without email
+## Accounts and email
 
-Every account starts from a one-time link; people can then add a password or a passkey, or use Google or Apple. No email service is wired up yet (proposal: [`adr/0003-email.md`](adr/0003-email.md)), so for now, with or without a database:
+Every account starts from a one-time link; people can then add a password or a passkey, or use Google or Apple.
 
-- The server logs each link, and the sign-in screen shows it with a warning instead of emailing it.
-- That means **anyone who can reach the server can sign in as any email address.** On a deployment other people can reach, set `SIGN_IN_ALLOWLIST` to your own email.
 - Without `DATABASE_URL`, accounts and sessions are in memory too: a restart signs everyone out. Drafts on each phone are kept and re-upload after signing back in with the same email.
 - Link requests are rate-limited per 15 minutes: 5 per email from one address, 15 per email overall, 20 per address and 3,000 for the server. Links last 15 minutes and work once. Sessions last 30 days in an httpOnly, SameSite=Lax cookie.
 
-An email provider (Postmark or SES) plugs in behind the `Mailer` service in `apps/api/src/Mailer.ts`; once one is configured, links are only emailed.
+### Without email (test mode)
+
+With `POSTMARK_TOKEN` and `MAIL_FROM` unset:
+
+- The server logs each link, and the sign-in screen shows it with a warning instead of emailing it.
+- That means **anyone who can reach the server can sign in as any email address.** On a deployment other people can reach, set `SIGN_IN_ALLOWLIST` to your own email.
+
+### Email through Postmark
+
+1. In Postmark, verify the sending domain (add its DKIM and Return-Path records, and a DMARC record). Use a subdomain kept for account mail only, so complaints about other mail can't stop people signing in. Get the account approved: until then it only delivers to addresses on the sender's own domain.
+2. Set `POSTMARK_TOKEN` (a *server* API token, kept in the host's secret store), `MAIL_FROM` (an address on that domain) and `PUBLIC_URL`.
+
+With them set, sign-in and set/reset-password links are only emailed, never shown or logged, and dev tools stay off. Link and open tracking are turned off on every message. Mail goes to the server's `outbound` stream.
+
+- **At startup** the server sends one message to Postmark's discard address (`test@blackhole.postmarkapp.com`; it counts towards the monthly allowance). If Postmark refuses the token or the sender, the server doesn't start. If Postmark can't be reached, is rate limiting, or the account is still pending, it logs an error and starts.
+- **If a send fails**, the person sees the same "Check your email" screen, so failures don't reveal who has an account. The server logs `Sending a sign-in email failed` with Postmark's status and error code and how many failed in the last hour. Watch for it: nothing else reports it yet. It isn't retried; the person asks for another link.
+- Invitations, account notices and bounce handling aren't built yet.
 
 ## Sign in with Google or Apple
 
@@ -119,7 +134,7 @@ Assistants connect at `/mcp` with an access token made in the app; see [`mcp.md`
 
 ## Secrets
 
-Keep host credentials and deploy tokens in your host or CI secret store, never in the repo. Runtime secrets (`DATABASE_URL`, later email and AI provider keys) go in as host secrets or environment variables, not into the image.
+Keep host credentials and deploy tokens in your host or CI secret store, never in the repo. Runtime secrets (`DATABASE_URL`, `POSTMARK_TOKEN`, later AI provider keys) go in as host secrets or environment variables, not into the image.
 
 ## Running a public instance
 

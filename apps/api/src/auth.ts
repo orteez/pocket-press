@@ -113,7 +113,7 @@ export const AuthHandlers = HttpApiBuilder.group(
       const token = asked.value
       const request = yield* HttpServerRequest.HttpServerRequest
       const url = `${originOf(request, publicUrl)}/?signin=${encodeURIComponent(token)}${password === undefined ? "" : "&password=1"}`
-      yield* mailer.sendSignInLink(email, url)
+      yield* mailer.sendSignInLink(email, url, { setsPassword: password !== undefined })
       return mailer.kind === "log" ? { devLink: url } : {}
     })
 
