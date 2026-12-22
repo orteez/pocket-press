@@ -26,7 +26,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | CSS still over budget |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
-| AI writing help | AI writing help and account email (2026-12-22) | Decided in part, not built |
+| AI writing help | AI writing help and account email; AI gateway and Editor's read (both 2026-12-22) | Editor's read built; quota and ceiling are placeholders |
 | Account email | AI writing help and account email (2026-12-22), then Postmark mailer (2026-12-22) | Links are sent; invitations, notices, bounces not built |
 | AI quota and price, images, custom domains, email, subscribers, billing, native apps, MCP OAuth, Markdown import | Not decided or built. Proposals: [`adr/`](adr/README.md); also README §12 and §13 | Open |
 
@@ -360,3 +360,17 @@ The editor turned an `image` block into a paragraph and dropped its `attrs`, so 
 - **Startup test-send** to Postmark's discard address, which checks the token and the sender without mailing a person. A refused token or sender stops the server; an outage, rate limit or pending account only logs, so a Postmark outage can't stop the app (passkeys, passwords and Google/Apple still work).
 - **Failures are counted in memory** and reported in the log line only. Showing admins, and telling people on the sign-in page that email is failing, are left for later, as are invitations, account notices and the bounce webhook.
 - Failure logs carry Postmark's status and error code, never its message, the link or the recipient.
+
+## 2026-12-22: AI gateway and Editor's read
+
+Step 1 of [`adr/0002`](adr/0002-ai-gateway.md) and the first feature of [`adr/0001`](adr/0001-ai-writing-help.md). `POST /api/ai/read` returns up to five notes; it never writes a post.
+
+- **`Ai` in `apps/api`**, not `packages/ai`: Claude through `@anthropic-ai/sdk` (a new dependency of the API only), a fake, or off. `claude-opus-5-6`, effort medium, structured output checked against the same Effect Schema that describes it. `stop_reason` is read first; only `end_turn` is read further.
+- **Placeholders, not choices:** 5 reads a month (2 for accounts under 14 days) and $5 a month for the server (`AI_READS_PER_MONTH`, `AI_NEW_ACCOUNT_READS_PER_MONTH`, `AI_MONTHLY_BUDGET_USD`). The owner has not chosen them.
+- **The ledger** is one row per request (cost in micro-dollars, whether it counts) in `ai_calls`. A request reserves its worst case before calling, under one lock, so parallel requests pass neither the quota nor the ceiling. Deleting an account removes its id from the rows and keeps the cost; a new account on the same email starts a fresh quota, and the ceiling is what bounds that.
+- **What counts:** an answered read, and one the writer cancelled (it may be billed). A provider failure, refusal or unusable answer gives the read back; refusals and unusable answers still count toward the ceiling, and 20 tries an hour per account bound them.
+- **Notes are checked in code:** the block exists, the quote is in it word for word, and a note holding a passage of four or more quoted words that aren't in the post is dropped as suggested wording. If the model sent notes and none survive, that is a failure, not "nothing to flag".
+- **Permission** is asked once and kept on the server, which refuses the read without it. Switching AI off takes it back.
+- **Time:** this path alone gets 170 s on the server and 180 s in the app, with two attempts of at most 75 s at the provider. The app's AI call doesn't take one of its four request slots. A client that disconnects now cancels the call (the security middleware had to be made interruptible for this path).
+- **Device:** notes are in `localStorage` under the account's prefix, removed with the post or at sign-out. They aren't synced or exported.
+- **Left out:** streaming; our own answer cache and prompt caching (step 2); a server-side refusal fallback to another model (a refusal says the AI wouldn't help, as the ADR has it); measuring real posts, since no paid call was made, so ADR 0002's cost tables are still estimates.

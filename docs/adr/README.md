@@ -5,7 +5,7 @@ One file per part of PocketPress that isn't built yet: what the code already giv
 | # | Topic | Build step (README §12) | Status | Waiting on the owner for |
 |---|---|---|---|---|
 | [0001](0001-ai-writing-help.md) | How AI helps someone write | 5 | Accepted | Nothing |
-| [0002](0002-ai-gateway.md) | AI gateway: models, cost, privacy | 5 | Accepted in part | Free quota, spending ceiling, new settings |
+| [0002](0002-ai-gateway.md) | AI gateway: models, cost, privacy | 5 | Accepted in part | Free quota, spending ceiling (step 1 built with placeholders) |
 | [0003](0003-email.md) | Sending account email | Before inviting anyone | Accepted in part | Sending domain, a Postmark account |
 | [0004](0004-images.md) | Images | 4 (left over) | Proposed | Storage account, size quota |
 | [0005](0005-custom-domains.md) | Custom domains | 6 | Proposed | Platform domain, Cloudflare account |

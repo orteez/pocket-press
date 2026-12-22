@@ -28,6 +28,9 @@ const SYNC_OR_EXPORT = /^\/api\/posts\/[^/]+\/sync$|^\/api\/account\/export$|^\/
 const MAX_IN_FLIGHT = Number(process.env.MAX_IN_FLIGHT) || 400
 /** A request that hasn't finished by now is abandoned. */
 const REQUEST_TIMEOUT = "45 seconds"
+/** A model reads and thinks for longer than that: two attempts at the provider fit in this (see Ai.ts). The writer app waits a little longer still. */
+const AI_REQUEST_TIMEOUT = "170 seconds"
+const AI_PATH = /^\/api\/ai\/read$/
 /** A request body must arrive within this long (an 8 MiB sync at 1 Mbit/s takes about a minute). */
 const BODY_TIMEOUT = "90 seconds"
 // Syncs, exports and assistant calls parse and re-encode whole documents, which blocks the event loop for
@@ -94,8 +97,11 @@ export const SecurityMiddleware = HttpRouter.middleware(
         const client = request.headers["cookie"] ?? request.headers["authorization"] ?? Option.getOrElse(request.remoteAddress, () => "?")
         const limited = maxBody(httpEffect)
         const gated = SYNC_OR_EXPORT.test(path) ? heavyPerClient(client, heavy.run(limited)) : limited
-        const response = yield* gated.pipe(
-          Effect.timeoutOrElse({ duration: REQUEST_TIMEOUT, orElse: () => Effect.succeed(busyResponse(new Overloaded("That took too long", 5))) }),
+        const ai = AI_PATH.test(path)
+        const timed = gated.pipe(Effect.timeoutOrElse({ duration: ai ? AI_REQUEST_TIMEOUT : REQUEST_TIMEOUT, orElse: () => Effect.succeed(busyResponse(new Overloaded("That took too long", 5))) }))
+        // A client that goes away must stop an AI call at once, or we pay for an answer nobody sees. (This
+        // middleware runs uninterruptibly, which would hold the disconnect back until the answer arrived.)
+        const response = yield* (ai ? Effect.interruptible(timed) : timed).pipe(
           Effect.catchDefect((d) => (d instanceof Overloaded ? Effect.succeed(busyResponse(d)) : Effect.die(d))),
           Effect.ensuring(Effect.sync(() => { inFlight-- }))
         )

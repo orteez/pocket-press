@@ -243,7 +243,7 @@ export const App = () => {
       <ErrorBoundary resetKey={JSON.stringify(route)} onBack={toList}>
       <Suspense fallback={<div className="app" />}>
       {route.kind === "post" ? (
-        <EditorScreen key={route.postId} postId={route.postId} onBack={toList} />
+        <EditorScreen ai={ai} key={route.postId} postId={route.postId} onBack={toList} />
       ) : route.kind === "settings" || (route.kind === "assistants" && !ai) ? (
         <SettingsScreen ai={ai} onAi={setAi} onBack={toList} />
       ) : route.kind === "invites" ? (

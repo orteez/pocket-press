@@ -108,6 +108,13 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   `
   create table first_publishes (user_id text not null, at text not null);
   create index first_publishes_user on first_publishes (user_id, at);
+  `,
+  `
+  create table ai_consents (user_id text primary key, allowed_at text not null);
+  create table ai_calls (
+    call_id text primary key, user_id text, month text not null, micro_usd bigint not null, counted boolean not null
+  );
+  create index ai_calls_month on ai_calls (month, user_id);
   `
 ]
 

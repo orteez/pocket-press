@@ -30,7 +30,7 @@ Deploy: the root `Dockerfile` builds one image that runs the API and serves the 
 
 License: [MIT](LICENSE).
 
-Current status: **build steps 1 to 4 are done, except images**, with Postgres storage when `DATABASE_URL` is set. Full export (step 6) and passkeys are done too. Next is step 5, the AI sidecar; email is needed before inviting anyone. [`docs/adr/`](docs/adr/README.md) has a proposal for each part that isn't built, with the questions the owner needs to answer. See [`docs/decisions.md`](docs/decisions.md) for choices made so far, [`docs/deploying.md`](docs/deploying.md#blogs) for how blogs are addressed and cached, and [`docs/spike.md`](docs/spike.md) for trying the editor on a phone.
+Current status: **build steps 1 to 4 are done, except images**, with Postgres storage when `DATABASE_URL` is set. Full export (step 6) and passkeys are done too. Step 5, AI help, has its first piece: **Editor's read**, notes about a post, on when the server has an Anthropic key. Wording suggestions are next; email is needed before inviting anyone. [`docs/adr/`](docs/adr/README.md) has a proposal for each part that isn't built, with the questions the owner needs to answer. See [`docs/decisions.md`](docs/decisions.md) for choices made so far, [`docs/deploying.md`](docs/deploying.md#blogs) for how blogs are addressed and cached, and [`docs/spike.md`](docs/spike.md) for trying the editor on a phone.
 
 ---
 

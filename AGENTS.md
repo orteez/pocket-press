@@ -71,8 +71,8 @@ docker stop pp-test
 Each rule names what enforces it. **Rules marked _unenforced_ are checked only in review, so be extra careful.**
 
 - **Only the writer replaces the writer's text.** AI and MCP writes add variants. A late result whose `rev` is
-  stale is flagged or dropped, never applied. *(MCP: `apps/api/test/mcp.test.ts`. AI sidecar: unenforced, not
-  built yet.)*
+  stale is flagged or dropped, never applied. *(MCP: `apps/api/test/mcp.test.ts`. Editor's read only returns notes: `e2e/ai.spec.ts`. AI that
+  suggests wording: unenforced, not built yet.)*
 - **Max 5 variants per block** (`MAX_VARIANTS`). Incoming writer text is never dropped. At the cap, evict the
   oldest non-active AI variant first, then the oldest non-active one. *(Schema check + sync tests.)*
 - **Sync is per block and idempotent.** Conflicts go through `applyBlockOp`. Both sides' text survives as
@@ -91,6 +91,9 @@ Each rule names what enforces it. **Rules marked _unenforced_ are checked only i
 - **Security**: sign-in tokens and sessions are stored hashed. Session cookies are httpOnly and SameSite=Lax. A new
   public endpoint needs a rate limit and an abuse test. Public blog pages send a strict CSP and no JS.
   *(CSP: `http.test.ts`, `publishing.test.ts`. Limits: `abuse-*.test.ts`. The rest is unenforced.)*
+- **AI calls cost money.** Tests use a fake or an injected `fetch`, never a real key. The fake (`AI_FAKE=1`) works
+  only in test mode, and `e2e/server.ts` drops inherited `ANTHROPIC_*` variables. Post text is never logged.
+  *(`apps/api/test/ai.test.ts`.)*
 - **Dev tools (`DEV_TOOLS=1`) skip invites and rate limits.** They must stay off whenever email or Postgres is
   configured, and `/api/dev/*` answers 404 when they're off. Never weaken that check.
 

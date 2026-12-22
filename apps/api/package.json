@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
     "@effect/platform-node": "^4.2.1",
     "@pocketpress/renderer": "workspace:*",
     "@pocketpress/schema": "workspace:*",

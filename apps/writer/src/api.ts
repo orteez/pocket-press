@@ -1,6 +1,6 @@
 import {
   PocketPressApi, type AccessToken, type AccountExport, type AdminUser, type AuditEntry, type ReportView, type Blog, type BlogSettings, type Invite, type Publication, type PublishRequest, type Settings, type Series, type SeriesSettings, type Fragment, type FragmentPayload, type NewAccessToken, type PostDraft, type PostSummary, type ServerStatus, type SeedResult, type SignInLinkSent, type SyncRequest,
-  type SyncResponse, type User
+  type SyncResponse, type User, type AiAccount, type ReadRequest, type ReadResponse
 } from "@pocketpress/schema"
 import { Effect, flow, Predicate } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
@@ -40,6 +40,29 @@ export const run = async <A>(f: (c: Effect.Success<typeof client>) => Effect.Eff
     )
   } finally {
     release()
+  }
+}
+
+/**
+ * A request to the AI. It takes a minute or more, so it doesn't hold one of the slots above (a sync
+ * must never wait behind it), waits longer than the server does, and aborting `signal` cancels it.
+ */
+const AI_TIMEOUT_MS = 180_000
+const runAi = <A>(f: (c: Effect.Success<typeof client>) => Effect.Effect<A, unknown>, signal: AbortSignal): Promise<A> =>
+  Effect.runPromise(
+    Effect.flatMap(client, f).pipe(
+      Effect.tapError((e) =>
+        Predicate.isTagged(e, "Unauthorized") ? Effect.sync(() => window.dispatchEvent(new Event(SIGNED_OUT_EVENT))) : Effect.void
+      ),
+      Effect.timeoutOrElse({ duration: AI_TIMEOUT_MS, orElse: () => Effect.fail(new Error("The server took too long to answer.")) })
+    ),
+    { signal }
+  )
+
+/** Why the AI didn't answer, in words for the writer. */
+export class AiProblem extends Error {
+  constructor(message: string, readonly retry: boolean = false, readonly needsPermission: boolean = false) {
+    super(message)
   }
 }
 
@@ -176,6 +199,27 @@ export const api = {
     ),
   /** Local testing only: add the sample posts to this account. */
   seedSamplePosts: (): Promise<SeedResult> => run((c) => c.dev.seed()),
+
+  aiAccount: (): Promise<AiAccount> => run((c) => c.ai.account()),
+  /** The writer agrees to their text going to the AI provider. */
+  aiAllow: (): Promise<void> => run((c) => c.ai.allow()),
+  aiRead: (payload: ReadRequest, signal: AbortSignal): Promise<ReadResponse> => {
+    const say = (retry: boolean) => (e: { message: string }) => Effect.fail(new AiProblem(e.message, retry))
+    return runAi((c) =>
+      c.ai.read({ payload }).pipe(
+        Effect.catchTags({
+          AiNotAllowed: (e) => Effect.fail(new AiProblem(e.message, false, true)),
+          AiFailed: say(true),
+          SlowDown: say(true),
+          AiOff: say(false),
+          AiQuotaUsed: say(false),
+          AiResting: say(false),
+          AiRefused: say(false),
+          AiTooLong: say(false),
+          AiNothingToRead: say(false)
+        })
+      ), signal)
+  },
 
   listPosts: (): Promise<ReadonlyArray<PostSummary>> => run((c) => c.posts.list()),
   removePost: (postId: string): Promise<void> => run((c) => c.posts.remove({ params: { postId } })),
