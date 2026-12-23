@@ -159,3 +159,9 @@ export const confirmSheet = async (page: Page, answer: string | "Cancel") => {
   await sheet.getByRole("button", { name: answer, exact: true }).click()
   await expect(page.locator(".confirm-actions")).toBeHidden()
 }
+
+/** A block's versions sheet, by way of the toolbar: there whichever mark the writer chose. */
+export const openVersions = async (page: Page, blockId: string) => {
+  await block(page, blockId).locator(".pp-content").tap()
+  await page.getByRole("button", { name: "Versions", exact: true }).tap()
+}

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { ErrorBoundary } from "./ErrorBoundary.tsx"
 import { ImageSheet } from "./ImageSheet.tsx"
+import { versionMark } from "./versionMark.ts"
 import { lsGet } from "./safeStorage.ts"
 import { AltPopover } from "./AltPopover.tsx"
 import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
@@ -143,6 +144,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
   /** Edits not yet written to the store. */
   const dirty = useRef(false)
   const frameRef = useRef<HTMLDivElement>(null)
+  const [mark] = useState(versionMark)
   const keyboardUp = useViewportFrame(frameRef)
   const close = useCallback(() => setSheet({ kind: "none" }), [])
   const closeAlt = useCallback(() => setAltId(null), [])
@@ -325,8 +327,8 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
         ),
         blockId: (block?.attrs.blockId ?? null) as string | null,
         variantCount: variants?.length ?? 1,
-        canUndo: e.can().undo(),
-        canRedo: e.can().redo(),
+        canMoveUp: e.can().moveBlock(-1),
+        canMoveDown: e.can().moveBlock(1),
         link: e.isActive("link")
       }
     }
@@ -500,7 +502,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
                 }
               }} />
             <TagsField tags={tags} onChange={changeTags} />
-            <EditorContent editor={editor} className="pp-editor" />
+            <EditorContent editor={editor} className="pp-editor" data-version-mark={mark} />
             <p className="word-count" aria-live="off">{words === 1 ? "1 word" : `${words} words`}</p>
             {aiHelp && (
               <button type="button" className="read-btn" onClick={() => openSheet({ kind: "read", blocks: docToBlocks(editor.state.doc) })}>Editor's read</button>
@@ -557,11 +559,11 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
             <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="7.5" y="3.5" width="13" height="13" rx="3" /><path d="M4.5 8v9a3 3 0 0 0 3 3h9" /></svg>
             {ui.variantCount > 1 && <span className="toolbar-badge" aria-hidden="true">{ui.variantCount}</span>}
           </button>
-          <button type="button" disabled={!ui.canUndo} onClick={() => editor.chain().focus().undo().run()} aria-label="Undo" title="Undo">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+          <button type="button" disabled={!ui.canMoveUp} onClick={() => { editor.chain().focus(undefined, { scrollIntoView: false }).moveBlock(-1).run(); tick() }} aria-label="Move block up" title="Move block up">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg>
           </button>
-          <button type="button" disabled={!ui.canRedo} onClick={() => editor.chain().focus().redo().run()} aria-label="Redo" title="Redo">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+          <button type="button" disabled={!ui.canMoveDown} onClick={() => { editor.chain().focus(undefined, { scrollIntoView: false }).moveBlock(1).run(); tick() }} aria-label="Move block down" title="Move block down">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5.5 12.5 12 19l6.5-6.5" /></svg>
           </button>
         </nav>
       )}

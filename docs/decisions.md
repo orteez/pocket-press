@@ -10,8 +10,8 @@ Short records of choices made while building, newest last. Open questions for th
 |---|---|---|
 | Packages, TypeScript, Effect 4 | Toolchain; Backend runtime is Node | Current |
 | Blocks, variants, conflict rule | Data model additions | Current |
-| Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22) | Current |
-| Versions UI | Quieter versions; Editor UX pass; Undo for deleted versions (2026-12-22) | Current |
+| Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22); Move block buttons (2026-12-22) | Current |
+| Versions UI | Quieter versions (its margin dots replaced by Choosing how versions are marked, 2026-12-22); Editor UX pass; Undo for deleted versions | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
 | Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22); Images (2026-12-22) | Current |
 | Images: storage, upload, limits | Images (2026-12-22) | Built; no R2 account yet, and no export or cleanup |
@@ -141,7 +141,7 @@ Short records of choices made while building, newest last. Open questions for th
 - Tags are added under the title (Enter or a comma adds one; leaving the field keeps what was typed) and shown in the posts list, which can be filtered by tag. Published posts link to tag pages on the blog.
 
 ## 2026-12-13: Quieter versions
-- AI and other versions no longer tint the block or add a row under it. A block with versions shows a thin pager of dots in the left margin (violet for AI, the current one solid); tapping it opens the list of versions. Swiping the block still flips between them.
+- _Superseded in part by "Choosing how versions are marked"._ AI and other versions no longer tint the block or add a row under it. A block with versions shows a thin pager of dots in the left margin (violet for AI, the current one solid); tapping it opens the list of versions. Swiping the block still flips between them.
 - The arrows and the source label ("AI · punchier") sit in a small pill under the block that shows only while the caret is in it, while swiping, on hover (mouse), and always for a conflict that needs a choice.
 - Alternative phrases are underlined with a faint dotted line; the tint appears only inside the block being edited.
 - Swipes change the text at release (no waiting for an exit animation).
@@ -557,3 +557,15 @@ Choices made while building:
 With a phone's keyboard up, the `/` menu opened upward past the top of the screen, so its first commands couldn't be reached. It now opens on the side of the caret that holds it, takes two columns when one doesn't fit, and scrolls when neither does.
 
 It may cover the top bar while open. Staying below the bar would leave about two rows on an iPhone, and the menu closes as soon as a command is picked or the `/` is deleted.
+
+## 2026-12-22: Move block buttons replace Undo and Redo in the toolbar
+
+The owner asked for block up and down buttons in place of Undo and Redo. The toolbar has no room for all four. Undo is still the keyboard shortcut, and on a phone the system's own gesture (shake, or a three-finger swipe on iOS), which hasn't been tried on a device.
+
+The neighbouring block is what moves in the document, so the caret's block isn't rebuilt under an open keyboard.
+
+## 2026-12-22: Choosing how versions are marked
+
+The owner disliked the margin dots and pill as the default mark, liked four alternatives, and picked a count after the text. Settings now offers that (the default), an edge line, segments under the block, or nothing. It's kept per device, like haptics. The margin dots are no longer offered, which replaces that part of _Quieter versions_.
+
+In every mark but "nothing", the pill still shows under the block the caret is in. "Nothing" keeps it for a conflict only. The count is drawn by CSS, so typing never has to move an element, and it opens the versions only when the caret is in another block.

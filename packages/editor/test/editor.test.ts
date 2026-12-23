@@ -109,6 +109,45 @@ describe("variant blocks", () => {
   })
 })
 
+describe("moving blocks", () => {
+  const order = (e: Editor) => docToBlocks(e.state.doc).map((b) => b.id)
+
+  it("moves the block with the caret past its neighbour, caret and revs unchanged", () => {
+    const e = make()
+    const before = docToBlocks(e.state.doc)
+    e.commands.setTextSelection(posOf(e, "b2") + 2)
+    expect(e.commands.moveBlock(-1)).toBe(true)
+    expect(order(e).slice(0, 2)).toEqual(["b2", "b1"])
+    expect(e.state.selection.from).toBe(posOf(e, "b2") + 2)
+    expect(e.commands.moveBlock(1)).toBe(true)
+    expect(docToBlocks(e.state.doc)).toEqual(before)
+    expect(e.state.selection.from).toBe(posOf(e, "b2") + 2)
+  })
+
+  it("stops at either end of the post", () => {
+    const e = make()
+    const ids = order(e)
+    e.commands.setTextSelection(posOf(e, ids[0]!) + 1)
+    expect(e.commands.moveBlock(-1)).toBe(false)
+    e.commands.setTextSelection(posOf(e, ids.at(-1)!) + 1)
+    expect(e.commands.moveBlock(1)).toBe(false)
+    expect(order(e)).toEqual(ids)
+  })
+
+  it("moves a selected divider, which stays selected", () => {
+    const e = make()
+    e.commands.insertContentAt(posOf(e, "b2"), { type: "horizontalRule" })
+    const [first, rule, second] = order(e)
+    e.commands.setNodeSelection(posOf(e, rule!))
+    expect(e.commands.moveBlock(1)).toBe(true)
+    expect(order(e).slice(0, 3)).toEqual([first, second, rule])
+    expect(e.state.selection.from).toBe(posOf(e, rule!))
+    expect(e.commands.moveBlock(-1)).toBe(true)
+    expect(order(e).slice(0, 3)).toEqual([first, rule, second])
+    expect(e.state.selection.from).toBe(posOf(e, rule!))
+  })
+})
+
 describe("alt mark", () => {
   it("chooses, adds and removes inline options", () => {
     const e = make()

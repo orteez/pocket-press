@@ -1,4 +1,4 @@
-import { apiAs, block, blockText, expect, openList, openPost, swipe, test, typeAtEnd } from "./fixtures.ts"
+import { apiAs, block, blockText, expect, openList, openPost, swipe, test, typeAtEnd, openVersions } from "./fixtures.ts"
 
 
 const openDemo = async (device: () => Promise<import("@playwright/test").Page>) => {
@@ -47,7 +47,7 @@ test("tapping a dotted phrase opens an inline popover and picks an alternative",
 test("picking a version resolves a sync conflict", async ({ device }) => {
   const page = await openDemo(device)
   await expect(block(page, "b_conflict")).toHaveClass(/pp-conflict/)
-  await block(page, "b_conflict").locator(".pp-pager").tap()
+  await openVersions(page, "b_conflict")
   await page.locator(".sheet-root.is-open .variant-pick").nth(1).tap()
   await expect(block(page, "b_conflict")).not.toHaveClass(/pp-conflict/)
   expect(await blockText(page, "b_conflict")).toBe("And this version on my phone, at the same time.")
@@ -146,7 +146,7 @@ test("preview switches between themes", async ({ device, allowErrors }) => {
 
 test("the versions sheet updates as soon as a version is deleted", async ({ device }) => {
   const page = await openDemo(device)
-  await block(page, "b_intro").locator(".pp-pager").tap()
+  await openVersions(page, "b_intro")
   const sheet = page.locator(".sheet-root.is-open")
   const picks = sheet.locator(".variant-pick")
   const before = await picks.count()
@@ -241,10 +241,35 @@ test("Redo brings back what Undo took away", async ({ device }) => {
   await newBlock(page)
   await page.keyboard.type("temporary")
   const fresh = page.locator(".pp-block", { hasText: "temporary" })
-  await page.getByRole("button", { name: "Undo" }).tap()
+  await page.keyboard.press("ControlOrMeta+z")
   await expect(page.locator(".pp-block", { hasText: "temporary" })).toHaveCount(0)
-  await page.getByRole("button", { name: "Redo" }).tap()
+  await page.keyboard.press("ControlOrMeta+Shift+z")
   await expect(fresh).toHaveCount(1)
+})
+
+test("the arrow buttons move the block being written, and the server gets the new order", async ({ device, server }) => {
+  const page = await openDemo(device)
+  const api = apiAs(server, page)
+  const ids = () => page.locator(".pp-block").evaluateAll((els) => els.map((el) => el.getAttribute("data-block-id")!))
+  await block(page, "b_intro").locator(".pp-content").tap()
+  const before = await ids()
+  const at = before.indexOf("b_intro")
+  const moved = [...before]
+  moved.splice(at, 2, before[at + 1]!, "b_intro")
+
+  const down = page.getByRole("button", { name: "Move block down" })
+  await down.tap()
+  await expect.poll(ids).toEqual(moved)
+  // The caret stayed in the block that moved, so typing carries on there.
+  await page.keyboard.press("End")
+  await page.keyboard.type(" Still here.")
+  await expect(block(page, "b_intro").locator(".pp-content")).toContainText("Still here.")
+
+  const [post] = (await api<Array<{ postId: string }>>("/posts")).body
+  await expect.poll(async () => (await api<{ blocks: Array<{ id: string }> }>(`/posts/${post!.postId}`)).body.blocks.map((b) => b.id).filter((id) => moved.includes(id))).toEqual(moved)
+
+  await page.getByRole("button", { name: "Move block up" }).tap()
+  await expect.poll(ids).toEqual(before)
 })
 
 test("the word count follows the text", async ({ device }) => {
@@ -258,7 +283,7 @@ test("the word count follows the text", async ({ device }) => {
 
 test("a sheet takes focus, keeps Tab inside, and gives focus back on Escape", async ({ device }) => {
   const page = await openDemo(device)
-  await block(page, "b_intro").locator(".pp-pager").tap()
+  await openVersions(page, "b_intro")
   const sheet = page.locator(".sheet-root.is-open .sheet")
   await expect(sheet).toBeFocused()
   for (let i = 0; i < 12; i++) {
@@ -342,7 +367,7 @@ test("the variant pill sits inside its own block and never overlaps the next par
 
 test("the versions sheet highlights word-level changes against the active version", async ({ device }) => {
   const page = await openDemo(device)
-  await block(page, "b_intro").locator(".pp-pager").tap()
+  await openVersions(page, "b_intro")
   const sheet = page.locator(".sheet-root.is-open")
   await expect(sheet.locator("ins.diff-add").first()).toBeVisible()
   await expect(sheet.locator("del.diff-del").first()).toBeVisible()
@@ -363,7 +388,7 @@ test("ArrowUp from the first block moves focus to the title", async ({ device })
 
 test("deleting a version offers Undo, which puts it back in place", async ({ device }) => {
   const page = await openDemo(device)
-  await block(page, "b_intro").locator(".pp-pager").tap()
+  await openVersions(page, "b_intro")
   const sheet = page.locator(".sheet-root.is-open")
   const tags = sheet.locator(".variant-tag")
   await expect(tags).toHaveText(["Original", "Mine 2", "AI · tighten"])
@@ -379,7 +404,7 @@ test("deleting a version offers Undo, which puts it back in place", async ({ dev
 
 test("Undo of the version in use brings its text back, even after the sheet closed", async ({ device }) => {
   const page = await openDemo(device)
-  await block(page, "b_intro").locator(".pp-pager").tap()
+  await openVersions(page, "b_intro")
   const sheet = page.locator(".sheet-root.is-open")
   await sheet.getByRole("button", { name: "Delete version: Original" }).tap()
   await expect.poll(() => blockText(page, "b_intro")).toMatch(/^For years my mornings/)
@@ -388,4 +413,51 @@ test("Undo of the version in use brings its text back, even after the sheet clos
   await page.locator(".undo-bar").getByRole("button", { name: "Undo" }).tap()
   await expect.poll(() => blockText(page, "b_intro")).toMatch(/^I used to treat mornings/)
   await expect(block(page, "b_intro").locator(".pp-label-text")).toHaveText("Original")
+})
+
+test("a block with versions shows a count after its text, and tapping it opens them", async ({ device }) => {
+  const page = await openDemo(device)
+  const intro = block(page, "b_intro")
+  await expect(intro.locator(".pp-pager")).toBeHidden()
+  const count = () => intro.locator(".pp-content").evaluate((el) => getComputedStyle(el, "::after").content)
+  await expect.poll(count).toMatch(/^"1\/\d"$/)
+  await intro.scrollIntoViewIfNeeded()
+  const spot = await intro.locator(".pp-content").evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const last = [...range.getClientRects()].at(-1)!
+    return { x: last.right + 20, y: last.top + last.height / 2 }
+  })
+  await page.touchscreen.tap(spot.x, spot.y)
+  await expect(page.locator(".sheet-root.is-open .variant-pick").first()).toBeVisible()
+})
+
+test("Settings chooses how versions are marked, and the choice stays", async ({ device }) => {
+  const page = await device()
+  await openList(page)
+  const choose = async (title: RegExp) => {
+    await page.locator(".account-email").click()
+    await page.getByRole("button", { name: /^Settings/ }).click()
+    await page.getByRole("radio", { name: title }).check()
+    await page.reload()
+    await expect(page.getByRole("radio", { name: title })).toBeChecked()
+    await page.goto(new URL("/", page.url()).href)
+    await openPost(page, "Welcome to PocketPress")
+  }
+  const intro = block(page, "b_intro")
+
+  await choose(/^Edge line/)
+  await expect(intro.locator(".pp-pager")).toBeVisible()
+  await expect(intro.locator(".pp-dot").first()).toBeHidden()
+  await page.getByRole("button", { name: /Posts/ }).click()
+
+  await choose(/^Segments/)
+  await expect(intro.locator(".pp-dot").first()).toBeVisible()
+  await page.getByRole("button", { name: /Posts/ }).click()
+
+  await choose(/^Nothing/)
+  await intro.locator(".pp-content").tap()
+  await expect(intro.locator(".pp-pager")).toBeHidden()
+  await expect(intro.locator(".pp-pill")).toBeHidden()
+  await expect(page.locator(".toolbar-badge")).toBeVisible()
 })

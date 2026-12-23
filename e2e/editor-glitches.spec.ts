@@ -1,4 +1,4 @@
-import { block, expect, openList, openPost, test } from "./fixtures.ts"
+import { block, expect, openList, openPost, test, openVersions } from "./fixtures.ts"
 
 /** Pretend a keyboard of `height` px is up, as iOS reports it. */
 const raiseKeyboard = async (page: import("@playwright/test").Page, height = 300) => {
@@ -17,7 +17,7 @@ test("a sheet opened while the keyboard is up sits above the keyboard, not behin
   await openPost(page, "Welcome")
   const visibleBottom = await raiseKeyboard(page)
   await page.locator(".pp-editor .ProseMirror").tap()
-  await block(page, "b_intro").locator(".pp-pager").tap()
+  await openVersions(page, "b_intro")
   const sheet = page.locator(".sheet-root.is-open .sheet")
   await expect(sheet).toBeVisible()
   await page.waitForTimeout(400)
@@ -68,7 +68,7 @@ test("a sheet keeps its content while it slides away", async ({ device }) => {
   const page = await device()
   await openList(page)
   await openPost(page, "Welcome")
-  await block(page, "b_intro").locator(".pp-pager").tap()
+  await openVersions(page, "b_intro")
   const sheet = page.locator(".sheet", { has: page.locator(".variant-sheet, .sheet-body[inert]") })
   await expect(sheet.locator(".variant-pick").first()).toBeVisible()
   await page.waitForTimeout(400)
