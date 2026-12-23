@@ -1,6 +1,6 @@
 import { Node, type NodeViewRendererProps } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state"
+import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView, type NodeView, type ViewMutationRecord } from "@tiptap/pm/view"
 import { MAX_VARIANTS, plainText, type AiMode, type TextRun, type Variant } from "@pocketpress/schema"
 import { nodeToRuns, runsToContent, type TextBlockType, type VariantBlockAttrs } from "./convert.ts"
@@ -24,6 +24,8 @@ export interface VariantBlockOptions {
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
     variantBlock: {
+      /** Swap the block with the caret (or the blocks selected) with the one above (-1) or below (1). */
+      moveBlock: (step: 1 | -1) => ReturnType
       cycleVariant: (step: 1 | -1, pos?: number) => ReturnType
       setActiveVariant: (variantId: string, pos?: number) => ReturnType
       /** Add a variant (default: a copy of the current text, so the writer can edit it) and switch to it. */
@@ -141,6 +143,26 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
 
   addCommands() {
     return {
+      // The neighbour is what moves, over to the other side: the caret's own block is never
+      // rebuilt, so a phone's keyboard carries on where it was.
+      moveBlock: (step) => ({ tr, dispatch }) => {
+        const { doc, selection } = tr
+        const first = selection.$from.index(0)
+        // A selected picture or divider is one block, though the selection ends after it.
+        const last = selection instanceof NodeSelection ? first : selection.$to.index(0)
+        const other = step < 0 ? first - 1 : last + 1
+        if (other < 0 || other >= doc.childCount) return false
+        if (dispatch) {
+          const starts: Array<number> = []
+          doc.forEach((_, offset) => starts.push(offset))
+          const node = doc.child(other)
+          const from = starts[other]!
+          // Where the selected blocks begin, or where they end once the one above is gone.
+          const to = step < 0 ? (starts[last + 1] ?? doc.content.size) - node.nodeSize : starts[first]!
+          tr.delete(from, from + node.nodeSize).insert(to, node).scrollIntoView()
+        }
+        return true
+      },
       cycleVariant: (step, pos) => ({ state, tr, dispatch }) => {
         const p = blockPos(state, pos)
         if (p === null) return false
@@ -589,6 +611,7 @@ class VariantBlockView implements NodeView {
   private detach: () => void
   private lastActive: string | null = null
   private lastMetaKey = ""
+  private countPressed = false
 
   constructor(props: NodeViewRendererProps, private options: VariantBlockOptions) {
     this.node = props.node
@@ -612,6 +635,8 @@ class VariantBlockView implements NodeView {
     this.meta.contentEditable = "false"
     this.dom.append(this.peek, this.track, this.meta)
     this.meta.addEventListener("click", this.onMetaClick)
+    this.contentDOM.addEventListener("mousedown", this.onCountPress)
+    this.contentDOM.addEventListener("click", this.onCountClick)
     this.render()
 
     this.detach = attachSwipe(this.dom, this.track, {
@@ -661,6 +686,36 @@ class VariantBlockView implements NodeView {
     this.view.dispatch(tr)
   }
 
+  /**
+   * The count after the text is drawn by CSS, so a tap on it lands on the text: recognise it by
+   * where it is. Only while the caret is elsewhere, so a tap after the last word of the block
+   * being written still just puts the caret there.
+   */
+  private onCountPress = (e: MouseEvent) => {
+    this.countPressed = false
+    if (this.dom.classList.contains("pp-focused") || !this.dom.classList.contains("pp-has-variants")) return
+    if (!this.dom.closest('[data-version-mark="count"]')) return
+    const range = document.createRange()
+    range.selectNodeContents(this.contentDOM)
+    const last = [...range.getClientRects()].at(-1)
+    if (!last) return
+    const box = this.contentDOM.getBoundingClientRect()
+    const beside = e.clientY >= last.top - 6 && e.clientY <= last.bottom + 6 && e.clientX > last.right + 4 && e.clientX <= last.right + 48
+    // With no room on the last line, the count wraps to the start of the next.
+    const wrapped = e.clientY > last.bottom && e.clientY <= box.bottom && e.clientX <= box.left + 48
+    if (!beside && !wrapped) return
+    // No caret, so no keyboard coming up under the sheet.
+    e.preventDefault()
+    this.countPressed = true
+  }
+
+  private onCountClick = () => {
+    if (!this.countPressed) return
+    this.countPressed = false
+    const pos = this.getPos()
+    if (pos !== undefined) this.options.onOpenVariants(pos)
+  }
+
   private onMetaClick = (e: MouseEvent) => {
     const btn = (e.target as HTMLElement).closest("button")
     if (!btn) return
@@ -685,6 +740,10 @@ class VariantBlockView implements NodeView {
     this.dom.classList.toggle("pp-conflict", a.conflict)
     if (this.lastActive !== null && this.lastActive !== a.activeId) this.options.onVariantChange()
     this.lastActive = a.activeId
+    // For the count mark: CSS writes it after the last word (see editor.css).
+    const shown = a.variants.findIndex((v) => v.id === a.activeId)
+    if (n > 1) this.dom.style.setProperty("--pp-count", `"${Math.max(0, shown) + 1}/${n}"`)
+    else this.dom.style.removeProperty("--pp-count")
     if (n <= 1 && !a.conflict) {
       if (this.lastMetaKey !== "") {
         this.lastMetaKey = ""
@@ -734,6 +793,8 @@ class VariantBlockView implements NodeView {
   destroy() {
     this.detach()
     this.meta.removeEventListener("click", this.onMetaClick)
+    this.contentDOM.removeEventListener("mousedown", this.onCountPress)
+    this.contentDOM.removeEventListener("click", this.onCountClick)
   }
 }
 
