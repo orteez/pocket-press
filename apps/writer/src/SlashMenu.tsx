@@ -29,6 +29,10 @@ interface SlashMatch {
   readonly query: string
 }
 
+/** Between the menu and the caret, and between the menu and the edge of the space it has. */
+const GAP = 6
+const EDGE = 4
+
 /**
  * Slash command menu triggered by typing `/` at the start of an empty paragraph.
  * Filters live, supports ArrowUp/ArrowDown/Enter/Tab/Escape, and works by touch too.
@@ -41,7 +45,6 @@ export const SlashMenu = ({ editor, frameRef, disabled, onImage }: {
 }) => {
   const [selected, setSelected] = useState(0)
   const [dismissedBlock, setDismissedBlock] = useState<string | null>(null)
-  const [pos, setPos] = useState<{ left: number; top: number; above: boolean } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
   const match: SlashMatch | null = useEditorState({
@@ -94,25 +97,64 @@ export const SlashMenu = ({ editor, frameRef, disabled, onImage }: {
     tick()
   }
 
-  // Position relative to the fixed `.editor-frame` right below (or above) the caret.
+  // Placed in the fixed `.editor-frame`, on whichever side of the caret holds it. Too short for one
+  // column, it takes two; still too short, it scrolls. Every item has to stay reachable with the
+  // keyboard up, so this follows the frame and the text as they move.
   useLayoutEffect(() => {
-    if (!open || !match || !frameRef.current) {
-      setPos(null)
-      return
+    const menu = menuRef.current
+    const frame = frameRef.current
+    if (!open || !match || !menu || !frame) return
+    const place = () => {
+      let caret: { left: number; top: number; bottom: number }
+      try {
+        caret = editor.view.coordsAtPos(match.to)
+      } catch {
+        return
+      }
+      const box = frame.getBoundingClientRect()
+      const bar = frame.querySelector(".toolbar")?.getBoundingClientRect()
+      const above = caret.top - box.top - GAP - EDGE
+      const below = (bar?.top ?? box.bottom) - caret.bottom - GAP - EDGE
+      const scrolled = menu.scrollTop
+      menu.style.maxHeight = ""
+      delete menu.dataset.columns
+      if (menu.offsetHeight > Math.max(above, below)) {
+        menu.dataset.columns = "2"
+        menu.style.setProperty("--slash-rows", String(Math.ceil(items.length / 2)))
+      }
+      const natural = menu.offsetHeight
+      const up = natural > below && above > below
+      const room = Math.max(0, up ? above : below)
+      menu.style.maxHeight = `${room}px`
+      menu.style.top = `${up ? caret.top - box.top - GAP - Math.min(natural, room) : caret.bottom - box.top + GAP}px`
+      menu.style.left = `${Math.max(12, Math.min(caret.left - box.left, box.width - menu.offsetWidth - 12))}px`
+      menu.scrollTop = scrolled
     }
-    try {
-      const coords = editor.view.coordsAtPos(match.to)
-      const frame = frameRef.current.getBoundingClientRect()
-      const menuW = Math.min(240, frame.width - 24)
-      const left = Math.max(12, Math.min(coords.left - frame.left, frame.width - menuW - 12))
-      const spaceBelow = frame.bottom - 56 - coords.bottom
-      const above = spaceBelow < 220 && coords.top - frame.top > 180
-      const top = above ? Math.max(52, coords.top - frame.top - 8) : coords.bottom - frame.top + 6
-      setPos({ left, top, above })
-    } catch {
-      setPos(null)
+    place()
+    // The frame resizes with the keyboard; the caret moves when the text behind the menu scrolls.
+    const resized = new ResizeObserver(place)
+    resized.observe(frame)
+    const onScroll = (e: Event) => {
+      if (e.target !== menu) place()
+    }
+    frame.addEventListener("scroll", onScroll, true)
+    return () => {
+      resized.disconnect()
+      frame.removeEventListener("scroll", onScroll, true)
     }
   }, [open, match?.to, items.length, editor, frameRef])
+
+  // Arrowing through a scrolling menu keeps the choice in sight. Not `scrollIntoView`, which
+  // would also scroll the frame.
+  useLayoutEffect(() => {
+    const menu = menuRef.current
+    const item = menu?.children[selected]
+    if (!menu || !(item instanceof HTMLElement)) return
+    if (item.offsetTop < menu.scrollTop) menu.scrollTop = item.offsetTop
+    else if (item.offsetTop + item.offsetHeight > menu.scrollTop + menu.clientHeight) {
+      menu.scrollTop = item.offsetTop + item.offsetHeight - menu.clientHeight
+    }
+  }, [selected])
 
   useEffect(() => {
     if (!open || !match) return
@@ -141,17 +183,16 @@ export const SlashMenu = ({ editor, frameRef, disabled, onImage }: {
     return () => window.removeEventListener("keydown", onKey, true)
   }, [open, match, items, selected])
 
-  if (!open || !pos) return null
+  if (!open) return null
 
   const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault()
 
   return (
     <div
       ref={menuRef}
-      className={`slash-menu${pos.above ? " is-above" : ""}`}
+      className="slash-menu"
       role="listbox"
       aria-label="Insert block"
-      style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
       onPointerDown={keep}
       onMouseDown={keep}
     >
@@ -162,7 +203,8 @@ export const SlashMenu = ({ editor, frameRef, disabled, onImage }: {
           role="option"
           aria-selected={i === selected}
           className={`slash-item${i === selected ? " is-selected" : ""}`}
-          onMouseEnter={() => setSelected(i)}
+          // Move, not enter: scrolling slides items under a resting pointer, which mustn't take the choice.
+          onMouseMove={() => setSelected(i)}
           onClick={() => run(cmd)}
         >
           <span className="slash-glyph" aria-hidden="true">{cmd.glyph}</span>

@@ -10,7 +10,7 @@ Short records of choices made while building, newest last. Open questions for th
 |---|---|---|
 | Packages, TypeScript, Effect 4 | Toolchain; Backend runtime is Node | Current |
 | Blocks, variants, conflict rule | Data model additions | Current |
-| Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes | Current |
+| Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22) | Current |
 | Versions UI | Quieter versions; Editor UX pass; Undo for deleted versions (2026-12-22) | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
 | Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22); Images (2026-12-22) | Current |
@@ -551,3 +551,9 @@ Choices made while building:
 - Nothing cleans up. Removed, unpublished and deleted-post pictures, and uploads that never finished, stay in storage and keep counting against the quota. A phone keeps its local records too.
 - The export zip, the account download and Markdown/HTML export don't contain uploaded pictures, only their captions.
 - No paste or drag of pictures on desktop.
+
+## 2026-12-22: The slash menu fits the space it has
+
+With a phone's keyboard up, the `/` menu opened upward past the top of the screen, so its first commands couldn't be reached. It now opens on the side of the caret that holds it, takes two columns when one doesn't fit, and scrolls when neither does.
+
+It may cover the top bar while open. Staying below the bar would leave about two rows on an iPhone, and the menu closes as soon as a command is picked or the `/` is deleted.
