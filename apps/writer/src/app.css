@@ -93,9 +93,13 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .block-picker-hint { font-size: 0.75rem; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; flex: none; }
 
 /* Slash command menu anchored near the caret. */
-.slash-menu { width: min(232px, calc(100% - 24px)); }
-.slash-menu.is-above, .alt-popover.is-above { transform: translateY(-100%); }
-.slash-item { min-height: 38px; }
+.slash-menu { width: min(232px, calc(100% - 24px)); overflow-y: auto; overscroll-behavior: contain; }
+.slash-menu[data-columns="2"] {
+  display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(var(--slash-rows), auto);
+  width: min(340px, calc(100% - 24px));
+}
+.alt-popover.is-above { transform: translateY(-100%); }
+.slash-item { min-height: 38px; flex: none; }
 .slash-item.is-selected { background: rgba(194, 65, 12, 0.1); }
 
 /* Floating selection bubble menu (fine-pointer desktop devices). */

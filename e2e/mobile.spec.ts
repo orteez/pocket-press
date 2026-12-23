@@ -155,3 +155,57 @@ test("tapping a button doesn't flash a square highlight over it", async ({ devic
   )
   expect(bad).toEqual([])
 })
+
+test("with the keyboard up, every slash command can still be reached", async ({ device }) => {
+  const page = await device()
+  await openList(page)
+  await openPost(page, "Welcome")
+  const innerHeight = await page.evaluate(() => window.innerHeight)
+  const keyboard = async (visible: number) => {
+    await page.evaluate((height) => {
+      const vv = window.visualViewport!
+      Object.defineProperty(vv, "height", { value: height, configurable: true })
+      vv.dispatchEvent(new Event("resize"))
+    }, visible)
+    await expect.poll(async () => (await page.locator(".editor-frame").boundingBox())!.height).toBe(visible)
+  }
+  // About the room an iPhone leaves around the caret with its keyboard up: enough for two columns.
+  await keyboard(innerHeight - 260)
+  await page.locator(".pp-editor .ProseMirror").tap()
+  await page.keyboard.press("ControlOrMeta+End")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("/")
+
+  const menu = page.locator(".slash-menu")
+  const options = menu.getByRole("option")
+  await expect(options).toHaveCount(8)
+  /** How many options are fully inside the menu, with the menu itself on screen above the toolbar. */
+  const reachable = () =>
+    menu.evaluate((el) => {
+      const m = el.getBoundingClientRect()
+      const bar = document.querySelector(".toolbar")!.getBoundingClientRect()
+      if (m.top < 0 || m.bottom > bar.top) return -1
+      return [...el.children].filter((c) => {
+        const r = c.getBoundingClientRect()
+        return r.top >= m.top && r.bottom <= m.bottom
+      }).length
+    })
+  await expect.poll(reachable).toBe(8)
+  await expect(menu).toHaveAttribute("data-columns", "2")
+
+  // Almost no room at all: the menu scrolls, and the arrows keep the choice in view.
+  await keyboard(220)
+  await expect.poll(() => menu.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+  await expect.poll(() => menu.evaluate((el) => el.getBoundingClientRect().top >= 0)).toBe(true)
+  const selectedInView = () =>
+    menu.evaluate((el) => {
+      const m = el.getBoundingClientRect()
+      const r = el.querySelector(".is-selected")!.getBoundingClientRect()
+      return r.top >= m.top && r.bottom <= m.bottom
+    })
+  for (let i = 0; i < 7; i++) {
+    await page.keyboard.press("ArrowDown")
+    await expect.poll(selectedInView).toBe(true)
+  }
+  await expect(menu.locator(".is-selected")).toContainText("New version")
+})
