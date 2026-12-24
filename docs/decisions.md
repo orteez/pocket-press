@@ -29,7 +29,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
 | Reader counts (analytics) | Reader counts (2026-12-22) | Built; edge-cached views aren't counted |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
-| Colours, dark mode | Dark mode follows the phone (2026-12-24) | Current |
+| Colours, dark mode | Dark mode follows the phone (2026-12-24); Light mode text meets 4.5:1 (2026-12-24) | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions; Fix mistakes (all 2026-12-22) | Editor's read, suggestions and fixes built; quota and ceiling are placeholders |
@@ -609,7 +609,7 @@ The owner approved "add dark mode that follows the phone's setting".
 - Colours are tokens on `:root` in `app.css`, redefined once under one media query. **New styles use the tokens, not raw colours.** `--pp-accent` is for accent-coloured text and lines and lightens in the dark; `--accent-fill` is for filled buttons with white text and stays the same.
 - The web app manifest is unchanged, so an installed app's launch screen is still light.
 
-Left out: the light theme's own faint text (placeholders, for one) is below 4.5:1 and is left as it was, for a follow-up.
+Left out: the light theme's own faint text (placeholders, for one) is below 4.5:1 and is left as it was, for a follow-up. _Superseded: see Light mode text meets 4.5:1._
 
 ## 2026-12-24: Rewrites are shown as plain text in the versions sheet
 
@@ -649,3 +649,13 @@ Publishing ended flat: a long raw address and a disabled "Up to date" button in 
 ## 2026-12-24: The Undo toast moves to the top while a sheet is open
 
 At the bottom it covered what it had just changed, such as the list of versions. While any sheet is open it now sits at the top, over the dimmed page, and returns to the bottom when the sheet closes, replaying its short entrance there. It is CSS only, so the 6 seconds keep running. A sheet at its full height on a phone with a notch can still have its grip under the toast. As before, Tab stays inside the open sheet, so a keyboard reaches Undo only after closing it.
+
+## 2026-12-24: Light mode text meets 4.5:1
+
+Placeholders, the "Active" tag, the block picker's hints, post tags and code on the Assistants screen or in a quote were under 4.5:1.
+
+- **Fixed in the tokens:** `--muted` and `--faint` are darker, every placeholder uses `--faint` in both themes, and `--ghost` is gone.
+- **`--pp-accent` is a shade darker than `--accent-fill`** in light (`#b93c0a`, was the same `#c2410c`), for accent text on its own tint. Filled buttons keep the brand orange. Lightening the tints instead would have meant a change at each use.
+- **Passkey "Remove" lost its 75% opacity**, which took the red under 4.5:1.
+
+Left as they were: disabled controls (exempt in WCAG) and the public blog themes.
