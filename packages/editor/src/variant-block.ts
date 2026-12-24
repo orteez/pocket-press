@@ -616,6 +616,10 @@ const listMarkersPlugin = () =>
 const SOURCE_LABEL = (v: Variant, i: number): string =>
   v.source === "ai" ? `AI${v.mode ? ` · ${v.mode}` : ""}` : v.id.includes("~") ? "Other device" : i === 0 ? "Original" : `Mine ${i + 1}`
 
+/** What the count reads for version `i` of `n`: `2/3`, `AI 2/3` or `Stale 2/3`. */
+const countLabel = (v: Variant, i: number, n: number) =>
+  `${v.stale ? "Stale " : v.source === "ai" ? "AI " : ""}${i + 1}/${n}`
+
 const contentTagOf = (a: VariantBlockAttrs): string =>
   a.blockType === "heading" ? `h${a.level}` : a.blockType === "quote" ? "blockquote" : "p"
 
@@ -706,10 +710,12 @@ class VariantBlockView implements NodeView {
     const i = Math.max(0, a.variants.findIndex((v) => v.id === a.activeId))
     const nextIdx = (i + step + a.variants.length) % a.variants.length
     const target = a.variants[nextIdx]!
-    const label = SOURCE_LABEL(target, nextIdx)
+    const label = countLabel(target, nextIdx, a.variants.length)
     const text = plainText(target.content) || "Empty version"
+    // The count rides the edge that comes into view first.
+    this.peek.classList.toggle("is-from-left", step === -1)
     this.peek.innerHTML =
-      `<span class="pp-peek-tag${target.source === "ai" ? " is-ai" : ""}">${escapeHtml(label)}</span>` +
+      `<span class="pp-peek-tag${target.source === "ai" && !target.stale ? " is-ai" : ""}">${escapeHtml(label)}</span>` +
       `<div class="pp-peek-text">${escapeHtml(text)}</div>`
     this.peek.classList.add("is-visible")
   }
@@ -771,7 +777,7 @@ class VariantBlockView implements NodeView {
       }
       return
     }
-    const label = a.conflict ? "Pick one" : `${active.stale ? "Stale " : active.source === "ai" ? "AI " : ""}${i + 1}/${n}`
+    const label = a.conflict ? "Pick one" : countLabel(active, i, n)
     const metaKey = `${label}|${description}|${active.id}|${a.variants.map((v) => v.source).join()}`
     // Nothing to do when only `rev` or text changed (every keystroke).
     if (metaKey === this.lastMetaKey) return
