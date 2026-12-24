@@ -40,7 +40,7 @@ const stored = async (server: TestServer, page: Page, id: string) => {
   const postId = new URL(page.url()).searchParams.get("post")!
   return (await apiAs(server, page)<{ blocks: Array<Stored> }>(`/posts/${postId}`)).body.blocks.find((b) => b.id === id)!
 }
-const HELP = "Try it: swipe a block with dots in its margin sideways to flip between versions, tap a dotted phrase to pick a word, select some text and tap Alt to make your own."
+const HELP = "Try it: swipe a block with a count after its text sideways to flip between versions, tap a dotted phrase to pick a word, select some text and tap Alt to make your own."
 
 test("without AI on the server the app shows nothing about it", async ({ device }) => {
   const a = await device()

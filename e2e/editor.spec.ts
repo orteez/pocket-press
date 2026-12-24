@@ -1,4 +1,4 @@
-import { apiAs, block, blockText, expect, openList, openPost, swipe, test, typeAtEnd, openVersions } from "./fixtures.ts"
+import { apiAs, block, blockText, expect, openList, openPost, swipe, test, typeAtEnd, openVersions, versionCount } from "./fixtures.ts"
 
 
 const openDemo = async (device: () => Promise<import("@playwright/test").Page>) => {
@@ -10,18 +10,18 @@ const openDemo = async (device: () => Promise<import("@playwright/test").Page>) 
 
 test("swiping a block flips between its versions", async ({ device }) => {
   const page = await openDemo(device)
-  const label = block(page, "b_intro").locator(".pp-label-text")
-  await expect(label).toHaveText("Original")
+  const label = versionCount(page, "b_intro")
+  await expect(label).toHaveAccessibleName(/, Original\./)
   expect(await blockText(page, "b_intro")).toMatch(/^I used to treat mornings/)
 
   await swipe(page, "b_intro", -200)
-  await expect(label).toHaveText("Mine 2")
+  await expect(label).toHaveAccessibleName(/, Mine 2\./)
   expect(await blockText(page, "b_intro")).toMatch(/^For years my mornings/)
 
   await swipe(page, "b_intro", -200)
-  await expect(label).toHaveText("AI · tighten")
+  await expect(label).toHaveAccessibleName(/, AI · tighten\./)
   await swipe(page, "b_intro", 200)
-  await expect(label).toHaveText("Mine 2")
+  await expect(label).toHaveAccessibleName(/, Mine 2\./)
 })
 
 test("vertical and short drags don't flip", async ({ device }) => {
@@ -57,14 +57,14 @@ test("choices survive a reload and reach the server", async ({ device, server })
   const page = await openDemo(device)
   const api = apiAs(server, page)
   await swipe(page, "b_intro", -200)
-  await expect(block(page, "b_intro").locator(".pp-label-text")).toHaveText("Mine 2")
+  await expect(versionCount(page, "b_intro")).toHaveAccessibleName(/, Mine 2\./)
   const postId = new URL(page.url()).searchParams.get("post")!
   await expect.poll(async () => {
     const { body } = await api<{ blocks: Array<{ id: string; activeId: string }> }>(`/posts/${postId}`)
     return body.blocks.find((b) => b.id === "b_intro")?.activeId
   }).toBe("v_i2")
   await page.reload()
-  await expect(block(page, "b_intro").locator(".pp-label-text")).toHaveText("Mine 2")
+  await expect(versionCount(page, "b_intro")).toHaveAccessibleName(/, Mine 2\./)
 })
 
 test("Alt turns a selection into a phrase with alternatives", async ({ device }) => {
@@ -351,20 +351,6 @@ test("slash commands filter live and insert blocks", async ({ device }) => {
   await expect(page.locator('.pp-block[data-block-type="quote"]', { hasText: "Quiet mornings" })).toHaveCount(1)
 })
 
-test("the variant pill sits inside its own block and never overlaps the next paragraph", async ({ device }) => {
-  const page = await openDemo(device)
-  await block(page, "b_intro").locator(".pp-content").click()
-  const pill = block(page, "b_intro").locator(".pp-pill")
-  await expect(pill).toBeVisible()
-  const overlap = await page.evaluate(() => {
-    const intro = document.querySelector('.pp-block[data-block-id="b_intro"]')!
-    const pillRect = intro.querySelector(".pp-pill")!.getBoundingClientRect()
-    const next = intro.nextElementSibling!.getBoundingClientRect()
-    return pillRect.bottom - next.top
-  })
-  expect(overlap).toBeLessThanOrEqual(1)
-})
-
 test("the versions sheet highlights word-level changes against the active version", async ({ device }) => {
   const page = await openDemo(device)
   await openVersions(page, "b_intro")
@@ -412,23 +398,16 @@ test("Undo of the version in use brings its text back, even after the sheet clos
   await expect(sheet).toHaveCount(0)
   await page.locator(".undo-bar").getByRole("button", { name: "Undo" }).tap()
   await expect.poll(() => blockText(page, "b_intro")).toMatch(/^I used to treat mornings/)
-  await expect(block(page, "b_intro").locator(".pp-label-text")).toHaveText("Original")
+  await expect(versionCount(page, "b_intro")).toHaveAccessibleName(/, Original\./)
 })
 
 test("a block with versions shows a count after its text, and tapping it opens them", async ({ device }) => {
   const page = await openDemo(device)
-  const intro = block(page, "b_intro")
-  await expect(intro.locator(".pp-pager")).toBeHidden()
-  const count = () => intro.locator(".pp-content").evaluate((el) => getComputedStyle(el, "::after").content)
-  await expect.poll(count).toMatch(/^"1\/\d"$/)
-  await intro.scrollIntoViewIfNeeded()
-  const spot = await intro.locator(".pp-content").evaluate((el) => {
-    const range = document.createRange()
-    range.selectNodeContents(el)
-    const last = [...range.getClientRects()].at(-1)!
-    return { x: last.right + 20, y: last.top + last.height / 2 }
-  })
-  await page.touchscreen.tap(spot.x, spot.y)
+  const count = versionCount(page, "b_intro")
+  await expect(block(page, "b_intro").locator(".pp-pager")).toBeHidden()
+  await expect(count).toHaveText("1/3")
+  await expect(block(page, "b_intro").locator(".pp-nav").first()).toBeHidden()
+  await count.tap()
   await expect(page.locator(".sheet-root.is-open .variant-pick").first()).toBeVisible()
 })
 
@@ -458,6 +437,6 @@ test("Settings chooses how versions are marked, and the choice stays", async ({ 
   await choose(/^Nothing/)
   await intro.locator(".pp-content").tap()
   await expect(intro.locator(".pp-pager")).toBeHidden()
-  await expect(intro.locator(".pp-pill")).toBeHidden()
+  await expect(intro.locator(".pp-count")).toBeHidden()
   await expect(page.locator(".toolbar-badge")).toBeVisible()
 })

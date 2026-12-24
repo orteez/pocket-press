@@ -6,6 +6,7 @@
   -webkit-text-size-adjust: 100%;
 }
 * { box-sizing: border-box; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 ul { list-style: none; margin: 0; padding: 0; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
 button, input { font-family: system-ui, sans-serif; }

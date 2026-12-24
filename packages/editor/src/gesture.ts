@@ -3,7 +3,7 @@
  *
  * Rules (the part of the spike to tune on a real phone):
  *  - Touch/pen only. A mouse drag in a contenteditable is text selection, so desktop uses
- *    the arrow buttons and Alt+Left/Right instead.
+ *    the arrow buttons and Mod+Alt+Left/Right instead. A swipe may start on a button.
  *  - The block has `touch-action: pan-y`: the browser keeps vertical scrolling, and we get
  *    horizontal movement without a pointercancel.
  *  - A gesture locks into "swipe" only if it goes clearly sideways (|dx| > LOCK_PX and
@@ -98,7 +98,6 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
   const onDown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" || phase !== "idle") return
     if (opts.count() <= 1) return
-    if ((e.target as HTMLElement).closest(".pp-meta")) return
     window.clearTimeout(clearPeekTimer)
     phase = "pending"
     pointerId = e.pointerId

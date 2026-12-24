@@ -11,11 +11,6 @@
   overflow: hidden;
   -webkit-tap-highlight-color: transparent;
 }
-/* Reserve clean in-block room for the version pill so it never overlaps the next paragraph. */
-.pp-block.pp-has-variants,
-.pp-block.pp-conflict {
-  padding-bottom: 38px;
-}
 /* A compositor layer per block makes every Enter (a new block) and layout pay for the whole post: promote only the card being swiped. */
 .pp-block.pp-swiping .pp-track,
 .pp-block.pp-swiping .pp-peek { will-change: transform, opacity; }
@@ -46,7 +41,7 @@
 /* Incoming version card peeking in beside the current card while touch-swiping. */
 .pp-peek {
   position: absolute;
-  inset: 5px 10px 38px 10px;
+  inset: 5px 10px;
   pointer-events: none;
   opacity: 0;
   overflow: hidden;
@@ -73,39 +68,49 @@
   overflow: hidden;
 }
 
-/* Versions stay out of the way: a faint pager in the left margin (dots, violet for AI) and a small
-   pill tucked cleanly into the block's bottom space while focused, hovered, swiping, or conflicted. */
+/* Versions stay out of the way: the count at the end of the last line, with arrows while the caret
+   is in the block or the mouse is over it. An edge line or segments can stand in for the count. */
 .pp-meta { position: absolute; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
 .pp-meta:empty { display: none; }
-.pp-meta button { font: inherit; border: 0; background: none; color: var(--pp-muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.pp-pager { position: absolute; display: none; padding: 0; pointer-events: auto; }
-.pp-pager::before { content: ""; position: absolute; inset: -4px -10px; } /* a finger-sized target */
-.pp-pill {
-  position: absolute; right: 8px; bottom: 2px; z-index: 3; height: 34px; display: inline-flex; align-items: center;
-  border-radius: 17px; background: var(--pp-pill-bg, #fff); border: 1px solid rgba(28, 25, 23, 0.08);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
-  opacity: 0; visibility: hidden; transition: opacity 90ms; pointer-events: auto;
+.pp-meta button { font: inherit; border: 0; background: none; padding: 0; color: var(--pp-muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pp-meta button:focus-visible { outline: 2px solid var(--pp-accent); outline-offset: -2px; border-radius: 8px; }
+.pp-control { position: absolute; right: 10px; bottom: 1px; display: flex; transition: opacity 90ms; }
+.pp-control button { min-width: 36px; height: 36px; pointer-events: auto; }
+.pp-meta .pp-nav { font: 1.15rem/1 system-ui, sans-serif; visibility: hidden; }
+.pp-meta .pp-count { padding: 0 0 0 4px; font: 600 0.75rem/1 system-ui, sans-serif; text-align: right; white-space: nowrap; }
+.pp-meta .pp-count.is-ai { color: var(--pp-ai); }
+.pp-block.pp-focused .pp-nav, .pp-block:focus-within .pp-nav { visibility: visible; }
+@media (hover: hover) { .pp-block:hover .pp-nav { visibility: visible; } }
+/* Room after the last word, as wide as the arrows and the count, kept at rest too so that putting
+   the caret in a block moves nothing. No word joiner before it: it may wrap alone, and a joiner
+   would drag the last word along while it's being typed. */
+.pp-editor .pp-has-variants:not(.pp-open-end) .pp-content::after,
+.pp-editor .pp-conflict:not(.pp-open-end) .pp-content::after {
+  content: var(--pp-count); display: inline-block; visibility: hidden; white-space: nowrap;
+  box-sizing: content-box; min-width: 36px; padding-left: 76px; font: 600 0.75rem/1 system-ui, sans-serif;
 }
-.pp-block.pp-focused .pp-pill, .pp-block:focus-within .pp-pill, .pp-block.pp-swiping .pp-pill, .pp-block.pp-conflict .pp-pill { opacity: 1; visibility: visible; }
-@media (hover: hover) { .pp-block:hover .pp-pill { opacity: 1; visibility: visible; } }
-.pp-nav { font-size: 1.05rem; line-height: 1; padding: 0 12px; min-width: 36px; height: 34px; }
-.pp-label { font-size: 0.72rem; font-family: system-ui, sans-serif; padding: 0 4px; height: 34px; }
-.pp-pill.is-ai .pp-label-text { color: var(--pp-ai); }
-.pp-pill.is-stale .pp-label-text { text-decoration: line-through; }
+.pp-block.pp-swiping .pp-control { opacity: 0; }
 
 /* How a block with versions is marked, chosen in Settings. */
-[data-version-mark="count"] .pp-has-variants .pp-content::after {
-  content: var(--pp-count); display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 10px;
-  background: rgba(28, 25, 23, 0.06); color: var(--pp-muted); font: 600 0.7rem/1.7 system-ui, sans-serif;
-}
-[data-version-mark="line"] .pp-pager { display: block; left: 0; top: 8px; bottom: 38px; width: 2px; background: var(--pp-accent); }
-[data-version-mark="segments"] .pp-pager { display: flex; left: 10px; bottom: 12px; height: 10px; align-items: center; gap: 4px; }
+.pp-pager { position: absolute; display: none; pointer-events: auto; }
+.pp-pager::before { content: ""; position: absolute; inset: -4px -10px; } /* a finger-sized target */
+[data-version-mark="line"] .pp-pager { display: block; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--pp-accent); }
+[data-version-mark="segments"] .pp-has-variants { padding-bottom: 15px; }
+[data-version-mark="segments"] .pp-has-variants .pp-control { bottom: 11px; }
+[data-version-mark="segments"] .pp-meta .pp-pager { display: flex; left: 10px; bottom: 3px; height: 10px; align-items: center; gap: 4px; }
 [data-version-mark="segments"] .pp-dot { width: 18px; height: 3px; background: currentColor; opacity: 0.28; }
 [data-version-mark="segments"] .pp-dot.is-ai { background: var(--pp-ai); }
 [data-version-mark="segments"] .pp-dot.is-active { opacity: 1; }
+/* With a line or segments, the count comes with the caret. */
+:is([data-version-mark="line"], [data-version-mark="segments"]) .pp-block:not(.pp-focused, .pp-conflict, :focus-within) .pp-control { visibility: hidden; }
+@media (hover: hover) {
+  :is([data-version-mark="line"], [data-version-mark="segments"]) .pp-block.pp-block:hover .pp-control { visibility: visible; }
+}
 /* Nothing in the text, except when a conflict needs a choice. */
-[data-version-mark="none"] .pp-block:not(.pp-conflict) .pp-pill { display: none; }
-[data-version-mark="none"] .pp-block:not(.pp-conflict) { padding-bottom: 5px; }
+[data-version-mark="none"] .pp-block:not(.pp-conflict) .pp-control { display: none; }
+[data-version-mark="none"] .pp-block.pp-has-variants:not(.pp-conflict) .pp-content::after { content: none; }
+/* A conflict asks for a choice from the list, so no arrows. */
+.pp-block.pp-conflict .pp-control .pp-nav { display: none; }
 
 .pp-alt {
   border-bottom: 1.5px dotted rgba(124, 58, 237, 0.55);

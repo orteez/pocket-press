@@ -90,6 +90,8 @@ export const backToList = async (page: Page) => {
 }
 
 export const block = (page: Page, id: string) => page.locator(`.pp-block[data-block-id="${id}"]`)
+/** The count at the end of a block with versions ("2/3"); its accessible name says which version that is. */
+export const versionCount = (page: Page, id: string) => block(page, id).locator(".pp-count")
 export const blockText = (page: Page, id: string) => block(page, id).locator(".pp-content").innerText()
 
 /** Put the caret at the end of a block and type. */

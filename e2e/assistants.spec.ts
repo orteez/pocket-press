@@ -30,7 +30,7 @@ test("an assistant's suggestions land next to the writer's text", async ({ devic
   await expect(quote).toHaveAttribute("data-count", "2")
   await expect(quote.locator(".pp-alt")).toHaveText("urgent")
   await swipe(a, "b_quote", -200)
-  await expect(quote.locator(".pp-label-text")).toHaveText("AI · punchier")
+  await expect(quote.locator(".pp-count")).toHaveAccessibleName(/, AI · punchier\./)
   await expect(quote.locator(".pp-content")).toHaveText("Nothing can't wait for the kettle.")
 })
 

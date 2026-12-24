@@ -11,12 +11,12 @@ import { newId, nowIso } from "./ids.ts"
 export const INTERNAL = "pp-internal"
 
 export interface VariantBlockOptions {
-  /** Tap on the variant label: the app opens the variant sheet for the block at `pos`. */
+  /** Tap on the count: the app opens the variant sheet for the block at `pos`. */
   onOpenVariants: (pos: number) => void
   /** Adding a variant hit MAX_VARIANTS: the app should ask which to drop. */
   onVariantLimit: (pos: number) => void
-  /** Called after the active variant changes (haptics hook). */
-  onVariantChange: () => void
+  /** Called after the active variant changes (haptics, and the screen reader announcement). */
+  onVariantChange: (description: string) => void
   /** Called when pressing ArrowUp at the very top of the document (or Backspace in an empty first block) to focus the title. */
   onExitTop?: () => void
 }
@@ -75,7 +75,21 @@ const freshParagraphAttrs = (): VariantBlockAttrs => {
   }
 }
 
-const switchTo = (tr: Transaction, pos: number, variants: Array<Variant>, targetId: string) => {
+/**
+ * End an open IME composition, so what is still being composed lands in the version it was typed
+ * in and not in the one about to be shown. Call before any switch, outside a command (the browser
+ * commits the text, which is a transaction of its own). ProseMirror has no public call for this:
+ * leaving the field is what makes a browser commit, and focus comes straight back.
+ */
+export const endComposition = (view: EditorView) => {
+  if (!view.composing) return
+  view.dom.blur()
+  ;(view as unknown as { domObserver: { forceFlush: () => void } }).domObserver.forceFlush()
+  view.focus()
+}
+
+/** `picked`: the writer chose this one in the list, which settles a sync conflict. Browsing doesn't. */
+const switchTo = (tr: Transaction, pos: number, variants: Array<Variant>, targetId: string, picked = false) => {
   const node = tr.doc.nodeAt(pos)!
   const a = node.attrs as VariantBlockAttrs
   const target = variants.find((v) => v.id === targetId)!
@@ -85,7 +99,7 @@ const switchTo = (tr: Transaction, pos: number, variants: Array<Variant>, target
   const relOffset = inBlock ? prevSel.from - (pos + 1) : null
   const content = runsToContent(target.content).map((j) => schema.nodeFromJSON(j))
   tr.replaceWith(pos + 1, pos + node.nodeSize - 1, content)
-  tr.setNodeMarkup(pos, undefined, { ...a, variants, activeId: targetId, rev: a.rev + 1, conflict: false })
+  tr.setNodeMarkup(pos, undefined, { ...a, variants, activeId: targetId, rev: a.rev + 1, conflict: !picked && a.conflict && variants.length > 1 })
   if (relOffset !== null) {
     const updated = tr.doc.nodeAt(pos)
     if (updated) {
@@ -185,7 +199,7 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
           if (dispatch && node.attrs.conflict) tr.setNodeMarkup(p, undefined, { ...node.attrs, conflict: false }).setMeta(INTERNAL, true)
           return true
         }
-        if (dispatch) switchTo(tr, p, variants, variantId)
+        if (dispatch) switchTo(tr, p, variants, variantId, true)
         return true
       },
       addVariant: (init = {}, pos) => ({ state, tr, dispatch }) => {
@@ -230,7 +244,7 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
             const i = variants.findIndex((v) => v.id === variantId)
             switchTo(tr, p, rest, rest[Math.min(i, rest.length - 1)]!.id)
           } else {
-            tr.setNodeMarkup(p, undefined, { ...a, variants: rest, rev: a.rev + 1 })
+            tr.setNodeMarkup(p, undefined, { ...a, variants: rest, rev: a.rev + 1, conflict: a.conflict && rest.length > 1 })
             tr.setMeta(INTERNAL, true)
           }
         }
@@ -381,8 +395,14 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
         return true
       },
       // Avoid plain Alt+ArrowLeft/Right, which is word-by-word navigation on macOS.
-      "Mod-Alt-ArrowRight": () => this.editor.commands.cycleVariant(1),
-      "Mod-Alt-ArrowLeft": () => this.editor.commands.cycleVariant(-1)
+      "Mod-Alt-ArrowRight": () => {
+        endComposition(this.editor.view)
+        return this.editor.commands.cycleVariant(1)
+      },
+      "Mod-Alt-ArrowLeft": () => {
+        endComposition(this.editor.view)
+        return this.editor.commands.cycleVariant(-1)
+      }
     }
   },
 
@@ -599,6 +619,28 @@ const SOURCE_LABEL = (v: Variant, i: number): string =>
 const contentTagOf = (a: VariantBlockAttrs): string =>
   a.blockType === "heading" ? `h${a.level}` : a.blockType === "quote" ? "blockquote" : "p"
 
+interface Controls { pager: HTMLButtonElement; count: HTMLButtonElement }
+
+/** The edge line or segments (chosen in Settings), and `‹ › 2/3` at the end of the text. */
+const makeControls = (meta: HTMLElement): Controls => {
+  const button = (className: string, action: string, label: string, text = "") => {
+    const el = document.createElement("button")
+    el.type = "button"
+    el.className = className
+    el.dataset.action = action
+    el.setAttribute("aria-label", label)
+    el.textContent = text
+    return el
+  }
+  const pager = button("pp-pager", "open", "Show all versions")
+  const count = button("pp-count", "open", "")
+  const control = document.createElement("span")
+  control.className = "pp-control"
+  control.append(button("pp-nav", "prev", "Previous version", "‹"), button("pp-nav", "next", "Next version", "›"), count)
+  meta.replaceChildren(pager, control)
+  return { pager, count }
+}
+
 class VariantBlockView implements NodeView {
   dom: HTMLElement
   contentDOM: HTMLElement
@@ -611,7 +653,8 @@ class VariantBlockView implements NodeView {
   private detach: () => void
   private lastActive: string | null = null
   private lastMetaKey = ""
-  private countPressed = false
+  /** The buttons over the block, made once and updated in place so focus survives a switch. */
+  private controls: Controls | null = null
 
   constructor(props: NodeViewRendererProps, private options: VariantBlockOptions) {
     this.node = props.node
@@ -635,8 +678,7 @@ class VariantBlockView implements NodeView {
     this.meta.contentEditable = "false"
     this.dom.append(this.peek, this.track, this.meta)
     this.meta.addEventListener("click", this.onMetaClick)
-    this.contentDOM.addEventListener("mousedown", this.onCountPress)
-    this.contentDOM.addEventListener("click", this.onCountClick)
+    this.meta.addEventListener("mousedown", this.keepFocus)
     this.render()
 
     this.detach = attachSwipe(this.dom, this.track, {
@@ -673,6 +715,7 @@ class VariantBlockView implements NodeView {
   }
 
   private cycle(step: 1 | -1) {
+    endComposition(this.view)
     const pos = this.getPos()
     if (pos === undefined) return
     const { state } = this.view
@@ -686,35 +729,8 @@ class VariantBlockView implements NodeView {
     this.view.dispatch(tr)
   }
 
-  /**
-   * The count after the text is drawn by CSS, so a tap on it lands on the text: recognise it by
-   * where it is. Only while the caret is elsewhere, so a tap after the last word of the block
-   * being written still just puts the caret there.
-   */
-  private onCountPress = (e: MouseEvent) => {
-    this.countPressed = false
-    if (this.dom.classList.contains("pp-focused") || !this.dom.classList.contains("pp-has-variants")) return
-    if (!this.dom.closest('[data-version-mark="count"]')) return
-    const range = document.createRange()
-    range.selectNodeContents(this.contentDOM)
-    const last = [...range.getClientRects()].at(-1)
-    if (!last) return
-    const box = this.contentDOM.getBoundingClientRect()
-    const beside = e.clientY >= last.top - 6 && e.clientY <= last.bottom + 6 && e.clientX > last.right + 4 && e.clientX <= last.right + 48
-    // With no room on the last line, the count wraps to the start of the next.
-    const wrapped = e.clientY > last.bottom && e.clientY <= box.bottom && e.clientX <= box.left + 48
-    if (!beside && !wrapped) return
-    // No caret, so no keyboard coming up under the sheet.
-    e.preventDefault()
-    this.countPressed = true
-  }
-
-  private onCountClick = () => {
-    if (!this.countPressed) return
-    this.countPressed = false
-    const pos = this.getPos()
-    if (pos !== undefined) this.options.onOpenVariants(pos)
-  }
+  /** A tap on a button must not blur the editor: that drops the keyboard and can lose the tap. */
+  private keepFocus = (e: MouseEvent) => e.preventDefault()
 
   private onMetaClick = (e: MouseEvent) => {
     const btn = (e.target as HTMLElement).closest("button")
@@ -738,37 +754,41 @@ class VariantBlockView implements NodeView {
     this.dom.dataset.count = String(n)
     this.dom.classList.toggle("pp-has-variants", n > 1)
     this.dom.classList.toggle("pp-conflict", a.conflict)
-    if (this.lastActive !== null && this.lastActive !== a.activeId) this.options.onVariantChange()
+    const i = Math.max(0, a.variants.findIndex((v) => v.id === a.activeId))
+    const active = a.variants[i]!
+    const description = `Version ${i + 1} of ${n}, ${SOURCE_LABEL(active, i)}${active.stale ? ", stale" : ""}`
+    if (this.lastActive !== null && this.lastActive !== a.activeId) this.options.onVariantChange(description)
     this.lastActive = a.activeId
-    // For the count mark: CSS writes it after the last word (see editor.css).
-    const shown = a.variants.findIndex((v) => v.id === a.activeId)
-    if (n > 1) this.dom.style.setProperty("--pp-count", `"${Math.max(0, shown) + 1}/${n}"`)
-    else this.dom.style.removeProperty("--pp-count")
+    // An empty last line holds only the caret: a reserve after it would add a line to the block.
+    const last = this.node.lastChild
+    this.dom.classList.toggle("pp-open-end", !last || last.type.name === "hardBreak")
     if (n <= 1 && !a.conflict) {
-      if (this.lastMetaKey !== "") {
+      this.dom.style.removeProperty("--pp-count")
+      if (this.controls) {
+        this.controls = null
         this.lastMetaKey = ""
         this.meta.replaceChildren()
       }
       return
     }
-    const i = Math.max(0, a.variants.findIndex((v) => v.id === a.activeId))
-    const active = a.variants[i]!
-    const metaKey = `${n}|${i}|${active.id}|${active.source}|${active.mode ?? ""}|${Boolean(active.stale)}|${a.conflict}|${a.variants.map((v) => v.source).join("")}`
-    // Skip rebuilding DOM when only `rev` or text changed (every keystroke).
+    const label = a.conflict ? "Pick one" : `${active.stale ? "Stale " : active.source === "ai" ? "AI " : ""}${i + 1}/${n}`
+    const metaKey = `${label}|${description}|${active.id}|${a.variants.map((v) => v.source).join()}`
+    // Nothing to do when only `rev` or text changed (every keystroke).
     if (metaKey === this.lastMetaKey) return
     this.lastMetaKey = metaKey
+    // CSS keeps room after the last word for exactly this text (see editor.css).
+    this.dom.style.setProperty("--pp-count", `"${label}"`)
 
-    const dots = a.variants
-      .map((v, j) => `<span class="pp-dot${j === i ? " is-active" : ""}${v.source === "ai" ? " is-ai" : ""}"></span>`)
-      .join("")
-    // Two quiet parts: a thin pager in the left margin (always there, easy to ignore) and a small
-    // pill tucked into the block's own bottom padding so it never covers the paragraph below.
-    this.meta.innerHTML =
-      `<button type="button" class="pp-pager${active.source === "ai" ? " is-ai" : ""}" data-action="open" aria-label="Show all variants">${dots}</button>` +
-      `<span class="pp-pill${active.source === "ai" ? " is-ai" : ""}${active.stale ? " is-stale" : ""}">` +
-      `<button type="button" class="pp-nav" data-action="prev" aria-label="Previous variant">‹</button>` +
-      `<button type="button" class="pp-label" data-action="open" aria-label="Show all variants"><span class="pp-label-text">${a.conflict ? "Pick one · " : ""}${escapeHtml(SOURCE_LABEL(active, i))}${active.stale ? " · stale" : ""}</span></button>` +
-      `<button type="button" class="pp-nav" data-action="next" aria-label="Next variant">›</button></span>`
+    const { pager, count } = (this.controls ??= makeControls(this.meta))
+    while (pager.children.length > n) pager.lastChild!.remove()
+    while (pager.children.length < n) pager.appendChild(document.createElement("span"))
+    a.variants.forEach((v, j) => {
+      pager.children[j]!.className = `pp-dot${j === i ? " is-active" : ""}${v.source === "ai" ? " is-ai" : ""}`
+    })
+    pager.classList.toggle("is-ai", active.source === "ai")
+    count.classList.toggle("is-ai", active.source === "ai" && !active.stale && !a.conflict)
+    count.textContent = label
+    count.setAttribute("aria-label", `${a.conflict ? "Pick one. " : ""}${description}. Show all versions`)
   }
 
   update(node: PMNode) {
@@ -793,8 +813,7 @@ class VariantBlockView implements NodeView {
   destroy() {
     this.detach()
     this.meta.removeEventListener("click", this.onMetaClick)
-    this.contentDOM.removeEventListener("mousedown", this.onCountPress)
-    this.contentDOM.removeEventListener("click", this.onCountClick)
+    this.meta.removeEventListener("mousedown", this.keepFocus)
   }
 }
 

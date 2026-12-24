@@ -11,7 +11,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Packages, TypeScript, Effect 4 | Toolchain; Backend runtime is Node | Current |
 | Blocks, variants, conflict rule | Data model additions | Current |
 | Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22); The block picker fits the space it has (2026-12-24); Move block buttons (2026-12-22) | Current |
-| Versions UI | Quieter versions (its margin dots replaced by Choosing how versions are marked, 2026-12-22); Editor UX pass; Undo for deleted versions | Current |
+| Versions UI | The version arrows move into the count (2026-12-24), over Choosing how versions are marked (2026-12-22) and Quieter versions; Editor UX pass; Undo for deleted versions | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
 | Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22); Images (2026-12-22) | Current |
 | Images: storage, upload, limits | Images (2026-12-22) | Built; no R2 account yet, and no export or cleanup |
@@ -142,7 +142,7 @@ Short records of choices made while building, newest last. Open questions for th
 
 ## 2026-12-13: Quieter versions
 - _Superseded in part by "Choosing how versions are marked"._ AI and other versions no longer tint the block or add a row under it. A block with versions shows a thin pager of dots in the left margin (violet for AI, the current one solid); tapping it opens the list of versions. Swiping the block still flips between them.
-- The arrows and the source label ("AI · punchier") sit in a small pill under the block that shows only while the caret is in it, while swiping, on hover (mouse), and always for a conflict that needs a choice.
+- _Superseded by "The version arrows move into the count"._ The arrows and the source label ("AI · punchier") sit in a small pill under the block that shows only while the caret is in it, while swiping, on hover (mouse), and always for a conflict that needs a choice.
 - Alternative phrases are underlined with a faint dotted line; the tint appears only inside the block being edited.
 - Swipes change the text at release (no waiting for an exit animation).
 
@@ -266,7 +266,7 @@ Kept Tiptap/ProseMirror as the engine and fixed the main editing, toolbar, and v
 - **Lists & paste:** `transformPastedHTML` flattens pasted `<ul>`/`<ol>` into PocketPress's single-block list shape while preserving inline marks; Enter on an empty middle list item splits the list around a plain paragraph; Backspace at offset 0 of a heading, quote, or list converts it back to a paragraph.
 - **Title ↔ Body flow:** restored `Tab` order on title and tags, wired `ArrowUp` at the top of the first block (and `Backspace` in an empty first block) to focus the title, and `ArrowDown` at the end of the title to enter the body.
 - **Formatting & menus:** replaced blind block-type cycling with an explicit `BlockPicker` popover (Paragraph, H2, H3, Quote, Bulleted list, Numbered list, Divider), added a live-filtered `/` `SlashMenu`, added a fine-pointer desktop `SelectionMenu` bubble bar (kept off touch phones so it never collides with the OS Cut/Copy/Paste callout), and gave the toolbar uniform SVG icons, an inline Code toggle, and a live version count badge.
-- **Variants & `alt` phrases:** tucked `.pp-pill` inside multi-variant blocks' own bottom padding so it never covers the next paragraph; disabled swipe capture on single-variant blocks so diagonal scrolls never wobble; added a live peeking preview of the incoming version while swiping; replaced the keyboard-bouncing bottom sheet for `alt` spans with a non-focus-stealing inline `AltPopover`; autofocused `LinkSheet`; and added word-level LCS diffs (`wordDiff.ts`) inside `VariantSheet`.
+- **Variants & `alt` phrases:** tucked `.pp-pill` inside multi-variant blocks' own bottom padding so it never covers the next paragraph (_superseded: there is no pill, see The version arrows move into the count_); disabled swipe capture on single-variant blocks so diagonal scrolls never wobble; added a live peeking preview of the incoming version while swiping; replaced the keyboard-bouncing bottom sheet for `alt` spans with a non-focus-stealing inline `AltPopover`; autofocused `LinkSheet`; and added word-level LCS diffs (`wordDiff.ts`) inside `VariantSheet`.
 
 ## 2026-12-14: Postgres storage
 
@@ -568,10 +568,22 @@ The neighbouring block is what moves in the document, so the caret's block isn't
 
 The owner disliked the margin dots and pill as the default mark, liked four alternatives, and picked a count after the text. Settings now offers that (the default), an edge line, segments under the block, or nothing. It's kept per device, like haptics. The margin dots are no longer offered, which replaces that part of _Quieter versions_.
 
-In every mark but "nothing", the pill still shows under the block the caret is in. "Nothing" keeps it for a conflict only. The count is drawn by CSS, so typing never has to move an element, and it opens the versions only when the caret is in another block.
+_Superseded by "The version arrows move into the count":_ In every mark but "nothing", the pill still shows under the block the caret is in. "Nothing" keeps it for a conflict only. The count is drawn by CSS, so typing never has to move an element, and it opens the versions only when the caret is in another block.
 
 ## 2026-12-24: The block picker fits the space it has
 
 The toolbar's block picker ran off the top of a small phone with the keyboard up. It now does what the slash menu does (two columns, then scrolling), through the same `fitColumns`, and may likewise cover the top bar while open.
 
 In two columns the picker drops its Markdown hints (`##`, `>`): at 320px there isn't room for them beside the labels.
+
+## 2026-12-24: The version arrows move into the count
+
+The owner approved it. The pill under a block is gone, with the 38px of padding it needed. A control sits at the right edge of the text's last line: `2/3` at rest, `‹ › 2/3` while the caret is in the block or the mouse is over it. They are real buttons with 36px targets.
+
+- **Room:** an invisible `::after` after the last word holds space for the arrows and the label, at rest too, so focusing moves nothing. It has no word joiner: it may wrap onto a line of its own, which is better than words jumping between lines while being typed. So a block whose last line is nearly full is one line taller. An empty last line gets no reserve.
+- **Marks:** the edge line and segments show the same control while active; "nothing" shows none and reserves nothing, except for a conflict.
+- **Labels:** `2/3`, `AI 2/3` (violet), `Stale 2/3`, `Pick one`. The AI mode ("punchier") is in the versions sheet and the button's accessible name, and a status line reads out each switch. Tapping the label opens the sheet.
+- **Conflicts:** swiping and Mod+Alt+arrows now only browse. The flag stays until the writer picks a version in the sheet (or deletes all but one). Before, a stray swipe could settle it.
+- **Keyboard:** tapping the control doesn't blur the editor. An open IME composition is committed before any switch, by blurring and refocusing (ProseMirror has no public call for it).
+- **Swipes** may start on the control, which fades while swiping.
+
