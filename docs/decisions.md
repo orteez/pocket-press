@@ -11,7 +11,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Packages, TypeScript, Effect 4 | Toolchain; Backend runtime is Node | Current |
 | Blocks, variants, conflict rule | Data model additions | Current |
 | Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22); The block picker fits the space it has (2026-12-24); Move block buttons (2026-12-22) | Current |
-| Versions UI | The version arrows move into the count (2026-12-24), over Choosing how versions are marked (2026-12-22) and Quieter versions; Editor UX pass; Undo for deleted versions; Rewrites are shown as plain text (2026-12-24) | Current |
+| Versions UI | The version arrows move into the count (2026-12-24), The incoming version slides in beside the text (2026-12-24), over Choosing how versions are marked (2026-12-22) and Quieter versions; Editor UX pass; Undo for deleted versions; Rewrites are shown as plain text (2026-12-24) | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
 | Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22); Images (2026-12-22) | Current |
 | Images: storage, upload, limits | Images (2026-12-22) | Built; no R2 account yet, and no export or cleanup |
@@ -615,3 +615,9 @@ Left out: the light theme's own faint text (placeholders, for one) is below 4.5:
 Marked changes are unreadable when a version is a rewrite. A version is now marked by default only if it shares at least 60% of its words with the active one (twice the words in common over the words in both). Below that it shows as plain text. 60% keeps small fixes marked, and the sample post's reworded sentence, at 54%, is already hard to read.
 
 "Show changes" is still one button for the whole list. It reads "Show changes" while any version is plain, and pressing it marks them all; then "Hide changes" clears them all. Wording suggestions are unchanged: plain until asked.
+
+## 2026-12-24: The incoming version slides in beside the text, not over it
+
+The card peeking in during a swipe started 82% of the block's width away, so it ran over the lines still on screen. It now starts a full width plus 8px away, moves with them, and on release glides in from where it was. The commit and cancel thresholds are unchanged.
+
+It is labelled with the count it will have (`2/2`, `AI 3/3`, `Stale 2/3`) in place of the old tag ("Mine 2", "AI · tighten"). The label sits beside the first line, on the edge that comes into view first: a line of its own cut the text off in a one-line block. A taller version is clipped at the block's height, so nothing below moves.
