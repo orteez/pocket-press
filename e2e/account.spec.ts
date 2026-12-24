@@ -46,7 +46,7 @@ test("the blog page shows its addresses, numbers and what's published, and flags
   await sheet(a).getByLabel("Address").fill("amy")
   await sheet(a).getByRole("button", { name: "Create blog" }).tap()
   await sheet(a).getByRole("button", { name: "Publish", exact: true }).tap()
-  await expect(sheet(a).locator(".publish-status")).toContainText("Readers see the latest version")
+  await expect(sheet(a).locator(".publish-status")).toContainText("It's live on Slow Notes")
   await a.keyboard.press("Escape")
   await backToList(a)
 
@@ -83,7 +83,7 @@ test("one tap exports every post, the theme and a manifest, offline too", async 
   await sheet(a).getByLabel("Address").fill("amy")
   await sheet(a).getByRole("button", { name: "Create blog" }).tap()
   await sheet(a).getByRole("button", { name: "Publish", exact: true }).tap()
-  await expect(sheet(a).locator(".publish-status")).toContainText("Readers see the latest version")
+  await expect(sheet(a).locator(".publish-status")).toContainText("It's live on Slow Notes")
 
   // The account screen hears how the blog looks; the service worker keeps the app for later.
   await a.goto("/?view=account")

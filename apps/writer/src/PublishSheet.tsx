@@ -1,9 +1,10 @@
 import { THEMES } from "@pocketpress/renderer"
 import type { Blog, Publication, Series, ThemeId } from "@pocketpress/schema"
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { api, PublishProblem } from "./api.ts"
 import { ago } from "./ago.ts"
 import { BlogForm } from "./BlogForm.tsx"
+import { copyText } from "./postText.ts"
 import { ThemePicker } from "./ThemePicker.tsx"
 import { undoable } from "./Toast.tsx"
 
@@ -37,6 +38,16 @@ export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: 
   const optionsId = useId()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Set by a publish made while this sheet is open: the status line celebrates it. */
+  const [live, setLive] = useState<"first" | "updated" | null>(null)
+  const [copied, setCopied] = useState(false)
+  const publishedTap = useRef(-Infinity)
+
+  useEffect(() => {
+    if (!copied) return
+    const t = window.setTimeout(() => setCopied(false), 1500)
+    return () => window.clearTimeout(t)
+  }, [copied])
 
   const load = async () => {
     setState({ kind: "loading" })
@@ -116,6 +127,8 @@ export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: 
   const upToDate = publication !== null && publication.draftVersion === version && publication.themeId === themeId &&
     publication.seriesId === seriesId
   const chosenSeries = series.find((x) => x.seriesId === seriesId)?.title
+  const coarse = matchMedia("(pointer: coarse)").matches
+  const canShare = coarse && typeof navigator.share === "function"
   const run = async (f: () => Promise<void>) => {
     setBusy(true)
     setError(null)
@@ -136,8 +149,34 @@ export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: 
     run(async () => {
       const p = await api.publish(postId, { expectedVersion: version, themeId, seriesId })
       setState({ ...state, publication: p })
+      setLive(publication === null ? "first" : "updated")
+      publishedTap.current = performance.now()
       onPublished(p, blog)
     })
+  const linkFailed = () =>
+    setError(`Couldn't copy the link. ${coarse ? "Press and hold" : "Select"} the address above to copy it.`)
+  /** Called straight from the tap: the share sheet and the clipboard both insist on that. */
+  const passOn = async (p: Publication) => {
+    setError(null)
+    if (canShare) {
+      try {
+        await navigator.share({ title: p.title, url: p.url })
+      } catch (err) {
+        // Closed by the writer, or a second tap while the share sheet is already open.
+        if (!(err instanceof Error && (err.name === "AbortError" || err.name === "InvalidStateError"))) linkFailed()
+      }
+    } else if (await copyText(p.url)) {
+      setCopied(true)
+    } else {
+      linkFailed()
+    }
+  }
+  const primary = () => {
+    if (busy) return
+    if (!publication || !upToDate) return void publish()
+    // A double tap on Publish must not go on to open the share sheet.
+    if (performance.now() - publishedTap.current >= 600) void passOn(publication)
+  }
   const addSeries = () =>
     run(async () => {
       const created = await api.createSeries({ title: newTitle.trim(), description: "" })
@@ -149,6 +188,7 @@ export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: 
     run(async () => {
       const was = publication
       await api.unpublish(postId)
+      setLive(null)
       setState({ ...state, publication: null })
       onPublished(null, blog)
       if (!was) return
@@ -166,15 +206,25 @@ export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: 
   return (
     <div className="publish-sheet">
       <div className="publish-body">
-        <p className="sheet-note publish-status">
+        <p className={`sheet-note publish-status${upToDate && live ? " is-live" : ""}`} role="status">
           {publication === null
             ? <>Not published. It will appear on <strong>{blog.title}</strong>.</>
             : upToDate
-            ? <>Published {ago(publication.publishedAt)}. Readers see the latest version.</>
+            ? live === "first"
+              ? <><strong>It's live</strong> on {blog.title}.</>
+              : live === "updated"
+              ? <><strong>Your changes are live.</strong></>
+              : <>Published {ago(publication.publishedAt)}. Readers see the latest version.</>
+            : publication.draftVersion === version
+            ? <>Published {ago(publication.publishedAt)}. Your new options aren't live yet.</>
             : <>Published {ago(publication.publishedAt)}. You have changes readers don't see yet.</>}
         </p>
         {publication && (
-          <a className="publish-link" href={publication.url} target="_blank" rel="noopener">{publication.url.replace(/^https?:\/\//, "")} ↗</a>
+          <a className="publish-link" href={publication.url} target="_blank" rel="noopener">
+            <span className="sr-only">View post: </span>
+            <span className="publish-url">{publication.url.replace(/^https?:\/\//, "")}</span>
+            <span className="publish-arrow" aria-hidden="true"> ↗</span>
+          </a>
         )}
         <button type="button" className="options-row" aria-expanded={optionsOpen} aria-controls={optionsId} onClick={() => setOptionsOpen(!optionsOpen)}>
           <span className="options-title">Options</span>
@@ -212,10 +262,12 @@ export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: 
       </div>
       <div className="publish-actions">
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button type="button" className="primary-btn" disabled={busy || upToDate} onClick={() => void publish()}>
-          {busy ? "Working…" : publication === null ? "Publish" : upToDate ? "Up to date" : "Publish changes"}
+        {/* One button throughout, so focus stays on it. aria-disabled, not disabled, for the same reason. */}
+        <button type="button" className="primary-btn" aria-disabled={busy || undefined} onClick={primary}>
+          {busy ? "Working…" : publication === null ? "Publish" : !upToDate ? "Publish changes" : canShare ? "Share" : copied ? "Copied" : "Copy link"}
         </button>
         {publication && <button type="button" className="link-btn unpublish-btn" disabled={busy} onClick={() => void unpublish()}>Unpublish</button>}
+        <span className="sr-only" role="status">{copied ? "Link copied" : ""}</span>
       </div>
     </div>
   )

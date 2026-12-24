@@ -23,7 +23,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Inbox | Fragment capture | Current |
 | Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups, Passkeys (2026-12-22) | "No passwords" superseded |
 | Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22); OAuth for assistants (2026-12-22) | Current; OAuth not yet tried with a real assistant |
-| Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching); Accent colour, the free theme tweak (2026-12-22); Options on the publish sheet (2026-12-24) | Current; paid tweaks and custom CSS aren't built |
+| Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching); Accent colour, the free theme tweak (2026-12-22); Options on the publish sheet (2026-12-24); A published post's one action is passing the link on (2026-12-24) | Current; paid tweaks and custom CSS aren't built |
 | Which hosts answer, feed ids | Unknown hosts and feed ids (2026-12-22); Publishing (subdomains) | Current; custom domains themselves aren't built |
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
@@ -636,3 +636,13 @@ It is labelled with the count it will have (`2/2`, `AI 3/3`, `Stale 2/3`) in pla
 Alt used to mark the selection and stop, with the underline hidden under the selection, so it seemed to do nothing. Now it opens the phrase popover with its field focused in the same tap, which keeps the phone keyboard up. The phrase stays highlighted and the caret goes after it.
 
 The mark is made only when an alternative is added, in one step, so one undo returns plain text. Closing with ×, Escape or an empty "done" leaves the post untouched: nothing to sync, no dotted phrase with no choices. Words typed but not added are dropped by × and Escape, which are deliberate, and kept as an unchosen alternative when the writer taps elsewhere. Alt on a selection that touches an existing phrase opens that phrase, where it used to replace its mark and lose its alternatives.
+
+## 2026-12-24: A published post's one action is passing the link on
+
+Publishing ended flat: a long raw address and a disabled "Up to date" button in accent orange, with no way to share or copy.
+
+- **One primary action.** It is Publish, Publish changes, or, once readers have the latest, passing the link on. It stays one button throughout, so keyboard focus stays put, and uses `aria-disabled` while busy for the same reason.
+- **Share only on a coarse pointer** where the browser can share: a phone's share sheet is the natural way on, and a desktop's is not. Elsewhere it is Copy link. A tap just after publishing is ignored, so a double tap doesn't open the share sheet.
+- **The address line is the View link.** One line, long-pressable, with no separate View or second Copy button.
+- **No success screen.** The status line says "It's live" or "Your changes are live" for as long as that sheet is open and nothing differs. When only the theme or series differs, it says the new options aren't live yet.
+

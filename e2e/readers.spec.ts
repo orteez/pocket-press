@@ -10,7 +10,7 @@ test("the writer finds reader counts on their own screen, not on the posts list"
   await sheet.getByLabel("Address").fill("amy")
   await sheet.getByRole("button", { name: "Create blog" }).tap()
   await sheet.getByRole("button", { name: "Publish", exact: true }).tap()
-  await expect(sheet.locator(".publish-status")).toContainText("Readers see the latest version")
+  await expect(sheet.locator(".publish-status")).toContainText("It's live on Slow Notes")
 
   const reader = await device(null)
   await reader.goto(`${server.url}/@amy/welcome-to-pocketpress`, { referer: "https://news.example/story" })
