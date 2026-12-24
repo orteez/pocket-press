@@ -432,11 +432,54 @@ describe("editor UX upgrades", () => {
   it("does not rebuild variant meta DOM nodes on every keystroke", () => {
     const e = make()
     const blockEl = e.view.dom.querySelector('.pp-block[data-block-id="b2"]')!
-    const pillBefore = blockEl.querySelector(".pp-pill")!
+    const countBefore = blockEl.querySelector(".pp-count")!
     const pos = posOf(e, "b2")
     e.commands.setTextSelection(pos + 6)
     typeText(e, " typing")
-    expect(blockEl.querySelector(".pp-pill")).toBe(pillBefore)
+    expect(blockEl.querySelector(".pp-count")).toBe(countBefore)
+  })
+
+  it("switching updates the same buttons in place, so a focused one keeps focus", () => {
+    const e = make()
+    const blockEl = e.view.dom.querySelector('.pp-block[data-block-id="b2"]')!
+    const buttons = () => [...blockEl.querySelectorAll("button")]
+    const before = buttons()
+    e.commands.cycleVariant(1, posOf(e, "b2"))
+    expect(buttons()).toEqual(before)
+    buttons().forEach((b, i) => expect(b).toBe(before[i]))
+    expect(blockEl.querySelector(".pp-count")!.textContent).toBe("AI 2/3")
+    expect(blockEl.querySelector(".pp-count")!.getAttribute("aria-label")).toBe("Version 2 of 3, AI. Show all versions")
+  })
+
+  it("browsing a sync conflict leaves it open; only picking a version settles it", () => {
+    const e = new Editor({
+      extensions: pocketPressExtensions(),
+      content: blocksToDoc(blocks.map((b) => (b.id === "b2" ? { ...b, conflict: true } : b)))
+    })
+    editor = e
+    const attrs = () => e.state.doc.nodeAt(posOf(e, "b2"))!.attrs
+    const count = () => e.view.dom.querySelector('.pp-block[data-block-id="b2"] .pp-count')!.textContent
+    expect(count()).toBe("Pick one")
+    e.commands.cycleVariant(1, posOf(e, "b2"))
+    expect([attrs().activeId, attrs().conflict]).toEqual(["p2", true])
+    e.commands.addVariant({}, posOf(e, "b2"))
+    expect(attrs().conflict).toBe(true)
+    e.commands.setActiveVariant("p1", posOf(e, "b2"))
+    expect([attrs().activeId, attrs().conflict]).toEqual(["p1", false])
+    expect(count()).toBe("1/4")
+  })
+
+  it("deleting down to one version settles a sync conflict", () => {
+    const e = new Editor({
+      extensions: pocketPressExtensions(),
+      content: blocksToDoc(blocks.map((b) => (b.id === "b2" ? { ...b, conflict: true } : b)))
+    })
+    editor = e
+    e.commands.dropVariant("p3", posOf(e, "b2"))
+    expect(e.state.doc.nodeAt(posOf(e, "b2"))!.attrs.conflict).toBe(true)
+    e.commands.dropVariant("p2", posOf(e, "b2"))
+    expect(e.state.doc.nodeAt(posOf(e, "b2"))!.attrs.conflict).toBe(false)
+    expect(e.view.dom.querySelector('.pp-block[data-block-id="b2"] .pp-meta')!.childElementCount).toBe(0)
   })
 
   it("does not hijack plain Alt+ArrowLeft/Right (macOS word navigation)", () => {

@@ -52,6 +52,6 @@ export const seedBlocks: Array<Block> = [
   },
   {
     id: "b_help", type: "paragraph", rev: 0, activeId: "v_h1",
-    variants: [v("v_h1", "Try it: swipe a block with dots in its margin sideways to flip between versions, tap a dotted phrase to pick a word, select some text and tap Alt to make your own.")]
+    variants: [v("v_h1", "Try it: swipe a block with a count after its text sideways to flip between versions, tap a dotted phrase to pick a word, select some text and tap Alt to make your own.")]
   }
 ]

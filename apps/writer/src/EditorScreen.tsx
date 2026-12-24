@@ -1,4 +1,4 @@
-import { docToBlocks, blocksToDoc, insertKept, isKeptType, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
+import { docToBlocks, blocksToDoc, endComposition, insertKept, isKeptType, pocketPressExtensions, type TextBlockType } from "@pocketpress/editor"
 import { DEFAULT_THEME, excerptOf, imageIdOf, MAX_IMAGES_PER_POST, MAX_TITLE_LENGTH, sameTags, type Block, type ThemeId, type Tweaks } from "@pocketpress/schema"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
@@ -158,6 +158,8 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
   // Callbacks from inside ProseMirror plugins are wired once; route them through a ref.
   const openRef = useRef<{ variants: (pos: number, limit: boolean) => void }>({ variants: () => {} })
   const fileEl = useRef<HTMLInputElement>(null)
+  /** Says which version is shown, for a screen reader. */
+  const announceEl = useRef<HTMLParagraphElement>(null)
 
   const extensions = useMemo(() => pocketPressExtensions({
     onOpen: (info) => {
@@ -166,7 +168,10 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
     },
     onOpenVariants: (pos) => openRef.current.variants(pos, false),
     onVariantLimit: (pos) => openRef.current.variants(pos, true),
-    onVariantChange: tick,
+    onVariantChange: (description) => {
+      tick()
+      if (announceEl.current) announceEl.current.textContent = description
+    },
     onExitTop: () => {
       const el = titleEl.current
       if (!el) return
@@ -277,7 +282,9 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
 
   openRef.current.variants = (pos, limit) => {
     const id = editor.state.doc.nodeAt(pos)?.attrs.blockId as string | undefined
-    if (id) openSheet({ kind: "variants", blockId: id, limit })
+    if (!id) return
+    endComposition(editor.view)
+    openSheet({ kind: "variants", blockId: id, limit })
   }
 
   // Leaving the editor some other way than the back button (the browser's back, a link):
@@ -477,6 +484,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
         </div>
       </header>
       <StatusBanner status={sync} />
+      <p className="sr-only" role="status" ref={announceEl} />
       {notice && <p className="save-notice" role="status" onClick={() => setNotice(null)}>{notice}</p>}
       </div>
 
@@ -545,14 +553,18 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.4 4.5" /><path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07l1.43-1.4" /></svg>
           </button>
           <button type="button" className="toolbar-alt" disabled={!ui.hasSelection} onClick={() => { editor.chain().focus().setAlt().run(); tap() }}>Alt</button>
-          <button type="button" onClick={() => { editor.chain().focus().addVariant().run() }} aria-label="+ Version" title="Add a version">
+          <button type="button" onClick={() => { endComposition(editor.view); editor.chain().focus().addVariant().run() }} aria-label="+ Version" title="Add a version">
             <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5" /><path d="M12 8.5v7M8.5 12h7" /></svg>
           </button>
           <button
             type="button"
             className="toolbar-versions"
             disabled={!ui.blockId}
-            onClick={() => ui.blockId && openSheet({ kind: "variants", blockId: ui.blockId, limit: false })}
+            onClick={() => {
+              if (!ui.blockId) return
+              endComposition(editor.view)
+              openSheet({ kind: "variants", blockId: ui.blockId, limit: false })
+            }}
             aria-label="Versions"
             title="Versions"
           >

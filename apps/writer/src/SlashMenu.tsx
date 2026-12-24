@@ -1,3 +1,4 @@
+import { endComposition } from "@pocketpress/editor"
 import type { Editor } from "@tiptap/core"
 import { useEditorState } from "@tiptap/react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
@@ -91,7 +92,10 @@ export const SlashMenu = ({ editor, frameRef, disabled, onImage }: {
   const run = (cmd: SlashCommand) => {
     if (!match) return
     editor.chain().focus().deleteRange({ from: match.from, to: match.to }).run()
-    if (cmd.id === "version") editor.chain().focus().addVariant().run()
+    if (cmd.id === "version") {
+      endComposition(editor.view)
+      editor.chain().focus().addVariant().run()
+    }
     else if (cmd.id === "picture") onImage?.()
     else applyBlockOption(editor, cmd.id)
     tick()

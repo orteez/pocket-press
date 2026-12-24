@@ -125,7 +125,7 @@ test("load, open and type", async ({ device }) => {
   // Opening and closing a sheet.
   const sheet: Array<number> = []
   for (let i = 0; i < RUNS; i++) {
-    sheet.push(await paintAfter(page, () => page.getByRole("button", { name: "Versions" }).dispatchEvent("click"), ".sheet-root.is-open"))
+    sheet.push(await paintAfter(page, () => page.getByRole("button", { name: "Versions", exact: true }).dispatchEvent("click"), ".sheet-root.is-open"))
     await page.keyboard.press("Escape")
     await page.waitForFunction(() => !document.querySelector(".sheet-root.is-open"))
   }
@@ -431,7 +431,7 @@ test("frames on a larger library", async ({ device, server }) => {
   samples = []
   for (let i = 0; i < FRAME_RUNS; i++) {
     await probeStart(page)
-    sheet.push(await paintAfter(page, () => page.getByRole("button", { name: "Versions" }).dispatchEvent("click"), ".sheet-root.is-open"))
+    sheet.push(await paintAfter(page, () => page.getByRole("button", { name: "Versions", exact: true }).dispatchEvent("click"), ".sheet-root.is-open"))
     await page.keyboard.press("Escape")
     await page.waitForFunction(() => !document.querySelector(".sheet-root.is-open"))
     samples.push(await probeStop(page))
