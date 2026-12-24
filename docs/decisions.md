@@ -646,7 +646,6 @@ Publishing ended flat: a long raw address and a disabled "Up to date" button in 
 - **The address line is the View link.** One line, long-pressable, with no separate View or second Copy button.
 - **No success screen.** The status line says "It's live" or "Your changes are live" for as long as that sheet is open and nothing differs. When only the theme or series differs, it says the new options aren't live yet.
 
-
 ## 2026-12-24: The Undo toast moves to the top while a sheet is open
 
 At the bottom it covered what it had just changed, such as the list of versions. While any sheet is open it now sits at the top, over the dimmed page, and returns to the bottom when the sheet closes, replaying its short entrance there. It is CSS only, so the 6 seconds keep running. A sheet at its full height on a phone with a notch can still have its grip under the toast. As before, Tab stays inside the open sheet, so a keyboard reaches Undo only after closing it.
