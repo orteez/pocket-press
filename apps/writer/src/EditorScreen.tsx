@@ -516,7 +516,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
           <SlashMenu editor={editor} frameRef={frameRef} disabled={sheet.kind !== "none" || altId !== null} onImage={pickPicture} />
           <SelectionMenu editor={editor} frameRef={frameRef} suppressed={overlayOpen} onOpenLink={() => openSheet({ kind: "link" })} />
           {altId && <AltPopover editor={editor} altId={altId} frameRef={frameRef} onDone={closeAlt} />}
-          <BlockPicker open={blockPickerOpen} active={ui.kind} editor={editor} onClose={closeBlockPicker} onImage={pickPicture} />
+          <BlockPicker open={blockPickerOpen} active={ui.kind} editor={editor} frameRef={frameRef} onClose={closeBlockPicker} onImage={pickPicture} />
         </>
       )}
 

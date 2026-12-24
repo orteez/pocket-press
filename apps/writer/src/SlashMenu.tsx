@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core"
 import { useEditorState } from "@tiptap/react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { applyBlockOption, type BlockKind } from "./BlockPicker.tsx"
+import { EDGE, fitColumns } from "./fitMenu.ts"
 import { tick } from "./haptics.ts"
 
 interface SlashCommand {
@@ -29,9 +30,8 @@ interface SlashMatch {
   readonly query: string
 }
 
-/** Between the menu and the caret, and between the menu and the edge of the space it has. */
+/** Between the menu and the caret. */
 const GAP = 6
-const EDGE = 4
 
 /**
  * Slash command menu triggered by typing `/` at the start of an empty paragraph.
@@ -116,13 +116,7 @@ export const SlashMenu = ({ editor, frameRef, disabled, onImage }: {
       const above = caret.top - box.top - GAP - EDGE
       const below = (bar?.top ?? box.bottom) - caret.bottom - GAP - EDGE
       const scrolled = menu.scrollTop
-      menu.style.maxHeight = ""
-      delete menu.dataset.columns
-      if (menu.offsetHeight > Math.max(above, below)) {
-        menu.dataset.columns = "2"
-        menu.style.setProperty("--slash-rows", String(Math.ceil(items.length / 2)))
-      }
-      const natural = menu.offsetHeight
+      const natural = fitColumns(menu, Math.max(above, below))
       const up = natural > below && above > below
       const room = Math.max(0, up ? above : below)
       menu.style.maxHeight = `${room}px`
