@@ -1,6 +1,7 @@
 import { Mark, mergeAttributes } from "@tiptap/core"
 import type { Node as PMNode } from "@tiptap/pm/model"
-import { Plugin, PluginKey } from "@tiptap/pm/state"
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state"
+import { Decoration, DecorationSet } from "@tiptap/pm/view"
 import { newId } from "./ids.ts"
 
 export interface AltInfo {
@@ -16,11 +17,48 @@ export interface AltMarkOptions {
   onOpen: (info: AltInfo) => void
 }
 
+/**
+ * A phrase the writer is giving an alternative to. Nothing in the document changes until there is
+ * one, so closing without typing leaves no mark, no undo step and nothing to sync.
+ */
+export interface PendingAlt {
+  blockId: string
+  from: number
+  to: number
+  text: string
+}
+
+export const pendingAltKey = new PluginKey<PendingAlt | null>("pendingAlt")
+
+/** Where the pending phrase is now. A sync may have replaced its block, so look for the words again. */
+const relocate = (doc: PMNode, p: PendingAlt, from: number, to: number): PendingAlt | null => {
+  if (from < to && to <= doc.content.size && doc.textBetween(from, to) === p.text) return { ...p, from, to }
+  let best: PendingAlt | null = null
+  doc.forEach((block, offset) => {
+    if (block.attrs.blockId !== p.blockId) return
+    block.descendants((node, pos) => {
+      if (!node.isTextblock) return true
+      const start = offset + pos + 2
+      const text = node.textBetween(0, node.content.size, undefined, " ")
+      for (let i = text.indexOf(p.text); i >= 0; i = text.indexOf(p.text, i + 1)) {
+        if (!best || Math.abs(start + i - p.from) < Math.abs(best.from - p.from)) best = { ...p, from: start + i, to: start + i + p.text.length }
+      }
+      return false
+    })
+  })
+  return best
+}
+
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
     alt: {
       /** Turn the current selection into an alt span (its text becomes option 1). */
       setAlt: (extraOptions?: Array<string>) => ReturnType
+      /** Hold the selection as a `PendingAlt` and put the caret after it. */
+      startAlt: () => ReturnType
+      /** Mark the pending phrase with `text` as its alternative, shown in its place if `activate`. One undo step. */
+      commitAlt: (altId: string, text: string, activate?: boolean) => ReturnType
+      cancelAlt: () => ReturnType
       chooseAltOption: (altId: string, index: number) => ReturnType
       addAltOption: (altId: string, text: string, activate?: boolean) => ReturnType
       removeAltOption: (altId: string, index: number) => ReturnType
@@ -127,6 +165,37 @@ export const AltMark = Mark.create<AltMarkOptions>({
         }
         return true
       },
+      startAlt: () => ({ state, tr, dispatch }) => {
+        const { from, to, empty, $from, $to } = state.selection
+        if (empty || !$from.sameParent($to) || $from.depth < 1) return false
+        // An existing phrase keeps its alternatives: marking over it would drop them.
+        if (state.doc.rangeHasMark(from, to, this.type)) return false
+        const text = state.doc.textBetween(from, to)
+        const blockId = $from.node(1).attrs.blockId as string | undefined
+        if (!text.trim() || !blockId) return false
+        if (dispatch) tr.setMeta(pendingAltKey, { blockId, from, to, text }).setSelection(TextSelection.create(tr.doc, to))
+        return true
+      },
+      commitAlt: (altId, option, activate = true) => ({ state, tr, dispatch }) => {
+        const pending = pendingAltKey.getState(state)
+        const t = option.trim()
+        if (!pending || !t || t === pending.text.trim()) return false
+        if (dispatch) {
+          const { from, to, text } = pending
+          const mark = this.type.create({ altId, options: [text, t], activeIndex: activate ? 1 : 0 })
+          tr.addMark(from, to, mark)
+          if (activate) {
+            const keep = (state.doc.resolve(from).nodeAfter?.marks ?? []).filter((m) => m.type !== this.type)
+            tr.replaceWith(from, to, state.schema.text(t, [...keep, mark]))
+          }
+          tr.setMeta(pendingAltKey, null)
+        }
+        return true
+      },
+      cancelAlt: () => ({ tr, dispatch }) => {
+        if (dispatch) tr.setMeta(pendingAltKey, null)
+        return true
+      },
       chooseAltOption: (altId, index) =>
         rewrite(altId, (info) => (index >= 0 && index < info.options.length ? { options: info.options, activeIndex: index } : null)),
       addAltOption: (altId, text, activate = true) =>
@@ -155,6 +224,24 @@ export const AltMark = Mark.create<AltMarkOptions>({
   addProseMirrorPlugins() {
     const onOpen = () => this.options.onOpen
     return [
+      new Plugin<PendingAlt | null>({
+        key: pendingAltKey,
+        state: {
+          init: () => null,
+          apply: (tr, pending) => {
+            const next = tr.getMeta(pendingAltKey) as PendingAlt | null | undefined
+            if (next !== undefined) return next
+            if (!pending || !tr.docChanged) return pending
+            return relocate(tr.doc, pending, tr.mapping.map(pending.from, 1), tr.mapping.map(pending.to, -1))
+          }
+        },
+        props: {
+          decorations: (state) => {
+            const p = pendingAltKey.getState(state)
+            return p ? DecorationSet.create(state.doc, [Decoration.inline(p.from, p.to, { class: "pp-alt-pending" })]) : null
+          }
+        }
+      }),
       new Plugin({
         key: new PluginKey("altTap"),
         props: {

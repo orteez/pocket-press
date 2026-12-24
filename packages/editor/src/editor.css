@@ -1,4 +1,4 @@
-/* Editor-only styles. Public blog pages never load this. The app defines --fg, --muted, --pp-accent, --pp-ai and --pp-muted. */
+/* Editor-only styles. Public blog pages never load this. The app defines the colour variables used here (app.css). */
 .pp-editor .ProseMirror { outline: none; padding-bottom: 40vh; }
 .pp-editor .ProseMirror > * + * { margin-top: 0.2em; }
 
@@ -24,8 +24,8 @@
 .pp-block .pp-content code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.88em;
-  background: rgba(28, 25, 23, 0.06);
-  border: 1px solid rgba(28, 25, 23, 0.08);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
   border-radius: 5px;
   padding: 0.08em 0.32em;
 }
@@ -107,6 +107,7 @@
 [data-version-mark="segments"] .pp-dot { width: 18px; height: 3px; background: currentColor; opacity: 0.28; }
 [data-version-mark="segments"] .pp-dot.is-ai { background: var(--pp-ai); }
 [data-version-mark="segments"] .pp-dot.is-active { opacity: 1; }
+@media (prefers-color-scheme: dark) { [data-version-mark="segments"] .pp-dot:not(.is-active) { opacity: 0.45; } }
 /* With a line or segments, the count comes with the caret. */
 :is([data-version-mark="line"], [data-version-mark="segments"]) .pp-block:not(.pp-focused, .pp-conflict, :focus-within) .pp-control { visibility: hidden; }
 @media (hover: hover) {
@@ -119,21 +120,25 @@
 .pp-block.pp-conflict .pp-control .pp-nav { display: none; }
 
 .pp-alt {
-  border-bottom: 1.5px dotted rgba(124, 58, 237, 0.55);
+  border-bottom: 1.5px dotted color-mix(in srgb, var(--pp-ai) 55%, transparent);
   cursor: pointer;
 }
-.pp-block.pp-focused .pp-alt, .pp-block:focus-within .pp-alt, .pp-alt:hover { background: var(--pp-alt-bg, rgba(124, 58, 237, 0.1)); border-radius: 3px; }
+.pp-block.pp-focused .pp-alt, .pp-block:focus-within .pp-alt, .pp-alt:hover { background: color-mix(in srgb, var(--pp-ai) 10%, transparent); border-radius: 3px; }
 
-.pp-editor hr { border: 0; border-top: 1px solid var(--pp-rule, #d6d3d1); margin: 1.25em 0; }
+/* The phrase being given an alternative: the selection is gone while its field has the keyboard. */
+.pp-alt-pending { background: color-mix(in srgb, var(--pp-ai) 18%, transparent); border-bottom: 1.5px dotted color-mix(in srgb, var(--pp-ai) 80%, transparent); border-radius: 3px; }
+
+.pp-editor hr { border: 0; border-top: 1px solid var(--pp-rule); margin: 1.25em 0; }
 .pp-editor hr.ProseMirror-selectednode { border-top: 2px solid var(--pp-accent); }
-.pp-kept { border: 1px dashed var(--pp-rule, #d6d3d1); border-radius: 10px; padding: 14px; text-align: center; color: var(--pp-muted); overflow-wrap: anywhere; }
+.pp-kept { border: 1px dashed var(--pp-rule); border-radius: 10px; padding: 14px; text-align: center; color: var(--pp-muted); overflow-wrap: anywhere; }
 .pp-kept-label { font: 600 0.8rem/1.4 system-ui, sans-serif; }
 .pp-kept.ProseMirror-selectednode { border: 2px solid var(--pp-accent); padding: 13px; }
 /* An uploaded picture. The frame has the picture's shape before it arrives, so nothing moves. */
 .pp-image { border: 2px solid transparent; border-radius: 10px; margin: 0 0 8px; }
 .pp-image.ProseMirror-selectednode { border-color: var(--pp-accent); }
-.pp-image-frame { position: relative; margin: 0 auto; max-height: 70vh; background: #f1efec; border-radius: 8px; overflow: hidden; }
+.pp-image-frame { position: relative; margin: 0 auto; max-height: 70vh; background: var(--tint); border-radius: 8px; overflow: hidden; }
 .pp-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+@media (prefers-color-scheme: dark) { .pp-image img { background: var(--fg); } } /* dark line art on a clear background stays visible */
 .pp-image-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px; margin: 0; text-align: center; font: 0.85rem/1.4 system-ui, sans-serif; color: var(--pp-muted); }
 .pp-image-wait[hidden], .pp-image img[hidden] { display: none; }
 .pp-image-caption { margin: 6px 2px 0; font-size: 0.9rem; color: var(--pp-muted); overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -141,7 +146,7 @@
 /* Placeholder decorations land on the node view's outer element. */
 .pp-editor .pp-block.is-empty::before {
   content: attr(data-placeholder); position: absolute; left: 10px; top: 5px;
-  color: #a8a29e; pointer-events: none; font-size: 1.0625rem; line-height: 1.6;
+  color: var(--faint); pointer-events: none; font-size: 1.0625rem; line-height: 1.6;
 }
 
 /* Lists: one block, items on separate lines. The markers are decorations before each line. */

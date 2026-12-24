@@ -1,5 +1,6 @@
+import { THEMES } from "@pocketpress/renderer"
 import type { Blog, Publication, Series, ThemeId } from "@pocketpress/schema"
-import { useEffect, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { api, PublishProblem } from "./api.ts"
 import { ago } from "./ago.ts"
 import { BlogForm } from "./BlogForm.tsx"
@@ -32,6 +33,8 @@ export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: 
   const [themeId, setThemeId] = useState<ThemeId | null>(null)
   const [seriesId, setSeriesId] = useState<string | null>(null)
   const [newTitle, setNewTitle] = useState("")
+  const [optionsOpen, setOptionsOpen] = useState(false)
+  const optionsId = useId()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -112,6 +115,7 @@ export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: 
   const { blog, publication, version, series } = state
   const upToDate = publication !== null && publication.draftVersion === version && publication.themeId === themeId &&
     publication.seriesId === seriesId
+  const chosenSeries = series.find((x) => x.seriesId === seriesId)?.title
   const run = async (f: () => Promise<void>) => {
     setBusy(true)
     setError(null)
@@ -161,41 +165,58 @@ export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: 
 
   return (
     <div className="publish-sheet">
-      <p className="sheet-note publish-status">
-        {publication === null
-          ? <>Not published. It will appear on <strong>{blog.title}</strong>.</>
-          : upToDate
-          ? <>Published {ago(publication.publishedAt)}. Readers see the latest version.</>
-          : <>Published {ago(publication.publishedAt)}. You have changes readers don't see yet.</>}
-      </p>
-      {publication && (
-        <a className="publish-link" href={publication.url} target="_blank" rel="noopener">{publication.url.replace(/^https?:\/\//, "")} ↗</a>
-      )}
-      <ThemePicker label="Theme for this post" value={themeId} onChange={setThemeId} inherit={blog.themeId} blogTitle={blog.title} blogDescription={blog.description} />
-      <div className="field" role="radiogroup" aria-label="Series">
-        Series
-        <div className="chips theme-chips">
-          {[null, ...series.map((x) => x.seriesId)].map((id) => (
-            <span key={id ?? "none"} className={`chip${id === seriesId ? " is-active" : ""}`}>
-              <button type="button" className="chip-main" role="radio" aria-checked={id === seriesId} onClick={() => setSeriesId(id)}>
-                {id === null ? "None" : series.find((x) => x.seriesId === id)?.title}
-              </button>
-            </span>
-          ))}
+      <div className="publish-body">
+        <p className="sheet-note publish-status">
+          {publication === null
+            ? <>Not published. It will appear on <strong>{blog.title}</strong>.</>
+            : upToDate
+            ? <>Published {ago(publication.publishedAt)}. Readers see the latest version.</>
+            : <>Published {ago(publication.publishedAt)}. You have changes readers don't see yet.</>}
+        </p>
+        {publication && (
+          <a className="publish-link" href={publication.url} target="_blank" rel="noopener">{publication.url.replace(/^https?:\/\//, "")} ↗</a>
+        )}
+        <button type="button" className="options-row" aria-expanded={optionsOpen} aria-controls={optionsId} onClick={() => setOptionsOpen(!optionsOpen)}>
+          <span className="options-title">Options</span>
+          <span className="options-summary">
+            {THEMES[themeId ?? blog.themeId].name} theme{themeId === null && " (blog's)"} · {chosenSeries ? `Series: ${chosenSeries}` : "No series"}
+            {!optionsOpen && newTitle.trim() && ` · “${newTitle.trim()}” not added yet`}
+          </span>
+        </button>
+        <div id={optionsId} className="options-panel" hidden={!optionsOpen}>
+          {optionsOpen && (
+            <>
+              <ThemePicker label="Theme for this post" value={themeId} onChange={setThemeId} inherit={blog.themeId} blogTitle={blog.title} blogDescription={blog.description} />
+              <div className="field" role="radiogroup" aria-label="Series">
+                Series
+                <div className="chips theme-chips">
+                  {[null, ...series.map((x) => x.seriesId)].map((id) => (
+                    <span key={id ?? "none"} className={`chip${id === seriesId ? " is-active" : ""}`}>
+                      <button type="button" className="chip-main" role="radio" aria-checked={id === seriesId} onClick={() => setSeriesId(id)}>
+                        {id === null ? "None" : series.find((x) => x.seriesId === id)?.title}
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <form className="series-new" onSubmit={(e) => {
+                  e.preventDefault()
+                  if (newTitle.trim() && !busy) void addSeries()
+                }}>
+                  <input aria-label="New series title" placeholder="New series…" maxLength={80} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
+                  <button type="submit" className="secondary-btn" disabled={busy || !newTitle.trim()}>Add</button>
+                </form>
+              </div>
+            </>
+          )}
         </div>
-        <form className="series-new" onSubmit={(e) => {
-          e.preventDefault()
-          if (newTitle.trim() && !busy) void addSeries()
-        }}>
-          <input aria-label="New series title" placeholder="New series…" maxLength={80} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
-          <button type="submit" className="secondary-btn" disabled={busy || !newTitle.trim()}>Add</button>
-        </form>
       </div>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <button type="button" className="primary-btn sticky-action" disabled={busy || upToDate} onClick={() => void publish()}>
-        {busy ? "Working…" : publication === null ? "Publish" : upToDate ? "Up to date" : "Publish changes"}
-      </button>
-      {publication && <button type="button" className="link-btn unpublish-btn" disabled={busy} onClick={() => void unpublish()}>Unpublish</button>}
+      <div className="publish-actions">
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <button type="button" className="primary-btn" disabled={busy || upToDate} onClick={() => void publish()}>
+          {busy ? "Working…" : publication === null ? "Publish" : upToDate ? "Up to date" : "Publish changes"}
+        </button>
+        {publication && <button type="button" className="link-btn unpublish-btn" disabled={busy} onClick={() => void unpublish()}>Unpublish</button>}
+      </div>
     </div>
   )
 }
