@@ -89,6 +89,8 @@
   content: var(--pp-count); display: inline-block; visibility: hidden; white-space: nowrap;
   box-sizing: content-box; min-width: 36px; padding-left: 76px; font: 600 0.75rem/1 system-ui, sans-serif;
 }
+/* No arrows during a conflict, so no room for them. */
+.pp-editor .pp-conflict:not(.pp-open-end) .pp-content::after { padding-left: 0; }
 .pp-block.pp-swiping .pp-control { opacity: 0; }
 
 /* How a block with versions is marked, chosen in Settings. */
