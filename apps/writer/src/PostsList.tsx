@@ -5,6 +5,7 @@ import { useAccount, useEngineStatus } from "./account.tsx"
 import { ago, useMinute } from "./ago.ts"
 import type { ListEntry } from "./local/store.ts"
 import { tap, tick } from "./haptics.ts"
+import { dropKeyboard, holdKeyboard } from "./titleFocus.ts"
 import { StatusBanner } from "./StatusBanner.tsx"
 import { undoable } from "./Toast.tsx"
 import { lastRows, useRemembered, useScrollRestore } from "./useScrollRestore.ts"
@@ -158,8 +159,14 @@ export const PostsList = ({ onOpen, onInbox, ai, onAssistants, onBlog, onAccount
   const create = async () => {
     if (creating.current) return
     creating.current = true
+    const holdFor = holdKeyboard() // still inside the tap, so iOS raises it
     try {
-      onOpen(await store.create())
+      const postId = await store.create()
+      holdFor(postId)
+      onOpen(postId)
+    } catch (error) {
+      dropKeyboard()
+      throw error
     } finally {
       creating.current = false
     }

@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom"
 import type { Route } from "./route.ts"
+import { keyboardHeld } from "./titleFocus.ts"
 
 /**
  * Screen transitions: motion shows where you are. Going deeper (list -> post, account -> settings)
@@ -36,7 +37,8 @@ const canAnimate = () =>
   typeof document.startViewTransition === "function" &&
   document.visibilityState === "visible" &&
   !matchMedia("(prefers-reduced-motion: reduce)").matches &&
-  !viewportBusy()
+  !viewportBusy() &&
+  !keyboardHeld() // a new post: the keyboard is on its way up
 
 let active: ViewTransition | null = null
 let seq = 0
