@@ -162,7 +162,8 @@ export const PublishSheet = ({ postId, email, prepare, pictures, onPublished }: 
       try {
         await navigator.share({ title: p.title, url: p.url })
       } catch (err) {
-        if (!(err instanceof Error && err.name === "AbortError")) linkFailed()
+        // Closed by the writer, or a second tap while the share sheet is already open.
+        if (!(err instanceof Error && (err.name === "AbortError" || err.name === "InvalidStateError"))) linkFailed()
       }
     } else if (await copyText(p.url)) {
       setCopied(true)
