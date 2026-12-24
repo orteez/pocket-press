@@ -46,19 +46,23 @@
   opacity: 0;
   overflow: hidden;
   display: none;
-  flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 8px;
   color: var(--pp-muted);
 }
 .pp-peek.is-visible { display: flex; }
+.pp-peek.is-from-left { flex-direction: row-reverse; }
+/* Beside the first line, not above it: a one-line block has no room for a line of its own. */
 .pp-peek-tag {
-  font: 600 0.7rem/1.2 system-ui, sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  flex: none;
+  font: 600 0.75rem/1.7rem system-ui, sans-serif;
+  white-space: nowrap;
   color: var(--pp-muted);
 }
 .pp-peek-tag.is-ai { color: var(--pp-ai); }
 .pp-peek-text {
+  flex: 1;
+  min-width: 0;
   font-size: 1.0625rem;
   line-height: 1.6;
   color: var(--fg);
