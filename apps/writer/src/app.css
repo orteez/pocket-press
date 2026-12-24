@@ -158,7 +158,7 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
   box-shadow: 0 12px 32px rgba(28, 25, 23, 0.18); font-family: system-ui, sans-serif;
 }
 .alt-popover-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.alt-popover-title { font-size: 0.8rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.alt-popover-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.8rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .alt-popover-close { color: var(--muted); font-size: 1.2rem; min-width: 36px; min-height: 36px; padding: 0; margin: -6px -6px -6px 0; cursor: pointer; }
 .alt-popover .chips { margin-bottom: 10px; gap: 6px; }
 .alt-popover .chip-main { padding: 8px 6px 8px 12px; min-height: 38px; font-size: 0.9rem; }
