@@ -15,14 +15,15 @@ const publishDemo = async (page: Device) => {
   await sheet(page).getByLabel("Address").fill("amy")
   await sheet(page).getByRole("button", { name: "Create blog" }).tap()
   await sheet(page).getByRole("button", { name: "Publish", exact: true }).tap()
-  await expect(sheet(page).locator(".publish-status")).toContainText("Readers see the latest version")
+  await expect(sheet(page).locator(".publish-status")).toContainText("It's live on Slow Notes")
 }
 
 test("publishing puts the chosen versions on the blog", async ({ device, server }) => {
   const a = await device()
   await publishDemo(a)
   await expect(sheet(a).locator(".publish-link")).toHaveText(/\/@amy\/welcome-to-pocketpress ↗$/)
-  await expect(sheet(a).getByRole("button", { name: "Up to date" })).toBeDisabled()
+  await expect(sheet(a).getByRole("button", { name: /^(Share|Copy link)$/ })).toBeEnabled()
+  await expect(sheet(a).getByRole("button", { name: "Up to date" })).toHaveCount(0)
 
   // Anyone can read it, signed in or not.
   const reader = await device(null)
@@ -44,7 +45,7 @@ test("publishing puts the chosen versions on the blog", async ({ device, server 
 test("edits stay private until they're published", async ({ device, server }) => {
   const a = await device()
   await publishDemo(a)
-  await sheet(a).getByRole("button", { name: "Up to date" }).waitFor()
+  await sheet(a).getByRole("button", { name: /^(Share|Copy link)$/ }).waitFor()
   await a.keyboard.press("Escape")
   await typeAtEnd(a, "b_help", " A late addition.")
 
@@ -55,7 +56,7 @@ test("edits stay private until they're published", async ({ device, server }) =>
   await publishButton(a).tap()
   await expect(sheet(a).locator(".publish-status")).toContainText("changes readers don't see yet")
   await sheet(a).getByRole("button", { name: "Publish changes" }).tap()
-  await expect(sheet(a).locator(".publish-status")).toContainText("Readers see the latest version")
+  await expect(sheet(a).locator(".publish-status")).toContainText("Your changes are live")
   await reader.reload()
   await expect(reader.locator("article")).toContainText("A late addition.")
 })
@@ -75,7 +76,8 @@ test("undoing a take-down republishes at the same address", async ({ device, ser
   await sheet(a).getByRole("button", { name: "Unpublish" }).tap()
   await expect(a.locator(".undo-bar")).toContainText("Taken off your blog")
   await a.locator(".undo-bar button").tap()
-  await expect(sheet(a).locator(".publish-status")).toContainText("Published", { timeout: 10_000 })
+  // Back as it was, without celebrating a second time.
+  await expect(sheet(a).locator(".publish-status")).toContainText("Readers see the latest version", { timeout: 10_000 })
   const res = await (await device(null)).goto(`${server.url}/@amy/welcome-to-pocketpress`)
   expect(res!.status()).toBe(200)
 })
@@ -190,7 +192,7 @@ test("tags go out with the post and get their own pages", async ({ device, serve
   await sheet(a).getByLabel("Address").fill("amy")
   await sheet(a).getByRole("button", { name: "Create blog" }).tap()
   await sheet(a).getByRole("button", { name: "Publish", exact: true }).tap()
-  await expect(sheet(a).locator(".publish-status")).toContainText("Readers see the latest version")
+  await expect(sheet(a).locator(".publish-status")).toContainText("It's live on Slow Notes")
 
   const reader = await device(null)
   await reader.goto(`${server.url}/@amy/welcome-to-pocketpress`)
@@ -214,7 +216,7 @@ test("a list publishes as a list", async ({ device, server }) => {
   await sheet(a).getByLabel("Address").fill("amy")
   await sheet(a).getByRole("button", { name: "Create blog" }).tap()
   await sheet(a).getByRole("button", { name: "Publish", exact: true }).tap()
-  await expect(sheet(a).locator(".publish-status")).toContainText("Readers see the latest version")
+  await expect(sheet(a).locator(".publish-status")).toContainText("It's live on Slow Notes")
   const reader = await device(null)
   await reader.goto(`${server.url}/@amy/welcome-to-pocketpress`)
   await expect(reader.locator("article ol li")).toHaveText(["first", "second"])
@@ -228,7 +230,7 @@ test("posts publish into a series that readers can follow", async ({ device, ser
   await sheet(a).getByRole("button", { name: "Add", exact: true }).tap()
   await expect(sheet(a).getByRole("radio", { name: "Slow mornings" })).toHaveAttribute("aria-checked", "true")
   await sheet(a).getByRole("button", { name: "Publish changes" }).tap()
-  await expect(sheet(a).locator(".publish-status")).toContainText("Readers see the latest version")
+  await expect(sheet(a).locator(".publish-status")).toContainText("Your changes are live")
 
   const reader = await device(null)
   await reader.goto(`${server.url}/@amy/welcome-to-pocketpress`)
@@ -244,7 +246,7 @@ test("on a small phone the publish options stay folded, say what's chosen, and n
   const a = await device()
   await a.setViewportSize({ width: 320, height: 568 })
   await publishDemo(a)
-  const publish = sheet(a).getByRole("button", { name: /^(Publish|Publish changes|Up to date)$/ })
+  const publish = sheet(a).getByRole("button", { name: /^(Publish|Publish changes|Share|Copy link)$/ })
   /** Nothing that scrolls reaches down behind the button. */
   const clearOfButton = async () => {
     const body = (await sheet(a).locator(".publish-body").boundingBox())!
@@ -288,7 +290,8 @@ test("reopening the publish sheet shows the post's theme, folded and then scroll
   await options(a).tap()
   await sheet(a).getByRole("radio", { name: "Night" }).tap()
   await sheet(a).getByRole("button", { name: "Publish changes" }).tap()
-  await expect(sheet(a).getByRole("button", { name: "Up to date" })).toBeDisabled()
+  await expect(sheet(a).getByRole("button", { name: /^(Share|Copy link)$/ })).toBeEnabled()
+  await expect(sheet(a).getByRole("button", { name: "Up to date" })).toHaveCount(0)
   await a.keyboard.press("Escape")
 
   await publishButton(a).tap()
@@ -312,4 +315,166 @@ test("a failed publish says so with the options folded", async ({ device }) => {
   await expect(sheet(a).getByRole("alert")).toHaveText("Couldn't reach the server. Try again.")
   await expect(sheet(a).getByRole("alert")).toBeInViewport({ ratio: 1 })
   await expect(options(a)).toHaveAttribute("aria-expanded", "false")
+})
+
+/**
+ * Stand in for the phone's share sheet and clipboard, recording what they're handed.
+ * `share: "none"` is a browser without sharing; anything else is the error it rejects with, or "ok".
+ * It lasts through page loads, and applies to the page as it is now.
+ */
+const stubSharing = async (page: Device, { share = "ok", clipboard = true }: { share?: string; clipboard?: boolean } = {}) => {
+  const stub = ([share, clipboard]: readonly [string, boolean]) => {
+    const w = window as unknown as { shared: Array<ShareData>; copied: Array<string> }
+    w.shared = []
+    w.copied = []
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: share === "none" ? undefined : async (data: ShareData) => {
+        w.shared.push(data)
+        if (share !== "ok") throw new DOMException("stubbed", share as string)
+      }
+    })
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          if (!clipboard) throw new DOMException("stubbed", "NotAllowedError")
+          w.copied.push(text)
+        }
+      }
+    })
+  }
+  await page.addInitScript(stub, [share, clipboard] as const)
+  await page.evaluate(stub, [share, clipboard] as const)
+}
+const shared = (page: Device) => page.evaluate(() => (window as unknown as { shared: Array<ShareData> }).shared)
+const copied = (page: Device) => page.evaluate(() => (window as unknown as { copied: Array<string> }).copied)
+
+/** Close the publish sheet and open it again. */
+const reopen = async (page: Device) => {
+  await page.keyboard.press("Escape")
+  await expect(sheet(page)).toBeHidden()
+  await publishButton(page).tap()
+  await expect(sheet(page).locator(".publish-status")).toContainText("Readers see the latest version")
+}
+
+test("sharing hands the phone the published title and address, and cancelling is not an error", async ({ device }) => {
+  const a = await device()
+  await stubSharing(a, { share: "AbortError" })
+  await publishDemo(a)
+  const url = (await sheet(a).locator(".publish-link").getAttribute("href"))!
+  await reopen(a)
+  await sheet(a).getByRole("button", { name: "Share", exact: true }).tap()
+  expect(await shared(a)).toEqual([{ title: "Welcome to PocketPress", url }])
+  await expect(sheet(a).getByRole("button", { name: "Share", exact: true })).toBeVisible()
+  await expect(sheet(a).getByRole("alert")).toHaveCount(0)
+
+  // Any other failure says what to do instead.
+  await stubSharing(a, { share: "NotAllowedError" })
+  await sheet(a).getByRole("button", { name: "Share", exact: true }).tap()
+  await expect(sheet(a).getByRole("alert")).toHaveText("Couldn't copy the link. Press and hold the address above to copy it.")
+})
+
+test("without a share sheet the button copies the link and says so", async ({ device }) => {
+  const a = await device()
+  await stubSharing(a, { share: "none" })
+  await publishDemo(a)
+  const url = (await sheet(a).locator(".publish-link").getAttribute("href"))!
+  await reopen(a)
+  await sheet(a).getByRole("button", { name: "Copy link" }).tap()
+  await expect(sheet(a).getByRole("button", { name: "Copied" })).toBeVisible()
+  await expect(sheet(a).getByRole("status").filter({ hasText: "Link copied" })).toHaveCount(1)
+  expect(await copied(a)).toEqual([url])
+  await expect(sheet(a).getByRole("button", { name: "Copy link" })).toBeVisible()
+
+  await stubSharing(a, { share: "none", clipboard: false })
+  await sheet(a).getByRole("button", { name: "Copy link" }).tap()
+  await expect(sheet(a).getByRole("alert")).toHaveText("Couldn't copy the link. Press and hold the address above to copy it.")
+  await expect(sheet(a).getByRole("button", { name: "Copied" })).toHaveCount(0)
+})
+
+test("with a mouse the button copies, even where the browser can share", async ({ device }) => {
+  const a = await device()
+  await stubSharing(a, { clipboard: false })
+  await a.addInitScript(() => {
+    const real = window.matchMedia.bind(window)
+    window.matchMedia = (q) => real(q === "(pointer: coarse)" ? "not all" : q)
+  })
+  await publishDemo(a)
+  await reopen(a)
+  await sheet(a).getByRole("button", { name: "Copy link" }).tap()
+  await expect(sheet(a).getByRole("alert")).toHaveText("Couldn't copy the link. Select the address above to copy it.")
+  expect(await shared(a)).toEqual([])
+})
+
+test("a double tap on Publish publishes once and doesn't open the share sheet", async ({ device }) => {
+  const a = await device()
+  await stubSharing(a)
+  let publishes = 0
+  a.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/publish")) publishes++
+  })
+  await openList(a)
+  await openPost(a, "Welcome")
+  await publishButton(a).tap()
+  await sheet(a).getByLabel("Blog name").fill("Slow Notes")
+  await sheet(a).getByLabel("Address").fill("amy")
+  await sheet(a).getByRole("button", { name: "Create blog" }).tap()
+  const button = sheet(a).locator(".publish-actions .primary-btn")
+  await expect(button).toHaveText("Publish")
+  // A late second tap, made in the page the moment the button turns into Share.
+  await button.evaluate((el) => {
+    const late = new MutationObserver(() => {
+      if (el.textContent !== "Share") return
+      late.disconnect()
+      ;(el as HTMLButtonElement).click()
+      el.setAttribute("data-tapped-late", "")
+    })
+    late.observe(el, { childList: true, characterData: true, subtree: true })
+  })
+  // And a quick one, while it is still working. Raw touches: a locator would wait for the button.
+  const box = (await button.boundingBox())!
+  await a.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+  await a.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(button).toHaveAttribute("data-tapped-late", "")
+  expect(publishes).toBe(1)
+  expect(await shared(a)).toEqual([])
+})
+
+test("reopening a published post offers to pass the link on", async ({ device }) => {
+  const a = await device()
+  await publishDemo(a)
+  await reopen(a)
+  await expect(sheet(a).locator(".publish-status")).toHaveText("Published just now. Readers see the latest version.")
+  await expect(sheet(a).getByRole("button", { name: /^(Share|Copy link)$/ })).toBeEnabled()
+  await expect(sheet(a).getByRole("link", { name: /^View post: / })).toHaveAttribute("href", /\/@amy\/welcome-to-pocketpress$/)
+})
+
+test("a new theme asks to be published, and putting it back offers Share again", async ({ device }) => {
+  const a = await device()
+  await stubSharing(a)
+  await publishDemo(a)
+  await options(a).tap()
+  await sheet(a).getByRole("radio", { name: "Night" }).tap()
+  await expect(sheet(a).getByRole("button", { name: "Publish changes" })).toBeVisible()
+  await expect(sheet(a).locator(".publish-status")).toHaveText("Published just now. Your new options aren't live yet.")
+  await expect(sheet(a).getByRole("button", { name: "Share", exact: true })).toHaveCount(0)
+  await sheet(a).getByRole("radio", { name: /blog's/i }).tap()
+  await expect(sheet(a).getByRole("button", { name: "Share", exact: true })).toBeVisible()
+  await expect(sheet(a).locator(".publish-status")).toHaveText("It's live on Slow Notes.")
+})
+
+test("focus stays on the button after publishing from the keyboard", async ({ device }) => {
+  const a = await device()
+  await stubSharing(a, { share: "none" })
+  await openList(a)
+  await openPost(a, "Welcome")
+  await publishButton(a).tap()
+  await sheet(a).getByLabel("Blog name").fill("Slow Notes")
+  await sheet(a).getByLabel("Address").fill("amy")
+  await sheet(a).getByRole("button", { name: "Create blog" }).tap()
+  const publish = sheet(a).getByRole("button", { name: "Publish", exact: true })
+  await publish.focus()
+  await a.keyboard.press("Enter")
+  await expect(sheet(a).getByRole("button", { name: "Copy link" })).toBeFocused()
 })
