@@ -4,7 +4,7 @@ import { variantNodeToBlock } from "@pocketpress/editor"
 import { MAX_VARIANTS, plainText, type Variant } from "@pocketpress/schema"
 import { useState } from "react"
 import { undoable } from "./Toast.tsx"
-import { diffWords } from "./wordDiff.ts"
+import { diffWords, isLightEdit } from "./wordDiff.ts"
 
 export const findBlockPos = (editor: Editor, blockId: string): number | null => {
   let found: number | null = null
@@ -40,7 +40,8 @@ export const VariantSheet = ({ editor, blockId, limit, onRoom, onSuggest, onFix,
   onFix?: (() => void) | undefined
   onDone: () => void
 }) => {
-  const [showDiff, setShowDiff] = useState(true)
+  /** The writer's choice for the whole list. Until they make one, only light edits are marked. */
+  const [showDiff, setShowDiff] = useState<boolean | null>(null)
   // The editor doesn't re-render React on its own changes; follow the block so a dropped
   // version disappears from this list at once.
   const block = useEditorState({
@@ -55,6 +56,13 @@ export const VariantSheet = ({ editor, blockId, limit, onRoom, onSuggest, onFix,
 
   const activeVariant = block.variants.find((v) => v.id === block.activeId) ?? block.variants[0]
   const activeText = activeVariant ? plainText(activeVariant.content) : ""
+
+  const marked = new Set(block.variants.filter((v) => {
+    const text = plainText(v.content)
+    return v.id !== block.activeId && text && (showDiff ?? isLightEdit(activeText, text))
+  }).map((v) => v.id))
+  // "Hide changes" only once there is nothing left to show.
+  const allMarked = block.variants.every((v) => v.id === block.activeId || !plainText(v.content) || marked.has(v.id))
 
   const choose = (id: string) => {
     const p = findBlockPos(editor, blockId)
@@ -102,8 +110,8 @@ export const VariantSheet = ({ editor, blockId, limit, onRoom, onSuggest, onFix,
       {block.variants.length > 1 && (
         <div className="variant-sheet-bar">
           <span className="variant-sheet-hint">Comparing against active version</span>
-          <button type="button" className="variant-diff-toggle" aria-pressed={showDiff} onClick={() => setShowDiff((d) => !d)}>
-            {showDiff ? "Hide changes" : "Show changes"}
+          <button type="button" className="variant-diff-toggle" aria-pressed={allMarked} onClick={() => setShowDiff(!allMarked)}>
+            {allMarked ? "Hide changes" : "Show changes"}
           </button>
         </div>
       )}
@@ -121,7 +129,7 @@ export const VariantSheet = ({ editor, blockId, limit, onRoom, onSuggest, onFix,
                 <span className="variant-text">
                   {!text ? (
                     <em>empty</em>
-                  ) : !isActive && showDiff ? (
+                  ) : marked.has(v.id) ? (
                     <Changes from={activeText} to={text} />
                   ) : (
                     text
