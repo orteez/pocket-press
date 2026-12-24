@@ -85,3 +85,7 @@ The owner allowed it: CSS was at the limit (8,600 bytes), and the proposed dark 
 ## 2026-12-24: CSS baseline raised for dark mode as built
 
 The entry above was an estimate. Built on top of the Options row, dark mode measures 9,479 bytes, past the limit that 9,200 allows. The same build without it is 8,933, so dark mode and its colour tokens cost about 550 bytes. Only `bytes.css.gzip` was rewritten, 9,200 to 9,479.
+
+## 2026-12-24: CSS baseline raised for the toast above sheets
+
+`main` had reached 9,619 bytes, 49 under the limit that 9,479 allows. Moving the Undo toast to the top while a sheet is open adds 57, which makes 9,676. Trimming got under the limit only by giving up the slide from the top or the offset under the ghost banner, and then by 2 bytes. Only `bytes.css.gzip` was rewritten, 9,479 to 9,676.
