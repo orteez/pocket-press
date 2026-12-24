@@ -111,6 +111,8 @@ test("in the dark, a writer can read the list, the editor and the versions of a 
 
   await openVersions(a, "b_intro")
   const sheet = a.locator(".sheet-root.is-open .sheet")
+  // The sample rewrites are plain until asked, and it's the marks that need reading here.
+  await sheet.getByRole("button", { name: "Show changes" }).tap()
   await expect(sheet.locator(".variant-diff-toggle")).toHaveAttribute("aria-pressed", "true")
   await expect(sheet.locator("del.diff-del").first()).toBeVisible()
   await expect(sheet.locator("ins.diff-add").first()).toBeVisible()
