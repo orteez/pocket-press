@@ -3,6 +3,7 @@ import { DEFAULT_THEME, excerptOf, imageIdOf, MAX_IMAGES_PER_POST, MAX_TITLE_LEN
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
+import { takeKeyboard } from "./titleFocus.ts"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { ErrorBoundary } from "./ErrorBoundary.tsx"
 import { ImageSheet } from "./ImageSheet.tsx"
@@ -156,6 +157,15 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
     setAlt(null)
     setBlockPickerOpen(false)
     setSheet(next)
+  }, [])
+
+  // A post just made with "New post" opens with its title ready to type. Any other post opens
+  // with the keyboard down.
+  useLayoutEffect(() => {
+    const typed = takeKeyboard(postId, titleEl.current)
+    if (!typed) return
+    setTitle(typed.slice(0, MAX_TITLE_LENGTH))
+    scheduleSave()
   }, [])
 
   // Callbacks from inside ProseMirror plugins are wired once; route them through a ref.

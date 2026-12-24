@@ -623,10 +623,16 @@ The card peeking in during a swipe started 82% of the block's width away, so it 
 
 It is labelled with the count it will have (`2/2`, `AI 3/3`, `Stale 2/3`) in place of the old tag ("Mine 2", "AI · tighten"). The label sits beside the first line, on the edge that comes into view first: a line of its own cut the text off in a one-line block. A taller version is clipped at the block's height, so nothing below moves.
 
+## 2026-12-24: A new post takes the keyboard inside the tap
+
+"+ New post" opens with the title focused. iOS only raises the keyboard for a focus made during the tap, and the editor appears later (the post is stored first, and its code may still be loading). So the tap focuses an unseen textarea (`titleFocus.ts`) and the title takes over from it, keeping anything typed in between.
+
+- **Why not create and render the editor inside the tap:** it needs a second, synchronous path for making and loading posts, and still fails when the editor's code hasn't arrived.
+- **No slide for a new post:** the keyboard is rising, so the screen changes at once, as it already does whenever the keyboard is moving.
+- **Only "+ New post".** Existing posts, back and forward, and posts started from inbox fragments (there to be read first) leave the keyboard down.
 
 ## 2026-12-24: Alt opens its field, and marks nothing until there is an alternative
 
 Alt used to mark the selection and stop, with the underline hidden under the selection, so it seemed to do nothing. Now it opens the phrase popover with its field focused in the same tap, which keeps the phone keyboard up. The phrase stays highlighted and the caret goes after it.
 
 The mark is made only when an alternative is added, in one step, so one undo returns plain text. Closing with ×, Escape or an empty "done" leaves the post untouched: nothing to sync, no dotted phrase with no choices. Words typed but not added are dropped by × and Escape, which are deliberate, and kept as an unchosen alternative when the writer taps elsewhere. Alt on a selection that touches an existing phrase opens that phrase, where it used to replace its mark and lose its alternatives.
-

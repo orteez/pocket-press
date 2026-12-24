@@ -1,0 +1,86 @@
+import type { Page } from "@playwright/test"
+import { backToList, expect, openList, openPost, signIn, test } from "./fixtures.ts"
+import { shifted, trackShifts } from "./shifts.ts"
+
+const newPost = (page: Page) => page.getByRole("button", { name: "+ New post" })
+const title = (page: Page) => page.getByLabel("Post title", { exact: true })
+/** What has focus: a post's title, some other text field, or nothing that would raise a keyboard. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null
+    if (el?.matches(".title-input")) return "title"
+    return el?.matches("input, textarea, [contenteditable=true]") ? "other field" : "nothing"
+  })
+
+test("a new post opens with the title ready to type, and Enter moves on to the body", async ({ device }) => {
+  const a = await device()
+  await trackShifts(a)
+  await openList(a)
+  await newPost(a).tap()
+  await expect(title(a)).toBeFocused()
+  await a.keyboard.type("Tea notes")
+  await a.keyboard.press("Enter")
+  await a.keyboard.type("Steep for three minutes.")
+  await expect(title(a)).toHaveValue("Tea notes")
+  await expect(a.locator(".pp-block .pp-content")).toHaveText(["Steep for three minutes."])
+  await expect(a.locator(".keyboard-hold")).toHaveCount(0)
+  expect(await a.evaluate(() => window.scrollY)).toBe(0)
+  expect(await shifted(a)).toBe(0)
+})
+
+test("the tap itself takes the keyboard, and what is typed while the editor loads lands in the title", async ({ browser, server }) => {
+  // No service worker, so the editor's file can be held back.
+  const context = await browser.newContext({ baseURL: server.url, serviceWorkers: "block", hasTouch: true, reducedMotion: "reduce" })
+  const a = await context.newPage()
+  let release = () => {}
+  const held = new Promise<void>((done) => { release = done })
+  await a.route(/\/assets\/EditorScreen[^/]*\.js$/, async (route) => {
+    await held
+    await route.continue()
+  })
+  await signIn(a, "writer@example.com")
+  await openList(a)
+  // iOS only raises the keyboard for a focus made before the tap's handlers return.
+  await a.evaluate(() => window.addEventListener("click", () => {
+    (window as unknown as { atTap: string }).atTap = document.activeElement?.tagName ?? ""
+  }))
+  await newPost(a).tap()
+  expect(await a.evaluate(() => (window as unknown as { atTap: string }).atTap)).toBe("TEXTAREA")
+  await a.keyboard.type("Early bird")
+  release()
+  await expect(title(a)).toBeFocused()
+  await expect(title(a)).toHaveValue("Early bird")
+  await backToList(a)
+  await expect(a.locator(".post-title")).toHaveText(["Early bird", "Welcome to PocketPress"])
+  await context.close()
+})
+
+test("opening an existing post, or coming back to one, leaves the keyboard down", async ({ device }) => {
+  const a = await device()
+  await openList(a)
+  await openPost(a, "Welcome")
+  expect(await focused(a)).toBe("nothing")
+  await backToList(a)
+  await newPost(a).tap()
+  await expect(title(a)).toBeFocused()
+  await a.keyboard.type("Kept")
+  await backToList(a)
+  await openPost(a, "Kept")
+  expect(await focused(a)).toBe("nothing")
+  await backToList(a)
+  await a.goBack()
+  await a.locator(".pp-block").first().waitFor()
+  expect(await focused(a)).toBe("nothing")
+})
+
+test("a post started from the inbox opens for reading, with the keyboard down", async ({ device }) => {
+  const a = await device()
+  await openList(a)
+  await a.goto("/?view=capture")
+  await a.getByLabel("Fragment").fill("A thought about rain")
+  await a.getByRole("button", { name: "Done" }).tap()
+  await a.getByRole("checkbox").check()
+  await a.getByRole("button", { name: /start a post/i }).tap()
+  await expect(a.locator(".pp-block .pp-content")).toHaveText(["A thought about rain"])
+  expect(await focused(a)).toBe("nothing")
+})

@@ -255,6 +255,8 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
   font: 700 1.85rem/1.2 ui-serif, "Iowan Old Style", Charter, Georgia, serif;
 }
 .title-input::placeholder, .capture-box::placeholder { color: var(--ghost); }
+/* Unseen, but focusable. At the top so nothing scrolls to it; 16px so iOS doesn't zoom. */
+.keyboard-hold { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; font-size: 16px; }
 
 .posts-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .posts-head h1, .inbox h1, .sign-in h1, .assistants h1, .blog-settings h1 { margin: 0; font-size: 1.6rem; }
