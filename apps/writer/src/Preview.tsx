@@ -1,4 +1,4 @@
-import { renderPostPage, THEME_LIST } from "@pocketpress/renderer"
+import { renderPostPage, THEME_LIST, THEMES } from "@pocketpress/renderer"
 import { resolveBlock, type Block, type ThemeId, type Tweaks } from "@pocketpress/schema"
 import { useMemo } from "react"
 
@@ -44,7 +44,7 @@ export const Preview = ({ title, tags, blocks, themeId, onTheme, blogTitle, twea
           </span>
         ))}
       </div>
-      <iframe className="preview-frame" title="Preview" sandbox="" srcDoc={html} />
+      <iframe className="preview-frame" title="Preview" sandbox="" srcDoc={html} style={{ background: THEMES[themeId].tokens.colors.bg }} />
     </div>
   )
 }

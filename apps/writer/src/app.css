@@ -10,9 +10,26 @@
   --track: #c9c5bd; --inverse: #1c1917; --scrim: rgba(28, 25, 23, 0.28);
   --apple-bg: #000; --apple-fg: #fff;
   --pp-muted: var(--muted); --pp-rule: #d6d3d1;
-  color-scheme: light;
+  color-scheme: light dark;
   font-family: ui-serif, "Iowan Old Style", Charter, Georgia, serif;
   -webkit-text-size-adjust: 100%;
+}
+/* Dark mode follows the phone. Only the tokens change: style with them, not with raw colours. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171513; --surface: #211e1b; --raised: #272320; --subtle: #36312c; --tint: #2f2a26;
+    --fg: #ece7e1; --fg-2: #c9c2ba; --muted: #a8a29e; --faint: #958c83; --ghost: #958c83;
+    --line: #3d3833; --field-line: #7d746b;
+    --pp-accent: #f0a35e; --pp-ai: #a78bfa; --ai-fill: #8b5cf6;
+    --danger: #f87171; --danger-line: #f87171;
+    --warn-bg: #3a2a0f; --warn-fg: #fcd9a0; --warn-line: #6b4e16;
+    --ok-bg: #16331f; --ok-fg: #86efac;
+    --add-bg: rgba(74, 222, 128, 0.16); --add-fg: #86efac; --del-bg: rgba(248, 113, 113, 0.14); --del-fg: #fca5a5;
+    --track: #7d746b; --inverse: #433c36; --scrim: rgba(0, 0, 0, 0.6);
+    --apple-bg: #fff; --apple-fg: #000;
+    --pp-rule: #57504a;
+  }
+  ::placeholder { color: var(--faint); }
 }
 * { box-sizing: border-box; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
@@ -160,6 +177,7 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 }
 /* In the editor, sheets follow the frame (the visible area), so they sit above the keyboard rather than behind it. */
 .sheet-root.is-open { pointer-events: auto; }
+.sheet:focus { outline: none; } /* focused by code when it opens; the controls inside keep their rings */
 .sheet-root.is-open .sheet-backdrop { opacity: 1; }
 .sheet-root.is-open .sheet { transform: none; }
 .sheet-grip { width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin: 2px auto 10px; }
@@ -476,6 +494,7 @@ button.account-link { padding: 8px 0; min-height: 44px; text-align: left; font-f
 .switch-row input[role="switch"]:checked::after { transform: translateX(20px); }
 .switch-row input[role="switch"]:disabled { opacity: .6; }
 .choice-list { display: flex; flex-direction: column; gap: 8px; }
+.choice-list input { accent-color: var(--pp-accent); }
 .switch-row input[role="switch"]:focus-visible { outline: 2px solid var(--pp-ai); outline-offset: 2px; }
 
 .sign-in-mode { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 8px; }

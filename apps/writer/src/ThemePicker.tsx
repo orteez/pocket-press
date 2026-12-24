@@ -66,7 +66,7 @@ const ThemeCard = ({ selected, name, theme, title, description, onPick }: {
     <div className={`theme-card${selected ? " is-active" : ""}`}>
       <div className="theme-card-page" aria-hidden="true">
         <iframe title="" tabIndex={-1} sandbox="" loading="lazy" srcDoc={html} width={PAGE_WIDTH} height={PAGE_HEIGHT}
-          style={{ transform: `scale(${SCALE})` }} />
+          style={{ transform: `scale(${SCALE})`, background: THEMES[theme].tokens.colors.bg }} />
       </div>
       <span className="theme-card-name">{name}</span>
       <button type="button" className="theme-card-hit" role="radio" aria-checked={selected} aria-label={name} onClick={onPick} />
