@@ -124,6 +124,9 @@
 }
 .pp-block.pp-focused .pp-alt, .pp-block:focus-within .pp-alt, .pp-alt:hover { background: var(--pp-alt-bg, rgba(124, 58, 237, 0.1)); border-radius: 3px; }
 
+/* The phrase being given an alternative: the selection is gone while its field has the keyboard. */
+.pp-alt-pending { background: var(--pp-alt-bg, rgba(124, 58, 237, 0.18)); border-bottom: 1.5px dotted rgba(124, 58, 237, 0.8); border-radius: 3px; }
+
 .pp-editor hr { border: 0; border-top: 1px solid var(--pp-rule, #d6d3d1); margin: 1.25em 0; }
 .pp-editor hr.ProseMirror-selectednode { border-top: 2px solid var(--pp-accent); }
 .pp-kept { border: 1px dashed var(--pp-rule, #d6d3d1); border-radius: 10px; padding: 14px; text-align: center; color: var(--pp-muted); overflow-wrap: anywhere; }

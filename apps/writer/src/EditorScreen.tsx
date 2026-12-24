@@ -2,6 +2,7 @@ import { docToBlocks, blocksToDoc, endComposition, insertKept, isKeptType, pocke
 import { DEFAULT_THEME, excerptOf, imageIdOf, MAX_IMAGES_PER_POST, MAX_TITLE_LENGTH, sameTags, type Block, type ThemeId, type Tweaks } from "@pocketpress/schema"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { useAccount, useEngineStatus } from "./account.tsx"
 import { ErrorBoundary } from "./ErrorBoundary.tsx"
 import { ImageSheet } from "./ImageSheet.tsx"
@@ -10,6 +11,7 @@ import { lsGet } from "./safeStorage.ts"
 import { AltPopover } from "./AltPopover.tsx"
 import { applyBlocks, FROM_STORE } from "./applyBlocks.ts"
 import { api } from "./api.ts"
+import { openAlt } from "./openAlt.ts"
 import { BlockPicker, type BlockKind } from "./BlockPicker.tsx"
 import { EditorsRead } from "./EditorsRead.tsx"
 import { FixMistakes } from "./FixMistakes.tsx"
@@ -115,7 +117,8 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
   const { store, engine, email, ghost, images } = useAccount()
   const sync = useEngineStatus()
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" })
-  const [altId, setAltId] = useState<string | null>(null)
+  /** The open phrase popover; a null id is a phrase still waiting for its first alternative. `key` outlives that wait, so its field keeps the keyboard. */
+  const [alt, setAlt] = useState<{ altId: string | null; key: string } | null>(null)
   const [blockPickerOpen, setBlockPickerOpen] = useState(false)
   /** Something the writer should know: a paste was cut short, or the device is out of storage. */
   const [notice, setNotice] = useState<string | null>(null)
@@ -147,10 +150,10 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
   const [mark] = useState(versionMark)
   const keyboardUp = useViewportFrame(frameRef)
   const close = useCallback(() => setSheet({ kind: "none" }), [])
-  const closeAlt = useCallback(() => setAltId(null), [])
+  const closeAlt = useCallback(() => setAlt(null), [])
   const closeBlockPicker = useCallback(() => setBlockPickerOpen(false), [])
   const openSheet = useCallback((next: SheetState) => {
-    setAltId(null)
+    setAlt(null)
     setBlockPickerOpen(false)
     setSheet(next)
   }, [])
@@ -164,7 +167,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
   const extensions = useMemo(() => pocketPressExtensions({
     onOpen: (info) => {
       setBlockPickerOpen(false)
-      setAltId(info.altId)
+      setAlt({ altId: info.altId, key: info.altId })
     },
     onOpenVariants: (pos) => openRef.current.variants(pos, false),
     onVariantLimit: (pos) => openRef.current.variants(pos, true),
@@ -357,6 +360,18 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
   }
   useEffect(() => () => window.clearTimeout(wordsTimer.current), [])
 
+  const startAlt = () => {
+    endComposition(editor.view)
+    const next = openAlt(editor)
+    if (!next) return
+    // Rendered before the tap ends, so the popover's field can take the keyboard (iOS).
+    flushSync(() => {
+      setBlockPickerOpen(false)
+      setAlt({ ...next, key: next.altId ?? "new" })
+    })
+    tap()
+  }
+
   // Toolbar buttons must not steal focus, or iOS drops the keyboard.
   const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault()
 
@@ -406,7 +421,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
   }
 
   const togglePreview = () => {
-    setAltId(null)
+    setAlt(null)
     setBlockPickerOpen(false)
     setSaved(docToBlocks(editor.state.doc))
     if (!preview) void loadTheme()
@@ -469,7 +484,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
   }
 
   const aiHelp = sync.ai && ai && !ghost
-  const overlayOpen = sheet.kind !== "none" || altId !== null || blockPickerOpen
+  const overlayOpen = sheet.kind !== "none" || alt !== null || blockPickerOpen
 
   return (
     <div className="app editor-frame" ref={frameRef}>
@@ -521,9 +536,9 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
 
       {!preview && !ghost && (
         <>
-          <SlashMenu editor={editor} frameRef={frameRef} disabled={sheet.kind !== "none" || altId !== null} onImage={pickPicture} />
-          <SelectionMenu editor={editor} frameRef={frameRef} suppressed={overlayOpen} onOpenLink={() => openSheet({ kind: "link" })} />
-          {altId && <AltPopover editor={editor} altId={altId} frameRef={frameRef} onDone={closeAlt} />}
+          <SlashMenu editor={editor} frameRef={frameRef} disabled={sheet.kind !== "none" || alt !== null} onImage={pickPicture} />
+          <SelectionMenu editor={editor} frameRef={frameRef} suppressed={overlayOpen} onOpenLink={() => openSheet({ kind: "link" })} onAlt={startAlt} />
+          {alt && <AltPopover key={alt.key} editor={editor} altId={alt.altId} frameRef={frameRef} onAdded={(altId) => setAlt({ altId, key: alt.key })} onDone={closeAlt} />}
           <BlockPicker open={blockPickerOpen} active={ui.kind} editor={editor} frameRef={frameRef} onClose={closeBlockPicker} onImage={pickPicture} />
         </>
       )}
@@ -537,7 +552,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
             aria-haspopup="menu"
             aria-expanded={blockPickerOpen}
             onClick={() => {
-              setAltId(null)
+              setAlt(null)
               setBlockPickerOpen((o) => !o)
               tick()
             }}
@@ -552,7 +567,7 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
           <button type="button" className={ui.link ? "is-on" : ""} disabled={!ui.hasSelection && !ui.link} onClick={() => openSheet({ kind: "link" })} aria-label="Link" title="Link">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.4 4.5" /><path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07l1.43-1.4" /></svg>
           </button>
-          <button type="button" className="toolbar-alt" disabled={!ui.hasSelection} onClick={() => { editor.chain().focus().setAlt().run(); tap() }}>Alt</button>
+          <button type="button" className="toolbar-alt" disabled={!ui.hasSelection} onClick={startAlt}>Alt</button>
           <button type="button" onClick={() => { endComposition(editor.view); editor.chain().focus().addVariant().run() }} aria-label="+ Version" title="Add a version">
             <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5" /><path d="M12 8.5v7M8.5 12h7" /></svg>
           </button>

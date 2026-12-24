@@ -12,6 +12,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Blocks, variants, conflict rule | Data model additions | Current |
 | Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22); The block picker fits the space it has (2026-12-24); Move block buttons (2026-12-22) | Current |
 | Versions UI | The version arrows move into the count (2026-12-24), The incoming version slides in beside the text (2026-12-24), over Choosing how versions are marked (2026-12-22) and Quieter versions; Editor UX pass; Undo for deleted versions; Rewrites are shown as plain text (2026-12-24) | Current |
+| Alt phrases | Alt opens its field, and marks nothing until there is an alternative (2026-12-24) | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
 | Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22); Images (2026-12-22) | Current |
 | Images: storage, upload, limits | Images (2026-12-22) | Built; no R2 account yet, and no export or cleanup |
@@ -599,3 +600,11 @@ Marked changes are unreadable when a version is a rewrite. A version is now mark
 The card peeking in during a swipe started 82% of the block's width away, so it ran over the lines still on screen. It now starts a full width plus 8px away, moves with them, and on release glides in from where it was. The commit and cancel thresholds are unchanged.
 
 It is labelled with the count it will have (`2/2`, `AI 3/3`, `Stale 2/3`) in place of the old tag ("Mine 2", "AI · tighten"). The label sits beside the first line, on the edge that comes into view first: a line of its own cut the text off in a one-line block. A taller version is clipped at the block's height, so nothing below moves.
+
+
+## 2026-12-24: Alt opens its field, and marks nothing until there is an alternative
+
+Alt used to mark the selection and stop, with the underline hidden under the selection, so it seemed to do nothing. Now it opens the phrase popover with its field focused in the same tap, which keeps the phone keyboard up. The phrase stays highlighted and the caret goes after it.
+
+The mark is made only when an alternative is added, in one step, so one undo returns plain text. Closing with ×, Escape or an empty "done" leaves the post untouched: nothing to sync, no dotted phrase with no choices. Words typed but not added are dropped by × and Escape, which are deliberate, and kept as an unchosen alternative when the writer taps elsewhere. Alt on a selection that touches an existing phrase opens that phrase, where it used to replace its mark and lose its alternatives.
+

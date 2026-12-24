@@ -1,18 +1,19 @@
 import type { Editor } from "@tiptap/core"
 import { useEditorState } from "@tiptap/react"
 import { useLayoutEffect, useRef, useState, type RefObject } from "react"
-import { tap, tick } from "./haptics.ts"
+import { tick } from "./haptics.ts"
 
 /**
  * Floating selection bubble menu on fine-pointer (desktop) devices.
  * On touch phones, the native OS Copy/Paste callout occupies the space above a selection,
  * so mobile writers use the keyboard-docked bottom toolbar instead.
  */
-export const SelectionMenu = ({ editor, frameRef, suppressed, onOpenLink }: {
+export const SelectionMenu = ({ editor, frameRef, suppressed, onOpenLink, onAlt }: {
   editor: Editor
   frameRef: RefObject<HTMLDivElement | null>
   suppressed: boolean
   onOpenLink: () => void
+  onAlt: () => void
 }) => {
   const menuRef = useRef<HTMLDivElement>(null)
   const [coords, setCoords] = useState<{ left: number; top: number; below: boolean } | null>(null)
@@ -75,7 +76,7 @@ export const SelectionMenu = ({ editor, frameRef, suppressed, onOpenLink }: {
       <button type="button" className={sel.italic ? "is-on" : ""} onClick={() => { editor.chain().focus().toggleItalic().run(); tick() }} aria-label="Italic selection"><i>I</i></button>
       <button type="button" className={sel.code ? "is-on" : ""} onClick={() => { editor.chain().focus().toggleCode().run(); tick() }} aria-label="Code selection"><code>&lt;/&gt;</code></button>
       <button type="button" className={sel.link ? "is-on" : ""} onClick={onOpenLink} aria-label="Link selection">Link</button>
-      <button type="button" onClick={() => { editor.chain().focus().setAlt().run(); tap() }} aria-label="Alt selection">Alt</button>
+      <button type="button" onClick={onAlt} aria-label="Alt selection">Alt</button>
     </div>
   )
 }
