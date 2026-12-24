@@ -23,12 +23,13 @@ Short records of choices made while building, newest last. Open questions for th
 | Inbox | Fragment capture | Current |
 | Sign-in | Accounts, then Google and Apple sign-in, Passwords and settings, Controlling sign-ups, Passkeys (2026-12-22) | "No passwords" superseded |
 | Assistants (MCP) | MCP for assistants; Assistant tools for big libraries (2026-12-22); OAuth for assistants (2026-12-22) | Current; OAuth not yet tried with a real assistant |
-| Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching); Accent colour, the free theme tweak (2026-12-22) | Current; paid tweaks and custom CSS aren't built |
+| Publishing, themes, series | Publishing; Series; Mobile polish; Public blog pages under load (caching); Accent colour, the free theme tweak (2026-12-22); Options on the publish sheet (2026-12-24) | Current; paid tweaks and custom CSS aren't built |
 | Which hosts answer, feed ids | Unknown hosts and feed ids (2026-12-22); Publishing (subdomains) | Current; custom domains themselves aren't built |
 | Limits and abuse | Abuse limits for strangers; Limits on one account; Staying up under abuse | Current |
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
 | Reader counts (analytics) | Reader counts (2026-12-22) | Built; edge-cached views aren't counted |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
+| Colours, dark mode | Dark mode follows the phone (2026-12-24) | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions; Fix mistakes (all 2026-12-22) | Editor's read, suggestions and fixes built; quota and ceiling are placeholders |
@@ -588,6 +589,27 @@ The owner approved it. The pill under a block is gone, with the 38px of padding 
 - **Keyboard:** tapping the control doesn't blur the editor. An open IME composition is committed before any switch, by blurring and refocusing (ProseMirror has no public call for it).
 - **Swipes** may start on the control, which fades while swiping.
 
+## 2026-12-24: Options on the publish sheet
+
+The owner approved folding a post's theme and series into one "Options" row. On a small phone the Publish button covered the theme names.
+
+- The row is closed each time the sheet opens. It says what will be published: the theme (marked "blog's" when the post follows the blog) and the series. A series name typed but not added is named there too, so folding can't hide that it won't be used. Errors, Publish and Unpublish sit outside the row.
+- Publish is no longer sticky. It has its own place under the scrolling part, so it never covers anything, and this sheet may take 90% of the height instead of 75%.
+- Nothing slides open: the panel fades in, and the sheet is simply taller. With reduced motion it just appears.
+- The theme row starts at the chosen card, with the sheet's 16px margin on both sides.
+
+The series list on the Blog screen is unchanged.
+
+## 2026-12-24: Dark mode follows the phone
+
+The owner approved "add dark mode that follows the phone's setting".
+
+- The writer follows `prefers-color-scheme`. There is no in-app switch and no stored choice, so there's nothing to sync and nothing to find in Settings.
+- Previews and theme cards show the blog's own theme at full brightness: they are what readers will see. Public blog pages are unchanged.
+- Colours are tokens on `:root` in `app.css`, redefined once under one media query. **New styles use the tokens, not raw colours.** `--pp-accent` is for accent-coloured text and lines and lightens in the dark; `--accent-fill` is for filled buttons with white text and stays the same.
+- The web app manifest is unchanged, so an installed app's launch screen is still light.
+
+Left out: the light theme's own faint text (placeholders, for one) is below 4.5:1 and is left as it was, for a follow-up.
 
 ## 2026-12-24: Rewrites are shown as plain text in the versions sheet
 

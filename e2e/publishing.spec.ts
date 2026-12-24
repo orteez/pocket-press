@@ -3,6 +3,8 @@ import { apiAs, backToList, block, expect, openList, openPost, test, typeAtEnd, 
 
 const publishButton = (page: Device) => page.locator(".topbar").getByRole("button", { name: "Publish" })
 const sheet = (page: Device) => page.getByRole("dialog", { name: "Publish" })
+/** The folded row that holds a post's theme and series. */
+const options = (page: Device) => sheet(page).getByRole("button", { name: /^Options/ })
 
 /** Open the demo post's publish sheet and create a blog from it. */
 const publishDemo = async (page: Device) => {
@@ -221,8 +223,9 @@ test("a list publishes as a list", async ({ device, server }) => {
 test("posts publish into a series that readers can follow", async ({ device, server }) => {
   const a = await device()
   await publishDemo(a)
+  await options(a).tap()
   await sheet(a).getByLabel("New series title").fill("Slow mornings")
-  await sheet(a).getByRole("button", { name: "Add" }).tap()
+  await sheet(a).getByRole("button", { name: "Add", exact: true }).tap()
   await expect(sheet(a).getByRole("radio", { name: "Slow mornings" })).toHaveAttribute("aria-checked", "true")
   await sheet(a).getByRole("button", { name: "Publish changes" }).tap()
   await expect(sheet(a).locator(".publish-status")).toContainText("Readers see the latest version")
@@ -235,4 +238,78 @@ test("posts publish into a series that readers can follow", async ({ device, ser
   await expect(reader.locator(".post-link")).toHaveText(["Welcome to PocketPress"])
   await reader.goto(`${server.url}/@amy`)
   await expect(reader.locator(".series-list")).toContainText("Slow mornings")
+})
+
+test("on a small phone the publish options stay folded, say what's chosen, and never sit under Publish", async ({ device }) => {
+  const a = await device()
+  await a.setViewportSize({ width: 320, height: 568 })
+  await publishDemo(a)
+  const publish = sheet(a).getByRole("button", { name: /^(Publish|Publish changes|Up to date)$/ })
+  /** Nothing that scrolls reaches down behind the button. */
+  const clearOfButton = async () => {
+    const body = (await sheet(a).locator(".publish-body").boundingBox())!
+    const button = (await publish.boundingBox())!
+    expect(body.y + body.height).toBeLessThanOrEqual(button.y)
+    await expect(publish).toBeInViewport({ ratio: 1 })
+  }
+
+  await expect(options(a)).toHaveAttribute("aria-expanded", "false")
+  await expect(options(a)).toContainText("Paper theme (blog's) · No series")
+  await expect(options(a)).toBeInViewport({ ratio: 1 })
+  await expect(sheet(a).getByRole("radio")).toHaveCount(0)
+  await clearOfButton()
+
+  // A keyboard opens it: it is a real button.
+  await options(a).focus()
+  await a.keyboard.press("Enter")
+  await expect(options(a)).toHaveAttribute("aria-expanded", "true")
+  await clearOfButton()
+  // The chosen card lines up with the sheet's margin, its border and ring whole.
+  const card = (await sheet(a).locator(".theme-card.is-active").boundingBox())!
+  expect(Math.round(card.x)).toBe(16)
+
+  await sheet(a).getByRole("radio", { name: "Night" }).tap()
+  await sheet(a).getByLabel("New series title").fill("Slow mornings")
+  await options(a).tap()
+  await expect(options(a)).toContainText("Night theme · No series · “Slow mornings” not added yet")
+  await options(a).tap()
+  await sheet(a).getByRole("button", { name: "Add", exact: true }).tap()
+  await expect(sheet(a).getByRole("radio", { name: "Slow mornings" })).toHaveAttribute("aria-checked", "true")
+  await clearOfButton()
+  await options(a).tap()
+  await expect(options(a)).toContainText("Night theme · Series: Slow mornings")
+  await clearOfButton()
+})
+
+test("reopening the publish sheet shows the post's theme, folded and then scrolled to its card", async ({ device }) => {
+  const a = await device()
+  await a.setViewportSize({ width: 320, height: 568 })
+  await publishDemo(a)
+  await options(a).tap()
+  await sheet(a).getByRole("radio", { name: "Night" }).tap()
+  await sheet(a).getByRole("button", { name: "Publish changes" }).tap()
+  await expect(sheet(a).getByRole("button", { name: "Up to date" })).toBeDisabled()
+  await a.keyboard.press("Escape")
+
+  await publishButton(a).tap()
+  await expect(options(a)).toHaveAttribute("aria-expanded", "false")
+  await expect(options(a)).toContainText("Night theme")
+  await options(a).tap()
+  // The last card of the row, which starts far past the right edge.
+  const card = (await sheet(a).locator(".theme-card.is-active").boundingBox())!
+  expect(card.x).toBeGreaterThanOrEqual(0)
+  expect(Math.round(card.x + card.width)).toBe(320 - 16)
+})
+
+test("a failed publish says so with the options folded", async ({ device }) => {
+  const a = await device()
+  await publishDemo(a)
+  await options(a).tap()
+  await sheet(a).getByRole("radio", { name: "Night" }).tap()
+  await options(a).tap()
+  await a.context().setOffline(true)
+  await sheet(a).getByRole("button", { name: "Publish changes" }).tap()
+  await expect(sheet(a).getByRole("alert")).toHaveText("Couldn't reach the server. Try again.")
+  await expect(sheet(a).getByRole("alert")).toBeInViewport({ ratio: 1 })
+  await expect(options(a)).toHaveAttribute("aria-expanded", "false")
 })

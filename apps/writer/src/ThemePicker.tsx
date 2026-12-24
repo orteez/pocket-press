@@ -1,6 +1,6 @@
 import { renderIndexPage, THEMES, THEME_LIST } from "@pocketpress/renderer"
 import type { ThemeId } from "@pocketpress/schema"
-import { useDeferredValue, useMemo } from "react"
+import { useDeferredValue, useLayoutEffect, useMemo, useRef } from "react"
 
 const SAMPLE = [
   { title: "Notes from a slow morning", slug: "a", publishedAt: "2026-12-10T08:00:00.000Z", excerpt: "I used to treat mornings as a race. Coffee, inbox, calendar." },
@@ -33,10 +33,19 @@ export const ThemePicker = ({ value, onChange, blogTitle, blogDescription = "", 
     ...(inherit ? [{ id: null, theme: inherit, name: `Blog's (${THEMES[inherit].name})` }] : []),
     ...THEME_LIST.map((t) => ({ id: t.id as ThemeId | null, theme: t.id, name: t.name }))
   ]
+  // Open on the chosen card, even when it's past the right edge. Only the row scrolls, not the page.
+  const row = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const cards = row.current
+    const chosen = cards?.querySelector(".is-active")
+    if (!cards || !chosen) return
+    const past = chosen.getBoundingClientRect().right - cards.getBoundingClientRect().right
+    if (past > 0) cards.scrollLeft = past + parseFloat(getComputedStyle(cards).scrollPaddingRight)
+  }, [])
   return (
     <div className="field" role="radiogroup" aria-label={label}>
       {label}
-      <div className="theme-cards">
+      <div className="theme-cards" ref={row}>
         {options.map((o) => (
           <ThemeCard key={o.id ?? "inherit"} selected={o.id === value} name={o.name} theme={o.theme} title={title} description={description}
             onPick={() => onChange(o.id)} />
@@ -57,7 +66,7 @@ const ThemeCard = ({ selected, name, theme, title, description, onPick }: {
     <div className={`theme-card${selected ? " is-active" : ""}`}>
       <div className="theme-card-page" aria-hidden="true">
         <iframe title="" tabIndex={-1} sandbox="" loading="lazy" srcDoc={html} width={PAGE_WIDTH} height={PAGE_HEIGHT}
-          style={{ transform: `scale(${SCALE})` }} />
+          style={{ transform: `scale(${SCALE})`, background: THEMES[theme].tokens.colors.bg }} />
       </div>
       <span className="theme-card-name">{name}</span>
       <button type="button" className="theme-card-hit" role="radio" aria-checked={selected} aria-label={name} onClick={onPick} />
