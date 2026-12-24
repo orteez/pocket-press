@@ -11,7 +11,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Packages, TypeScript, Effect 4 | Toolchain; Backend runtime is Node | Current |
 | Blocks, variants, conflict rule | Data model additions | Current |
 | Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22); The block picker fits the space it has (2026-12-24); Move block buttons (2026-12-22) | Current |
-| Versions UI | The version arrows move into the count (2026-12-24), over Choosing how versions are marked (2026-12-22) and Quieter versions; Editor UX pass; Undo for deleted versions | Current |
+| Versions UI | The version arrows move into the count (2026-12-24), over Choosing how versions are marked (2026-12-22) and Quieter versions; Editor UX pass; Undo for deleted versions; Rewrites are shown as plain text (2026-12-24) | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
 | Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22); Images (2026-12-22) | Current |
 | Images: storage, upload, limits | Images (2026-12-22) | Built; no R2 account yet, and no export or cleanup |
@@ -609,3 +609,9 @@ The owner approved "add dark mode that follows the phone's setting".
 - The web app manifest is unchanged, so an installed app's launch screen is still light.
 
 Left out: the light theme's own faint text (placeholders, for one) is below 4.5:1 and is left as it was, for a follow-up.
+
+## 2026-12-24: Rewrites are shown as plain text in the versions sheet
+
+Marked changes are unreadable when a version is a rewrite. A version is now marked by default only if it shares at least 60% of its words with the active one (twice the words in common over the words in both). Below that it shows as plain text. 60% keeps small fixes marked, and the sample post's reworded sentence, at 54%, is already hard to read.
+
+"Show changes" is still one button for the whole list. It reads "Show changes" while any version is plain, and pressing it marks them all; then "Hide changes" clears them all. Wording suggestions are unchanged: plain until asked.
