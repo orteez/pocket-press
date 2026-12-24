@@ -77,3 +77,7 @@ The owner asked for it once images, the email list, the accent colour, reader co
 | CSS | 8,049 | 8,432 |
 
 Images are about half of the JS growth (about 5.6 kB), then Fix mistakes (2.2 kB), the email list, the accent colour and reader counts (about 1 kB each). Startup JS is 158,534, inside its limit.
+
+## 2026-12-24: CSS baseline raised for dark mode
+
+The owner allowed it: CSS was at the limit (8,600 bytes), and the proposed dark mode takes it to about 9,200. Only `bytes.css.gzip` was rewritten, 8,432 to 9,200.

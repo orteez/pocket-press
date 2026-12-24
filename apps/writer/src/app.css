@@ -78,12 +78,21 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
   position: absolute; z-index: 18; padding: 6px; border-radius: 14px;
   background: #fff; border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(28, 25, 23, 0.16);
   display: flex; flex-direction: column; gap: 2px; font-family: system-ui, sans-serif;
+  overflow-y: auto; overscroll-behavior: contain;
 }
+/* Set by fitColumns when there isn't the height for one column. */
+.block-picker[data-columns="2"], .slash-menu[data-columns="2"] {
+  display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(var(--menu-rows), auto);
+}
+.block-picker[data-columns="2"] { width: min(340px, calc(100% - 16px)); }
+/* No room for the Markdown hints beside the labels. */
+.block-picker[data-columns="2"] .block-picker-item { gap: 6px; padding: 0 6px; }
+.block-picker[data-columns="2"] .block-picker-hint { display: none; }
 .toolbar.is-docked ~ .block-picker,
 .editor-frame:has(.toolbar.is-docked) .block-picker { bottom: 56px; }
 .block-picker-item, .slash-item {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px;
-  border-radius: 9px; color: var(--fg); font-size: 0.9rem; text-align: left; cursor: pointer;
+  border-radius: 9px; color: var(--fg); font-size: 0.9rem; text-align: left; cursor: pointer; flex: none;
 }
 .block-picker-item:hover { background: #f5f5f4; }
 .block-picker-item.is-active, .slash-item.is-selected { background: rgba(194, 65, 12, 0.09); color: var(--pp-accent); font-weight: 600; }
@@ -93,13 +102,10 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .block-picker-hint { font-size: 0.75rem; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; flex: none; }
 
 /* Slash command menu anchored near the caret. */
-.slash-menu { width: min(232px, calc(100% - 24px)); overflow-y: auto; overscroll-behavior: contain; }
-.slash-menu[data-columns="2"] {
-  display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(var(--slash-rows), auto);
-  width: min(340px, calc(100% - 24px));
-}
+.slash-menu { width: min(232px, calc(100% - 24px)); }
+.slash-menu[data-columns="2"] { width: min(340px, calc(100% - 24px)); }
 .alt-popover.is-above { transform: translateY(-100%); }
-.slash-item { min-height: 38px; flex: none; }
+.slash-item { min-height: 38px; }
 .slash-item.is-selected { background: rgba(194, 65, 12, 0.1); }
 
 /* Floating selection bubble menu (fine-pointer desktop devices). */

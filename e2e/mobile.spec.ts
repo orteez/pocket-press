@@ -209,3 +209,72 @@ test("with the keyboard up, every slash command can still be reached", async ({ 
   }
   await expect(menu.locator(".is-selected")).toContainText("New version")
 })
+
+test("on a small phone with the keyboard up, every block type in the picker can still be reached", async ({ device }) => {
+  const page = await device()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await openList(page)
+  await openPost(page, "Welcome")
+  const keyboard = async (visible: number) => {
+    await page.evaluate((height) => {
+      const vv = window.visualViewport!
+      Object.defineProperty(vv, "height", { value: height, configurable: true })
+      vv.dispatchEvent(new Event("resize"))
+    }, visible)
+    await expect.poll(async () => (await page.locator(".editor-frame").boundingBox())!.height).toBe(visible)
+  }
+  await keyboard(568 - 260)
+  await page.locator(".pp-editor .ProseMirror").tap()
+  await page.keyboard.press("ControlOrMeta+End")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("Small screen")
+
+  /** Where the writer is typing: it must not move, and the editor must keep the keyboard. */
+  const caret = () =>
+    page.evaluate(() => {
+      const s = getSelection()!
+      return { typing: document.activeElement?.classList.contains("ProseMirror"), text: s.anchorNode?.textContent, at: s.anchorOffset }
+    })
+  const before = { typing: true, text: "Small screen", at: 12 }
+  await expect.poll(caret).toEqual(before)
+
+  const button = page.getByRole("button", { name: "Change block type" })
+  await button.tap()
+  const menu = page.getByRole("menu", { name: "Block type" })
+  const items = menu.locator("button")
+  await expect(items).toHaveCount(8)
+  /** How many items are fully inside the picker, with the picker itself on screen above the toolbar. */
+  const reachable = () =>
+    menu.evaluate((el) => {
+      const m = el.getBoundingClientRect()
+      const bar = document.querySelector(".toolbar")!.getBoundingClientRect()
+      if (m.top < 0 || m.bottom > bar.top || m.left < 0 || m.right > window.innerWidth) return -1
+      return [...el.children].filter((c) => {
+        const r = c.getBoundingClientRect()
+        return r.top >= m.top && r.bottom <= m.bottom && c.scrollWidth <= c.clientWidth
+      }).length
+    })
+  await expect.poll(reachable).toBe(8)
+  await expect(menu).toHaveAttribute("data-columns", "2")
+  expect(await caret()).toEqual(before)
+
+  // Almost no room at all, with the picker already open: it scrolls, down to the last item.
+  await keyboard(200)
+  await expect.poll(() => menu.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+  await expect.poll(() => menu.evaluate((el) => el.getBoundingClientRect().top >= 0)).toBe(true)
+  await expect(menu.getByRole("menuitemradio", { name: "Paragraph" })).toBeInViewport({ ratio: 1 })
+  await menu.evaluate((el) => (el.scrollTop = el.scrollHeight))
+  await expect(menu.getByRole("menuitem", { name: "Picture" })).toBeInViewport({ ratio: 1 })
+
+  // With the keyboard away there is room for one column again.
+  await keyboard(568)
+  await expect(menu).not.toHaveAttribute("data-columns")
+  await expect.poll(reachable).toBe(8)
+
+  await keyboard(568 - 260)
+  await expect.poll(reachable).toBe(8)
+  await menu.getByRole("menuitemradio", { name: "Heading", exact: true }).tap()
+  await expect(menu).toBeHidden()
+  await expect(page.locator('.pp-block[data-block-type="heading"]', { hasText: "Small screen" })).toHaveCount(1)
+  await expect.poll(caret).toEqual(before)
+})

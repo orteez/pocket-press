@@ -1,5 +1,6 @@
 import type { Editor } from "@tiptap/core"
-import { useEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react"
+import { EDGE, fitColumns } from "./fitMenu.ts"
 import { tick } from "./haptics.ts"
 
 export type BlockKind = "paragraph" | "h2" | "h3" | "quote" | "bullets" | "numbers"
@@ -34,10 +35,11 @@ export const applyBlockOption = (editor: Editor, id: BlockKind | "divider"): voi
 }
 
 /** Explicit block-type and divider picker popover anchored above the editor toolbar. */
-export const BlockPicker = ({ open, active, editor, onClose, onImage }: {
+export const BlockPicker = ({ open, active, editor, frameRef, onClose, onImage }: {
   open: boolean
   active: BlockKind
   editor: Editor
+  frameRef: RefObject<HTMLDivElement | null>
   onClose: () => void
   /** Ask for a picture. Absent when pictures can't be added. */
   onImage?: (() => void) | undefined
@@ -64,6 +66,29 @@ export const BlockPicker = ({ open, active, editor, onClose, onImage }: {
       document.removeEventListener("pointerdown", onPointerDown, true)
     }
   }, [open, onClose])
+
+  // Held above the toolbar by CSS, so only its height is fitted: two columns when one doesn't fit
+  // under the top of the frame, scrolling when neither does.
+  useLayoutEffect(() => {
+    const menu = ref.current
+    const frame = frameRef.current
+    if (!open || !menu || !frame) return
+    const fit = () => {
+      const scrolled = menu.scrollTop
+      // The bottom edge stays put whatever the height.
+      const room = Math.max(0, menu.getBoundingClientRect().bottom - frame.getBoundingClientRect().top - EDGE)
+      fitColumns(menu, room)
+      menu.style.maxHeight = `${room}px`
+      menu.scrollTop = scrolled
+    }
+    fit()
+    // The frame resizes with the keyboard, and the toolbar under the picker as it docks.
+    const resized = new ResizeObserver(fit)
+    resized.observe(frame)
+    const bar = frame.querySelector(".toolbar")
+    if (bar) resized.observe(bar)
+    return () => resized.disconnect()
+  }, [open, frameRef])
 
   if (!open) return null
 

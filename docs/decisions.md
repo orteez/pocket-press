@@ -10,7 +10,7 @@ Short records of choices made while building, newest last. Open questions for th
 |---|---|---|
 | Packages, TypeScript, Effect 4 | Toolchain; Backend runtime is Node | Current |
 | Blocks, variants, conflict rule | Data model additions | Current |
-| Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22); Move block buttons (2026-12-22) | Current |
+| Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22); The block picker fits the space it has (2026-12-24); Move block buttons (2026-12-22) | Current |
 | Versions UI | Quieter versions (its margin dots replaced by Choosing how versions are marked, 2026-12-22); Editor UX pass; Undo for deleted versions | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
 | Image blocks and unknown attrs in the editor | Keeping blocks the editor can't edit (2026-12-22); Images (2026-12-22) | Current |
@@ -569,3 +569,9 @@ The neighbouring block is what moves in the document, so the caret's block isn't
 The owner disliked the margin dots and pill as the default mark, liked four alternatives, and picked a count after the text. Settings now offers that (the default), an edge line, segments under the block, or nothing. It's kept per device, like haptics. The margin dots are no longer offered, which replaces that part of _Quieter versions_.
 
 In every mark but "nothing", the pill still shows under the block the caret is in. "Nothing" keeps it for a conflict only. The count is drawn by CSS, so typing never has to move an element, and it opens the versions only when the caret is in another block.
+
+## 2026-12-24: The block picker fits the space it has
+
+The toolbar's block picker ran off the top of a small phone with the keyboard up. It now does what the slash menu does (two columns, then scrolling), through the same `fitColumns`, and may likewise cover the top bar while open.
+
+In two columns the picker drops its Markdown hints (`##`, `>`): at 320px there isn't room for them beside the labels.
