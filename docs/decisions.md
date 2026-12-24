@@ -28,6 +28,7 @@ Short records of choices made while building, newest last. Open questions for th
 | Spam checks, new-account limits | Spam checks on publish (2026-12-22) | Current |
 | Reader counts (analytics) | Reader counts (2026-12-22) | Built; edge-cached views aren't counted |
 | Legal, takedowns, god mode | Legal and safety basics; God mode | Current |
+| Colours, dark mode | Dark mode follows the phone (2026-12-24) | Current |
 | Writer bundle size | Writer bytes back within the JS budget (2026-12-22); docs/performance.md | Current |
 | Tests and local testing | Test suite; Dev tools (2026-12-22) | Current |
 | AI writing help | AI writing help and account email; AI gateway and Editor's read; Wording suggestions; Fix mistakes (all 2026-12-22) | Editor's read, suggestions and fixes built; quota and ceiling are placeholders |
@@ -597,3 +598,14 @@ The owner approved folding a post's theme and series into one "Options" row. On 
 - The theme row starts at the chosen card, with the sheet's 16px margin on both sides.
 
 The series list on the Blog screen is unchanged.
+
+## 2026-12-24: Dark mode follows the phone
+
+The owner approved "add dark mode that follows the phone's setting".
+
+- The writer follows `prefers-color-scheme`. There is no in-app switch and no stored choice, so there's nothing to sync and nothing to find in Settings.
+- Previews and theme cards show the blog's own theme at full brightness: they are what readers will see. Public blog pages are unchanged.
+- Colours are tokens on `:root` in `app.css`, redefined once under one media query. **New styles use the tokens, not raw colours.** `--pp-accent` is for accent-coloured text and lines and lightens in the dark; `--accent-fill` is for filled buttons with white text and stays the same.
+- The web app manifest is unchanged, so an installed app's launch screen is still light.
+
+Left out: the light theme's own faint text (placeholders, for one) is below 4.5:1 and is left as it was, for a follow-up.
