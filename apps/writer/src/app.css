@@ -288,6 +288,9 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
   padding: 4px 4px 4px 16px; border-radius: 14px; background: var(--inverse); color: #fff; font: 0.9rem system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.25);
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(12px); } }
+/* With a sheet open the writer is working in it, so the toast waits at the top, over the dimmed page. */
+body:has(.sheet-root.is-open) .undo-bar { top: calc(env(safe-area-inset-top) + 4px); bottom: auto; animation-name: toast-top; }
+@keyframes toast-top { from { opacity: 0; transform: translateY(-12px); } }
 @media (prefers-reduced-motion: reduce) { .undo-bar { animation: none; } }
 .undo-text, .ghost-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .undo-bar button { flex: none; color: #fdba74; font-weight: 650; font-size: 0.95rem; min-height: 44px; padding: 0 16px; }
@@ -560,6 +563,7 @@ html[data-nav=back]::view-transition-old(root) { animation-direction: reverse; a
 .ghost-banner button { flex: none; min-height: 36px; min-width: 56px; padding: 0 14px; border: 1px solid rgba(255,255,255,.7); border-radius: 8px; color: #fff; font: 600 0.85rem system-ui, sans-serif; }
 html.is-ghost .app { padding-top: calc(40px + env(safe-area-inset-top)); }
 html.is-ghost .chrome { top: calc(40px + env(safe-area-inset-top)); }
+html.is-ghost body:has(.sheet-root.is-open) .undo-bar { top: calc(44px + env(safe-area-inset-top)); }
 html.is-ghost .editor-frame { margin-top: calc(40px + env(safe-area-inset-top)); }
 html.is-ghost .editor-frame .toolbar { display: none; }
 html.is-ghost .editor-scroll { padding-bottom: calc(40px + env(safe-area-inset-top) + 40px); }

@@ -1,4 +1,4 @@
-import { apiAs, block, blockText, expect, openList, openPost, swipeElement, test, versionCount } from "./fixtures.ts"
+import { apiAs, block, blockText, expect, openList, openPost, openVersions, swipeElement, test, versionCount } from "./fixtures.ts"
 import type { Page } from "@playwright/test"
 
 const openDemo = async (device: () => Promise<Page>, mark = "count") => {
@@ -253,4 +253,31 @@ test("the incoming version never slides over the one on screen, whichever way th
     await expect(versionCount(page, "b_quote")).toHaveText("1/2")
   }
   await cdp.detach()
+})
+
+test("after a version is deleted, Undo waits above the sheet and leaves the list in view", async ({ device }) => {
+  const page = await openDemo(device)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await openVersions(page, "b_intro")
+  const tags = sheet(page).locator(".variant-tag")
+  const toast = page.locator(".undo-bar")
+  const remove = sheet(page).getByRole("button", { name: "Delete version: Mine 2" })
+
+  await remove.tap()
+  await expect(tags).toHaveText(["Original", "AI · tighten"])
+  const bar = (await toast.boundingBox())!
+  const list = (await sheet(page).locator(".variant-sheet ul").boundingBox())!
+  expect(bar.y).toBeGreaterThanOrEqual(0)
+  expect(bar.y + bar.height).toBeLessThanOrEqual(list.y)
+  await toast.getByRole("button", { name: "Undo" }).tap()
+  await expect(tags).toHaveText(["Original", "Mine 2", "AI · tighten"])
+  await expect(toast).toHaveCount(0)
+
+  // Closing the sheet moves the same toast down to its usual place.
+  await remove.tap()
+  const node = (await toast.elementHandle())!
+  await page.keyboard.press("Escape")
+  await expect(sheet(page)).toHaveCount(0)
+  await expect.poll(async () => (await toast.boundingBox())!.y).toBeGreaterThan(568 / 2)
+  expect(await node.evaluate((el) => el.isConnected)).toBe(true)
 })
