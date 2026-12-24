@@ -265,9 +265,10 @@ test("after a version is deleted, Undo waits above the sheet and leaves the list
 
   await remove.tap()
   await expect(tags).toHaveText(["Original", "AI · tighten"])
+  // Its entrance, even cut to a millisecond, starts above the screen: wait until it has landed.
+  await expect.poll(async () => (await toast.boundingBox())!.y).toBeGreaterThanOrEqual(0)
   const bar = (await toast.boundingBox())!
   const list = (await sheet(page).locator(".variant-sheet ul").boundingBox())!
-  expect(bar.y).toBeGreaterThanOrEqual(0)
   expect(bar.y + bar.height).toBeLessThanOrEqual(list.y)
   await toast.getByRole("button", { name: "Undo" }).tap()
   await expect(tags).toHaveText(["Original", "Mine 2", "AI · tighten"])
