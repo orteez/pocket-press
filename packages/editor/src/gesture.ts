@@ -16,6 +16,8 @@ export const RATIO = 1.4
 export const LONG_PRESS_MS = 450
 export const COMMIT_FRACTION = 0.22
 export const FLICK_PX_PER_MS = 0.45
+/** Space between the outgoing card and the incoming one, on top of a full block width. */
+export const PEEK_GAP = 8
 
 export type GesturePhase = "idle" | "pending" | "swiping" | "rejected"
 
@@ -60,8 +62,8 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
   let previewDir: -1 | 0 | 1 = 0
   let clearPeekTimer = 0
 
-  const setX = (x: number, animate: boolean, opacity = 1) => {
-    track.style.transition = animate ? "transform 150ms cubic-bezier(.2,.8,.2,1), opacity 150ms" : "none"
+  const setX = (x: number, animate: boolean, opacity = 1, ms = 150) => {
+    track.style.transition = animate ? `transform ${ms}ms cubic-bezier(.2,.8,.2,1), opacity ${ms}ms` : "none"
     track.style.transform = x === 0 ? "" : `translate3d(${x}px,0,0)`
     track.style.opacity = opacity === 1 ? "" : String(opacity)
   }
@@ -98,7 +100,7 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
   const onDown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" || phase !== "idle") return
     if (opts.count() <= 1) return
-    window.clearTimeout(clearPeekTimer)
+    clearPeek()
     phase = "pending"
     pointerId = e.pointerId
     x0 = lastX = e.clientX
@@ -134,9 +136,8 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
     }
     const progress = Math.min(1, Math.abs(dx) / (width * COMMIT_FRACTION))
     setX(dx, false, 1 - Math.min(0.45, Math.abs(dx) / (width * 1.4)))
-    // Bring the incoming card in beside the current one, scaled by drag distance.
-    const peekX = dx + (dir === 1 ? width * 0.82 : -width * 0.82)
-    setPeek(peekX, false, 0.25 + 0.7 * progress)
+    // The incoming card travels a whole block width from the current one, so the two never overlap.
+    setPeek(dx + dir * (width + PEEK_GAP), false, 0.25 + 0.7 * progress)
   }
 
   const finish = (e: PointerEvent, cancelled: boolean) => {
@@ -151,18 +152,19 @@ export const attachSwipe = (root: HTMLElement, track: HTMLElement, opts: SwipeOp
     if (step === 0) {
       setX(0, true)
       if (previewDir !== 0) {
-        setPeek(previewDir === 1 ? width * 0.82 : -width * 0.82, true, 0)
+        setPeek(previewDir * (width + PEEK_GAP), true, 0)
         clearPeekTimer = window.setTimeout(clearPeek, 160)
       }
       return
     }
     // Commit immediately at release, then glide the new card in from where the peek card sat.
-    const startX = step === 1 ? Math.max(24, width * 0.38 + dx * 0.25) : Math.min(-24, -width * 0.38 + dx * 0.25)
+    const startX = dx + step * (width + PEEK_GAP)
+    const startOpacity = Number(opts.peek?.style.opacity || 1)
     clearPeek()
     opts.onCommit(step)
-    setX(startX, false, 0.35)
+    setX(startX, false, startOpacity)
     void track.offsetWidth // reflow so the next transition runs
-    setX(0, true)
+    setX(0, true, 1, 220)
   }
 
   const onUp = (e: PointerEvent) => finish(e, false)

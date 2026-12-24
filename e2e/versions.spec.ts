@@ -182,3 +182,75 @@ test("a swipe that starts on the count flips once and opens no sheet", async ({ 
   await expect(versionCount(page, "b_intro")).toHaveText("2/3")
   await expect(sheet(page)).toHaveCount(0)
 })
+
+test("the incoming version never slides over the one on screen, whichever way the writer drags", async ({ device }) => {
+  const page = await openDemo(device)
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  // A second version much taller than the first, then back to the first.
+  await content(page, "b_quote").tap()
+  await page.getByRole("button", { name: "+ Version" }).tap()
+  await page.keyboard.press("End")
+  await page.keyboard.type(" Not the post, not the inbox, not the meeting that could have been a note, and certainly not the news.")
+  await block(page, "b_quote").getByRole("button", { name: "Previous version" }).tap()
+  await expect(versionCount(page, "b_quote")).toHaveText("1/2")
+
+  const quote = block(page, "b_quote")
+  const box = (await quote.boundingBox())!
+  const cdp = await page.context().newCDPSession(page)
+  const y = box.y + 15
+  for (const direction of [-1, 1]) {
+    // Every frame the incoming card is up, note the space between the two and the block's height.
+    await quote.evaluate((el, direction) => {
+      const w = window as unknown as { frames_: Array<[number, number]>; sampling: number }
+      // Each pass has its own loop: the one before stops as soon as this number moves on.
+      const pass = (w.sampling = direction)
+      const frames: Array<[number, number]> = (w.frames_ = [])
+      const sample = () => {
+        const peek = el.querySelector(".pp-peek.is-visible")
+        if (peek) {
+          const on = el.querySelector(".pp-track")!.getBoundingClientRect()
+          const next = peek.getBoundingClientRect()
+          const space = direction < 0 ? next.left - on.right : on.left - next.right
+          frames.push([Math.round(space), Math.round(el.getBoundingClientRect().height)])
+        }
+        if (w.sampling === pass) requestAnimationFrame(sample)
+      }
+      sample()
+    }, direction)
+
+    const x = box.x + box.width * (direction < 0 ? 0.8 : 0.2)
+    const move = (dx: number) => cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + direction * dx, y }] })
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+    for (let i = 1; i <= 8; i++) {
+      await move((box.width * 0.6 * i) / 8)
+      await page.waitForTimeout(16)
+    }
+    // Far enough to see what is coming, and which one it is.
+    const tag = quote.locator(".pp-peek-tag")
+    await expect(tag).toHaveText("2/2")
+    const label = (await tag.boundingBox())!
+    expect(label.x).toBeGreaterThanOrEqual(box.x)
+    expect(label.x + label.width).toBeLessThanOrEqual(box.x + box.width)
+    expect(await quote.locator(".pp-peek-text").evaluate((el) => el.scrollHeight)).toBeGreaterThan(box.height)
+
+    // Back nearly to the start and let go: nothing switches, and the card leaves the way it came.
+    for (let i = 7; i >= 0; i--) {
+      await move(15 + ((box.width * 0.6 - 15) * i) / 8)
+      await page.waitForTimeout(16)
+    }
+    await page.waitForTimeout(100)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await expect(quote.locator(".pp-peek")).toBeHidden()
+    const frames = await page.evaluate(() => {
+      const w = window as unknown as { frames_: Array<[number, number]>; sampling: number }
+      w.sampling = 0
+      return w.frames_
+    })
+    expect(frames.length).toBeGreaterThan(10)
+    // A full block width plus the gap apart: 28px between the two texts, and the block never changes height.
+    expect([...new Set(frames.map(([space]) => space))]).toEqual([28])
+    expect([...new Set(frames.map(([, height]) => height))]).toEqual([Math.round(box.height)])
+    await expect(versionCount(page, "b_quote")).toHaveText("1/2")
+  }
+  await cdp.detach()
+})
