@@ -351,16 +351,37 @@ test("slash commands filter live and insert blocks", async ({ device }) => {
   await expect(page.locator('.pp-block[data-block-type="quote"]', { hasText: "Quiet mornings" })).toHaveCount(1)
 })
 
-test("the versions sheet highlights word-level changes against the active version", async ({ device }) => {
+test("a writer reads rewritten versions as plain text, and can ask to see the changes", async ({ device }) => {
   const page = await openDemo(device)
   await openVersions(page, "b_intro")
   const sheet = page.locator(".sheet-root.is-open")
+  const marks = sheet.locator("ins.diff-add, del.diff-del")
+  await expect(sheet.locator(".variant-text").nth(2)).toHaveText("Mornings used to be a race I never chose to run.")
+  await expect(marks).toHaveCount(0)
+  await sheet.getByRole("button", { name: "Show changes" }).tap()
   await expect(sheet.locator("ins.diff-add").first()).toBeVisible()
   await expect(sheet.locator("del.diff-del").first()).toBeVisible()
   await sheet.getByRole("button", { name: "Hide changes" }).tap()
-  await expect(sheet.locator("ins.diff-add")).toHaveCount(0)
+  await expect(marks).toHaveCount(0)
+})
+
+test("a writer who changed a word or two sees the change marked straight away", async ({ device }) => {
+  const page = await openDemo(device)
+  await openVersions(page, "b_intro")
+  const sheet = page.locator(".sheet-root.is-open")
+  await sheet.getByRole("button", { name: "+ New version from the current text" }).tap()
+  await typeAtEnd(page, "b_intro", " Never again.")
+  await openVersions(page, "b_intro")
+  // The version the new one was copied from is a light edit; the two rewrites stay plain.
+  const original = sheet.locator("li").first()
+  await expect(original.locator("del.diff-del")).toHaveText(" Never again.")
+  await expect(sheet.locator("li").nth(1).locator("ins, del")).toHaveCount(0)
+  await expect(sheet.locator("li").nth(2).locator("ins, del")).toHaveCount(0)
+  // With some versions still plain, the button offers the rest.
   await sheet.getByRole("button", { name: "Show changes" }).tap()
-  await expect(sheet.locator("ins.diff-add").first()).toBeVisible()
+  await expect(sheet.locator("li").nth(2).locator("ins").first()).toBeVisible()
+  await sheet.getByRole("button", { name: "Hide changes" }).tap()
+  await expect(sheet.locator("ins.diff-add, del.diff-del")).toHaveCount(0)
 })
 
 test("ArrowUp from the first block moves focus to the title", async ({ device }) => {

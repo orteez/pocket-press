@@ -63,3 +63,14 @@ export const diffWords = (base: string, other: string): ReadonlyArray<DiffChunk>
   }
   return merged
 }
+
+const countWords = (text: string) => text.match(/\S+/g)?.length ?? 0
+
+/**
+ * Whether the two texts share enough words for marked changes to read well. In a rewrite they
+ * alternate between removed and added, and neither version can be read.
+ */
+export const isLightEdit = (base: string, other: string): boolean => {
+  const same = diffWords(base, other).reduce((n, c) => (c.kind === "same" ? n + countWords(c.text) : n), 0)
+  return 2 * same >= 0.6 * (countWords(base) + countWords(other))
+}
