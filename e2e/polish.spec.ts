@@ -51,3 +51,19 @@ test("a divider has the same room above and below it", async ({ device }) => {
     return Math.abs((line.y - (above.y + above.height)) - (below.y - (line.y + line.height)))
   }).toBeLessThanOrEqual(1)
 })
+
+for (const size of [SMALL, { width: 1100, height: 700 }]) {
+  test(`closed sheets stay out of sight when the editor scrolls to the end of a post, ${size.width}x${size.height}`, async ({ device }) => {
+    const a = await device()
+    await a.setViewportSize(size)
+    await openList(a)
+    await openPost(a, "Welcome")
+    // What "show this block" in Editor's read does, and much like the browser revealing a caret.
+    await a.locator(".pp-block").last().evaluate((el) => el.scrollIntoView({ block: "center" }))
+    expect(await a.evaluate(() => ({
+      frame: document.querySelector(".editor-frame")!.scrollTop,
+      peeking: [...document.querySelectorAll(".sheet-root:not(.is-open) .sheet")]
+        .filter((s) => s.getBoundingClientRect().top < innerHeight).map((s) => s.getAttribute("aria-label"))
+    }))).toEqual({ frame: 0, peeking: [] })
+  })
+}
