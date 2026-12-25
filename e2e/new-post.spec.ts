@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test"
+import { devices, type Page } from "@playwright/test"
 import { backToList, expect, openList, openPost, signIn, test } from "./fixtures.ts"
 import { shifted, trackShifts } from "./shifts.ts"
 
@@ -83,4 +83,52 @@ test("a post started from the inbox opens for reading, with the keyboard down", 
   await a.getByRole("button", { name: /start a post/i }).tap()
   await expect(a.locator(".pp-block .pp-content")).toHaveText(["A thought about rain"])
   expect(await focused(a)).toBe("nothing")
+})
+
+// Android never sees the Enter key: the browser splits the block and the editor reads that back as one.
+for (const [phone, ua] of [["an iPhone", "iPhone 14"], ["an Android phone", "Pixel 7"]] as const) {
+  test(`on ${phone}, Enter on an empty quote line leaves the quote, ready for a list`, async ({ browser, server }) => {
+    const { defaultBrowserType: _, ...device } = devices[ua]
+    const context = await browser.newContext({ ...device, baseURL: server.url, reducedMotion: "reduce" })
+    const a = await context.newPage()
+    await signIn(a, "writer@example.com")
+    await openList(a)
+    await newPost(a).tap()
+    await expect(title(a)).toBeFocused()
+    await a.keyboard.type("Quoting")
+    await a.keyboard.press("Enter")
+    await a.keyboard.type("> Quoted")
+    await a.keyboard.press("Enter")
+    const blocks = a.locator(".pp-block")
+    await expect(blocks).toHaveCount(2)
+    await a.keyboard.press("Enter")
+    await expect(blocks.nth(1)).toHaveAttribute("data-block-type", "paragraph")
+    await a.keyboard.type("- one")
+    await expect(blocks).toHaveCount(2)
+    await expect(blocks.nth(0)).toHaveAttribute("data-block-type", "quote")
+    await expect(blocks.nth(1)).toHaveAttribute("data-block-type", "list")
+    await expect(a.locator(".pp-block .pp-content")).toHaveText(["Quoted", "•one"])
+    await context.close()
+  })
+}
+
+test("on an Android phone, Enter in the middle of a line splits it in two", async ({ browser, server }) => {
+  const { defaultBrowserType: _, ...device } = devices["Pixel 7"]
+  const context = await browser.newContext({ ...device, baseURL: server.url, reducedMotion: "reduce" })
+  const a = await context.newPage()
+  await signIn(a, "writer@example.com")
+  await openList(a)
+  await newPost(a).tap()
+  await expect(title(a)).toBeFocused()
+  await a.keyboard.type("Splitting")
+  await a.keyboard.press("Enter")
+  await a.keyboard.type("Onetwo")
+  for (let i = 0; i < 3; i++) await a.keyboard.press("ArrowLeft")
+  // The editor hears about a moved caret a task later, and only the browser's split reaches it next.
+  await a.evaluate(() => new Promise((done) => requestAnimationFrame(done)))
+  await a.keyboard.press("Enter")
+  await a.keyboard.type("and ")
+  await expect(a.locator(".pp-block .pp-content")).toHaveText(["One", "and two"])
+  await expect(a.locator(".pp-content")).toHaveCount(2)
+  await context.close()
 })
