@@ -228,7 +228,9 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .variant-drop { color: var(--danger); padding: 0 12px; font-size: 0.85rem; }
 
 /* Preview: the published page in a sandboxed frame, with a theme switch above it. */
-.preview { display: flex; flex-direction: column; gap: 10px; margin: -8px -20px 0; }
+.preview { display: flex; flex-direction: column; gap: 10px; margin-top: -8px; }
+/* Out to the screen edges, so the page is as wide as a reader's. Has to outrank the column rule above, whose auto margins would inset it. */
+.page.editor-scroll > .preview { margin-inline: max(-20px, (100% - 40rem) / 2); }
 .preview .theme-chips { padding: 0 20px; margin-bottom: 0; }
 .preview-frame { display: block; width: 100%; height: calc(100dvh - 150px - env(safe-area-inset-top)); border: 0; border-top: 1px solid var(--line); background: var(--surface); }
 .theme-chips .chip-main { padding: 8px 14px; min-height: 40px; }
