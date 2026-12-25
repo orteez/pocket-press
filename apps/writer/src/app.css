@@ -195,7 +195,7 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .chip-main { padding: 10px 6px 10px 14px; min-height: 44px; }
 .chip-x { padding: 10px 12px 10px 4px; color: var(--muted); }
 .add-row { display: flex; gap: 8px; margin-bottom: 10px; }
-.add-row input { flex: 1; font-size: 16px; padding: 10px 12px; border: 1px solid var(--field-line); background: var(--surface); border-radius: 10px; }
+.add-row input { flex: 1; min-width: 0; font-size: 16px; padding: 10px 12px; border: 1px solid var(--field-line); background: var(--surface); border-radius: 10px; }
 .add-row button, .primary-btn {
   border-radius: 10px; padding: 10px 14px; background: var(--accent-fill); color: #fff; font-size: 0.95rem;
 }

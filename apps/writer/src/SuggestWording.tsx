@@ -121,7 +121,7 @@ export const SuggestWording = ({ editor, postId, title, blockId, onDone }: {
       )}
       {(!ai.problem || ai.problem.retry) && (
         <form className="add-row" onSubmit={(e) => { e.preventDefault(); ai.start(readableBlocks(docToBlocks(editor.state.doc)), title) }}>
-          <input value={ask} onChange={(e) => setAsk(e.target.value)} maxLength={MAX_AI_ASK} placeholder="Less formal, keep the ending…" aria-label="What you want, in a few words (optional)" enterKeyHint="go" />
+          <input value={ask} onChange={(e) => setAsk(e.target.value)} maxLength={MAX_AI_ASK} placeholder="Less formal…" aria-label="What you want, in a few words (optional)" enterKeyHint="go" />
           <button type="submit" disabled={ai.left === 0}>{ai.problem ? "Try again" : answer ? "Again" : "Suggest"}</button>
         </form>
       )}
