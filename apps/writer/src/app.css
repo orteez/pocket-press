@@ -205,7 +205,7 @@ html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: non
 .primary-btn.danger-btn { background: #b3261e; }
 .field textarea { font: inherit; font-size: 16px; padding: 12px; border: 1px solid var(--field-line); border-radius: 10px; background: var(--surface); color: var(--fg); resize: vertical; }
 .image-sheet .chips { margin-top: 12px; }
-.image-sheet-actions { display: flex; gap: 20px; flex-wrap: wrap; }
+.image-sheet-actions, .variant-ai-actions { display: flex; gap: 20px; flex-wrap: wrap; }
 .link-btn { color: var(--muted); padding: 8px 0; min-height: 44px; min-width: 44px; font-size: 0.85rem; text-align: left; }
 
 .variant-sheet-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }

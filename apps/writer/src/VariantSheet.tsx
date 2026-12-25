@@ -151,11 +151,15 @@ export const VariantSheet = ({ editor, blockId, limit, onRoom, onSuggest, onFix,
           onDone()
         }}>+ New version from the current text</button>
       )}
-      {!limit && onSuggest && (block.type === "paragraph" || block.type === "list") && activeText.trim() && (
-        <button type="button" className="link-btn" onClick={onSuggest}>Suggest wording</button>
-      )}
-      {!limit && onFix && block.type !== "quote" && activeText.trim() && (
-        <button type="button" className="link-btn" onClick={onFix}>Fix mistakes</button>
+      {!limit && activeText.trim() && (
+        <div className="variant-ai-actions">
+          {onSuggest && (block.type === "paragraph" || block.type === "list") && (
+            <button type="button" className="link-btn" onClick={onSuggest}>Suggest wording</button>
+          )}
+          {onFix && block.type !== "quote" && (
+            <button type="button" className="link-btn" onClick={onFix}>Fix mistakes</button>
+          )}
+        </div>
       )}
     </div>
   )

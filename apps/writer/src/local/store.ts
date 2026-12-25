@@ -117,6 +117,10 @@ export const paragraphsOf = (text: string): Array<Block> =>
     return { id: newId("b_"), type: "paragraph", variants: [{ id: vid, content: [{ text: line }], source: "human", createdAt: nowIso() }], activeId: vid, rev: 0 }
   })
 
+/** The excerpt for the posts list: the prose, so a heading doesn't run into it. Headings only when there is nothing else. */
+export const listExcerpt = (blocks: ReadonlyArray<Block>): string =>
+  excerptOf(blocks.filter((b) => b.type !== "heading")) || excerptOf(blocks)
+
 const safely = <T,>(f: () => T, fallback: T): T => {
   try {
     return f()
@@ -199,7 +203,7 @@ export class LocalStore {
         // A damaged or hostile record still gets a row (so it can be opened and deleted): never throw from here.
         const bad = postProblem(r) !== null
         return {
-          postId: r.postId, title: String(r.title ?? "").slice(0, 300), excerpt: bad ? "" : safely(() => excerptOf(r.blocks), ""), tags: Array.isArray(r.tags) ? r.tags.slice(0, 20) : [],
+          postId: r.postId, title: String(r.title ?? "").slice(0, 300), excerpt: bad ? "" : safely(() => listExcerpt(r.blocks), ""), tags: Array.isArray(r.tags) ? r.tags.slice(0, 20) : [],
           archived: r.archived ?? false, updatedAt: String(r.updatedAt ?? ""),
           unsynced: bad ? false : safely(() => hasUnsyncedChanges(r), true), local: r.synced?.serverEpoch === null
         }
