@@ -67,7 +67,9 @@ button:active:not(:disabled) { opacity: 0.65; }
  * while scrolling. See useKeyboardInset.ts for why.
  */
 html.is-framed, html.is-framed body { overflow: hidden; overscroll-behavior: none; height: 100%; }
-.editor-frame { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+/* Clipped, not just hidden: closed sheets are parked below the frame, and a hidden box can still be scrolled to them
+   (scrollIntoView near the end of a post, a caret being revealed), which pulls them into view. */
+.editor-frame { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; display: flex; flex-direction: column; overflow: clip; }
 .editor-frame > .chrome { position: relative; flex: none; }
 .editor-frame .sheet-root { position: absolute; }
 .page.editor-scroll {
