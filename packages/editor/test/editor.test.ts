@@ -378,6 +378,50 @@ describe("lists", () => {
   })
 })
 
+describe("Enter in a quote", () => {
+  const quote = (texts: Array<string>, extra: Partial<Block> = {}): Block => ({
+    id: "q1", type: "quote", rev: 3, activeId: "v0", variants: texts.map((text, i) => ({ ...v(`v${i}`, text), ...(text ? {} : { content: [] }) })), ...extra
+  })
+  const withQuote = (b: Block) => (editor = new Editor({ extensions: pocketPressExtensions(), content: blocksToDoc([b]) }))
+  const enter = (e: Editor) => {
+    e.commands.focus("end")
+    press(e, "Enter")
+  }
+
+  it("turns an empty quote into a paragraph: same block, caret still in it", () => {
+    const e = withQuote(quote([""]))
+    enter(e)
+    const out = docToBlocks(e.state.doc)
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ id: "q1", type: "paragraph", rev: 4 })
+    expect(e.state.selection.from).toBe(1)
+  })
+
+  it("keeps every other version and the conflict flag", () => {
+    const b = quote(["", "Said before", "Said by the AI"], { conflict: true })
+    const e = withQuote(b)
+    enter(e)
+    expect(docToBlocks(e.state.doc)).toEqual([{ ...b, type: "paragraph", rev: 4 }])
+  })
+
+  it("is undone on its own, straight after the Enter that made the empty quote", () => {
+    const e = withQuote(quote(["Quoted"]))
+    enter(e)
+    press(e, "Enter")
+    expect(docToBlocks(e.state.doc).map((b) => b.type)).toEqual(["quote", "paragraph"])
+    e.commands.undo()
+    const out = docToBlocks(e.state.doc)
+    expect(out.map((b) => b.type)).toEqual(["quote", "quote"])
+    expect(out[1]!.variants[0]!.content).toEqual([])
+  })
+
+  it("splits a quote that has text, as before", () => {
+    const e = withQuote(quote(["Quoted"]))
+    enter(e)
+    expect(docToBlocks(e.state.doc).map((b) => b.type)).toEqual(["quote", "quote"])
+  })
+})
+
 describe("editor UX upgrades", () => {
   it("formats inline **bold**, *italic*, and `code` and clears the mark after", () => {
     const e = typing()
