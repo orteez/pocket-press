@@ -32,6 +32,52 @@ withAi("the AI actions under a block's versions are two separate finger-sized bu
   }).toEqual({ apart: true, tall: true, onScreen: true })
 })
 
+/** The panel's button is inside it and on screen, and the panel has nothing to scroll to sideways. */
+const fits = async (panel: import("@playwright/test").Locator, name: string) => {
+  const button = panel.getByRole("button", { name, exact: true })
+  await expect(button).toBeVisible()
+  await expect.configure({ soft: true }).poll(async () => {
+    const b = (await button.boundingBox())!
+    const p = (await panel.boundingBox())!
+    return {
+      inside: b.x >= p.x && b.x + b.width <= p.x + p.width,
+      onScreen: b.x + b.width <= SMALL.width,
+      scrolls: await panel.evaluate((el) => el.scrollWidth > el.clientWidth)
+    }
+  }, name).toEqual({ inside: true, onScreen: true, scrolls: false })
+}
+
+withAi("the Add and Suggest buttons beside a field fit a 320px phone", async ({ device }) => {
+  const a = await device()
+  await a.setViewportSize(SMALL)
+  await openList(a)
+  await openPost(a, "Welcome")
+
+  // Alt: select a word of the quote, as a long press would.
+  const quote = block(a, "b_quote").locator(".pp-content")
+  await quote.click()
+  await quote.evaluate((el) => {
+    const text = el.firstChild!
+    const i = text.textContent!.indexOf("kettle")
+    getSelection()!.setBaseAndExtent(text, i, text, i + "kettle".length)
+  })
+  await a.getByRole("button", { name: "Alt", exact: true }).tap()
+  await fits(a.locator(".alt-popover"), "Add")
+  await a.getByRole("button", { name: "Close phrase picker" }).tap()
+
+  await quote.click()
+  await a.keyboard.press("Shift+Home")
+  await a.getByRole("button", { name: "Link" }).tap()
+  const link = a.locator(".sheet-root.is-open .sheet")
+  await fits(link, "Add")
+  await a.keyboard.press("Escape")
+  await expect(a.locator(".sheet-root.is-open")).toHaveCount(0)
+
+  await openVersions(a, "b_help")
+  await a.getByRole("dialog", { name: "Versions" }).getByRole("button", { name: "Suggest wording" }).tap()
+  await fits(a.getByRole("dialog", { name: "Suggest wording" }), "Suggest")
+})
+
 test("a post's excerpt in the list starts at its prose, not its heading", async ({ device }) => {
   const a = await device()
   await openList(a)
