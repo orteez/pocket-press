@@ -128,7 +128,9 @@
 /* The phrase being given an alternative: the selection is gone while its field has the keyboard. */
 .pp-alt-pending { background: color-mix(in srgb, var(--pp-ai) 18%, transparent); border-bottom: 1.5px dotted color-mix(in srgb, var(--pp-ai) 80%, transparent); border-radius: 3px; }
 
-.pp-editor hr { border: 0; border-top: 1px solid var(--pp-rule); margin: 1.25em 0; }
+.pp-editor hr { border: 0; border-top: 1px solid var(--pp-rule); }
+/* The same room above as below: a plain `.pp-editor hr` margin loses to the gap between blocks on top. */
+.pp-editor .ProseMirror > hr { margin-block: 1.25em; }
 .pp-editor hr.ProseMirror-selectednode { border-top: 2px solid var(--pp-accent); }
 .pp-kept { border: 1px dashed var(--pp-rule); border-radius: 10px; padding: 14px; text-align: center; color: var(--pp-muted); overflow-wrap: anywhere; }
 .pp-kept-label { font: 600 0.8rem/1.4 system-ui, sans-serif; }
