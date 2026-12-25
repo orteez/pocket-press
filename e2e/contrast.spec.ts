@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 import { expectReadable } from "./contrast.ts"
-import { block, expect, openList, openPost, openVersions, test } from "./fixtures.ts"
+import { backToList, block, expect, openList, openPost, openVersions, test } from "./fixtures.ts"
 
 for (const scheme of ["light", "dark"] as const) {
   const phone = async (device: () => Promise<Page>) => {
@@ -61,7 +61,8 @@ for (const scheme of ["light", "dark"] as const) {
     await a.getByRole("button", { name: "Change block type" }).tap()
     await a.getByLabel("Add a tag").fill("notes")
     await a.getByLabel("Add a tag").press("Enter")
-    await openList(a)
+    // Not a reload: that can cut off the tag's save on a slow machine.
+    await backToList(a)
     await expect(a.locator(".post-tags").first()).toHaveText("#notes")
     await expectReadable(a.locator("body"))
   })

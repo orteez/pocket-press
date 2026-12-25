@@ -113,6 +113,9 @@ const CantShow = ({ postId, reason, onBack }: { postId: string; reason: string; 
 /** The most one paste can bring in; a 5 MB paste would freeze the page. */
 const MAX_PASTE_CHARS = 200_000
 
+/** Where each post's editor was scrolled to, so it's there again after the preview or the posts list. This session only. */
+const places = new Map<string, number>()
+
 const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; onBack: () => void }) => {
   const { postId } = record
   const { store, engine, email, ghost, images } = useAccount()
@@ -399,6 +402,14 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
     return () => window.removeEventListener("resize", fit)
   }, [title, preview])
 
+  // The editor and the preview share one scroller: the preview starts at its top, the editor where
+  // it was left. After the title is fitted, which changes how far there is to scroll.
+  const scroller = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const top = preview ? 0 : places.get(postId)
+    if (top !== undefined && scroller.current) scroller.current.scrollTop = top
+  }, [preview])
+
   const back = async () => {
     if (dirty.current) await saveNow()
     const blocks = docToBlocks(editor.state.doc)
@@ -513,7 +524,8 @@ const PostEditor = ({ record, ai, onBack }: { record: PostRecord; ai: boolean; o
       {notice && <p className="save-notice" role="status" onClick={() => setNotice(null)}>{notice}</p>}
       </div>
 
-      <main className="page editor-scroll">
+      <main className={`page editor-scroll${preview ? " is-preview" : ""}`} ref={scroller}
+        onScroll={(e) => { if (!preview) places.set(postId, e.currentTarget.scrollTop) }}>
         {preview ? (
           <Preview title={title} tags={tags} blocks={saved} themeId={theme.id} blogTitle={blogTitle} tweaks={tweaks}
             onTheme={(id) => setTheme({ id, chosen: true })} pictures={pictures} />
