@@ -10,7 +10,7 @@ Short records of choices made while building, newest last. Open questions for th
 |---|---|---|
 | Packages, TypeScript, Effect 4 | Toolchain; Backend runtime is Node | Current |
 | Blocks, variants, conflict rule | Data model additions | Current |
-| Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22); The block picker fits the space it has (2026-12-24); Move block buttons (2026-12-22) | Current |
+| Editor, typing, lists, menus | Editor model, then Editor UX pass (2026-12-17), which replaces its shortcuts and paste notes; The slash menu fits the space it has (2026-12-22); The block picker fits the space it has (2026-12-24); Move block buttons (2026-12-22); Enter leaves an empty quote (2026-12-24) | Current |
 | Versions UI | The version arrows move into the count (2026-12-24), The incoming version slides in beside the text (2026-12-24), over Choosing how versions are marked (2026-12-22) and Quieter versions; Editor UX pass; Undo for deleted versions; The Undo toast moves to the top while a sheet is open (2026-12-24); Rewrites are shown as plain text (2026-12-24) | Current |
 | Alt phrases | Alt opens its field, and marks nothing until there is an alternative (2026-12-24) | Current |
 | Storage | Postgres storage (2026-12-14). "In-memory store until Postgres" still describes test mode | Current |
@@ -659,3 +659,12 @@ Placeholders, the "Active" tag, the block picker's hints, post tags and code on 
 - **Passkey "Remove" lost its 75% opacity**, which took the red under 4.5:1.
 
 Left as they were: disabled controls (exempt in WCAG) and the public blog themes.
+
+## 2026-12-24: Enter leaves an empty quote
+
+There was no way to Enter out of a quote, and Markdown shortcuts only work in paragraphs.
+
+- **Enter on an empty quote block turns it into a paragraph**, as an empty list item already does. Same block, same id, caret stays. A quote with text splits as before, and Shift+Enter is unchanged.
+- **Blocks with other versions or a conflict leave too.** Only the block's type changes, as with the block picker, so every version and the conflict flag stay. Those versions then show as paragraphs.
+- **It is its own undo step**, so undo brings back the empty quote without also taking back the Enter that made it.
+- **Enter on Android did nothing, in every block type.** Chrome there splits the text element itself, and the block view ignored the new element, so ProseMirror never turned it into an Enter. The view now reports it.

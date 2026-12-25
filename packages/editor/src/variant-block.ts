@@ -1,4 +1,5 @@
 import { Node, type NodeViewRendererProps } from "@tiptap/core"
+import { closeHistory } from "@tiptap/pm/history"
 import type { Node as PMNode } from "@tiptap/pm/model"
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView, type NodeView, type ViewMutationRecord } from "@tiptap/pm/view"
@@ -273,7 +274,13 @@ export const VariantBlock = Node.create<VariantBlockOptions>({
         const { selection } = state
         const $from = selection.$from
         const block = $from.parent
-        if (!selection.empty || block.type.name !== "variantBlock" || block.attrs.blockType !== "list") return false
+        if (!selection.empty || block.type.name !== "variantBlock") return false
+        if (block.attrs.blockType === "quote" && block.content.size === 0) {
+          // An empty quote: the quote is over. Only the type changes, so other versions stay. It is
+          // an undo step of its own, or undo would take the Enter before it along.
+          return chain().command(({ tr }) => { closeHistory(tr); return true }).setBlockType("paragraph").run()
+        }
+        if (block.attrs.blockType !== "list") return false
         const before = $from.nodeBefore
         const after = $from.nodeAfter
         const atLineStart = $from.parentOffset === 0 || before?.type.name === "hardBreak"
@@ -813,6 +820,9 @@ class VariantBlockView implements NodeView {
 
   ignoreMutation(m: ViewMutationRecord) {
     if (m.type === "selection") return false
+    // Chrome on Android gets no Enter key: it splits the content element itself, leaving a sibling
+    // beside it. ProseMirror has to see that to turn it back into an Enter.
+    if (m.type === "childList" && m.target === this.track) return false
     return !this.contentDOM.contains(m.target)
   }
 
